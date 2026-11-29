@@ -38,12 +38,14 @@ const STOP_H = 5 / 60;           // standing this long after moving still counts
 const SPEED_BANDS = [35, 60, 85, 110];   // km/h: city / town / country / fast / motorway
 const BAND_KM = 60;              // km remembered per speed band
 const BAND_PRIOR_KM = 15;        // a band's own value counts fully from about this much driving in it
-/** Typical climate control + on-board draw (kW) by outside temperature: [°C, kW]. */
-const AUX_KW = [[-10, 3.0], [0, 2.2], [10, 1.0], [18, 0.5], [24, 0.5], [30, 1.2], [38, 2.0]];
+/** Typical climate control (heating / fan) + on-board draw (kW) without A/C by outside temperature: [°C, kW]. */
+const AUX_KW = [[-10, 3.0], [0, 2.2], [10, 1.0], [18, 0.5], [24, 0.5], [30, 0.5], [38, 0.6]];
 /** Typical on-board draw (kW) with climate control off: control units, screens, pumps, fans. */
 const BASE_KW = 0.3;
-/** Typical extra draw (kW) of the A/C compressor by outside temperature: [°C, kW] (cold: dehumidifying). */
-const AC_KW = [[0, 0.5], [10, 0.8], [18, 1.0], [25, 1.5], [35, 2.5]];
+/** Typical extra steady-state draw (kW) of the A/C compressor by outside temperature: [°C, kW] (cold: dehumidifying). */
+const AC_KW = [[0, 0.2], [10, 0.3], [18, 0.4], [25, 0.6], [35, 1.2]];
+const MAX_BASE_KW = 1.5;
+const MAX_AUX_KW = 4.5;
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -149,14 +151,14 @@ class RangeModel {
         if (climate === false) {
             const typ = BASE_KW / kwhPerPct, b = this.st.base;
             if (!b || b.h < 0.25) return { rate: typ, learned: false, climate };
-            const w = Math.min(1, b.h), own = Math.max(0, b.pct / b.h);
+            const w = Math.min(1, b.h), own = clamp(b.pct / b.h, 0, MAX_BASE_KW / kwhPerPct);
             return { rate: own * w + typ * (1 - w), learned: true, climate };
         }
         const ac = climate === 'ac', bands = ac ? this.st.acAux : this.st.aux;
         const typ = (auxKwTypical(tC) + (ac ? acKwTypical(tC) : 0)) / kwhPerPct;
         const b = isNum(tC) && bands && bands[bandOf(tC)];
         if (!b || b.h < 0.25) return { rate: typ, learned: false, climate };
-        const w = Math.min(1, b.h), own = Math.max(0, b.pct / b.h);
+        const w = Math.min(1, b.h), own = clamp(b.pct / b.h, 0, MAX_AUX_KW / kwhPerPct);
         return { rate: own * w + typ * (1 - w), learned: true, climate };
     }
 
@@ -236,7 +238,9 @@ class RangeModel {
                     } else {
                         const off = this.driveOffPctPerKm(sample.km / sample.h);
                         if (off !== null) {
-                            c.h += sample.h; c.pct += Math.max(0, sampleUsed - sampleComfort - off * sample.km);
+                            const delta = sampleUsed - sampleComfort - off * sample.km;
+                            const maxDelta = MAX_AUX_KW / kwhPerPct * sample.h;
+                            c.h += sample.h; c.pct += clamp(delta, -maxDelta, maxDelta);
                             fade(c, 'h', AUX_H);
                         }
                     }

@@ -678,12 +678,66 @@ const checks = [
     ['B16. range migration limits old learning and resets speed bands', async () => {
         const dir = tmp('range-migration'), file = path.join(dir, 'battery.json');
         fs.writeFileSync(file, JSON.stringify({ rangeV: 2, learn: { km: 100, pct: 20 }, drive: { v4: { km: 100, pct: 5 } },
-            driveOff: { v4: { km: 100, pct: 5 } } }));
+            driveOff: { v4: { km: 100, pct: 5 } }, aux: { b2: { h: 1, pct: 4 } }, acAux: { b2: { h: 1, pct: 6 } } }));
         await boot(dir, { v12: 12.6 }, { demo: 'off', hybrid: 'bev' });
         const s = state(dir);
-        assert.strictEqual(s.rangeV, 3, JSON.stringify(s));
+        assert.strictEqual(s.rangeV, 4, JSON.stringify(s));
         assert.deepStrictEqual(s.learn, { km: 10, pct: 2 }, JSON.stringify(s.learn));
-        assert(!s.drive && !s.driveOff, JSON.stringify(s));
+        assert(!s.drive && !s.driveOff && !s.aux && !s.acAux, JSON.stringify(s));
+        // Upgrading from rangeV 3 clears earlier climate learning without dropping speed bands
+        const dir3 = tmp('range-mig3'), file3 = path.join(dir3, 'battery.json');
+        fs.writeFileSync(file3, JSON.stringify({ rangeV: 3, learn: { km: 40, pct: 8 }, drive: { v1: { km: 20, pct: 4 } },
+            aux: { b2: { h: 1, pct: 4 } }, acAux: { b2: { h: 1, pct: 6 } } }));
+        await boot(dir3, { v12: 12.6 }, { demo: 'off', hybrid: 'bev' });
+        const s3 = state(dir3);
+        assert.strictEqual(s3.rangeV, 4, JSON.stringify(s3));
+        assert.deepStrictEqual(s3.learn, { km: 40, pct: 8 }, JSON.stringify(s3.learn));
+        assert.deepStrictEqual(s3.drive, { v1: { km: 20, pct: 4 } }, JSON.stringify(s3.drive));
+        assert(!s3.aux && !s3.acAux, JSON.stringify(s3));
+    }],
+    ['B18. BEV range with A/C on avoids double-counted typical draw, residual bias, and parked-time speed drag', async () => {
+        const R = require(path.join(ROOT, 'apps', 'edrive', 'range.js'));
+        const kpp = 0.74, usePct = 40 / kpp; // 40 kWh remaining
+        // Warm weather: AUX_KW must not double-count A/C on top of AC_KW
+        assert(R.auxKwTypical(30) <= 0.6, 'climate without A/C at 30 C is fan/base only: ' + R.auxKwTypical(30));
+        assert(R.auxKwTypical(25) + R.acKwTypical(25) <= 1.2, 'typical A/C at 25 C stays realistic: ' + (R.auxKwTypical(25) + R.acKwTypical(25)));
+        // 257 km with climate off at 45 km/h -> turning A/C on at 24 C gives a realistic ~20-35 km drop, not ~67 km
+        const m = new R.RangeModel({ learn: { km: 50, pct: 50 * 0.149 / kpp }, evSpeed: { km: 90, h: 2 } });
+        m.scale = 0.12 / kpp;
+        const off = m.range(usePct, 24, kpp, false, 45, 0);
+        const ac = m.range(usePct, 24, kpp, 'ac', 45, 0);
+        assert(Math.abs(off.mid - 257) <= 2, 'climate off range ~257 km: ' + off.mid);
+        assert(off.mid - ac.mid > 10 && off.mid - ac.mid < 35, 'A/C reduction realistic: ' + off.mid + ' -> ' + ac.mid);
+        // Symmetric driveOff residual learning cancels uphill/downhill variance instead of rectifying noise into acAux
+        const noisy = new R.RangeModel({
+            learn: { km: 20, pct: 20 * 0.16 / kpp },
+            driveOff: { v1: { km: 10, pct: 10 * 0.16 / kpp } },
+        });
+        noisy.scale = 0.12 / kpp;
+        for (let i = 0; i < 10; i++) {
+            const driveKwh = (0.16 + (i % 2 === 0 ? 0.08 : -0.08)) * 1.2; // oscillating hills +/-8 kWh/100km
+            const totalKwh = driveKwh + 0.9 * (1.2 / 45);                // true climate+base = 0.9 kW
+            noisy.learn(totalKwh / kpp, 1.2 / 45, 1.2, 24, kpp, 'ac', 0,
+                { v1: { km: 1.2, h: 1.2 / 45, totalKwh, climateKwh: 0, climateKnown: false, comfortKwh: 0 } }, null);
+        }
+        const learnedAc = noisy.auxRate(24, kpp, 'ac');
+        assert(Math.abs(learnedAc.rate * kpp - 0.95) < 0.2, 'oscillating driving does not inflate acAux: ' + (learnedAc.rate * kpp));
+        // Corrupted/extreme learned aux rates are clamped to plausible limits
+        const extreme = new R.RangeModel({ acAux: { b3: { h: 1, pct: 12 / kpp } }, base: { h: 1, pct: 5 / kpp } });
+        assert(extreme.auxRate(24, kpp, 'ac').rate * kpp <= 4.5, 'acAux clamped');
+        assert(extreme.auxRate(24, kpp, false).rate * kpp <= 1.5, 'base clamped');
+        // Pre-drive parking in live.js is split out so it does not drag down the first driving batch speed
+        const bat = SPEC.config.battery, config = { battery: { fast: bat.fast, slow: {}, powerSign: bat.powerSign, packV: bat.packV } };
+        const L = Object.assign(L0(), { speed: 0, standSince: now - 60000, climate: 'ac', ambient: 24 });
+        const lv = startLive(tmp('pre-drive-park'), L, { E54D: 376.46, E561: -79.13 }, config, { isBev: () => true });
+        for (let i = 0; i < bat.fast.hvV.length; i++) { now += 2000; await power(); }
+        for (let i = 0; i < 30; i++) { now += 2000; await power(); } // 1 minute parked before driving
+        L.speed = 60; L.standSince = 0;
+        for (let i = 0; i < 35; i++) { now += 2000; await power(); } // >1 km driving at 60 km/h
+        const standBatch = lv.drainLearnBatch();
+        const driveBatch = lv.drainLearnBatch();
+        assert(standBatch && standBatch.km < 0.05 && standBatch.h > 0.01, 'parked time split as standing batch: ' + JSON.stringify(standBatch));
+        assert(driveBatch && driveBatch.km >= 1 && driveBatch.km / driveBatch.h > 50, 'driving batch speed not dragged down by parking: ' + JSON.stringify(driveBatch));
     }],
     ['B8. "range counts down to" 10 %', async () => {
         replies = IX3(50, 37, 74);

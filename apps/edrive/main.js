@@ -216,15 +216,20 @@ mgu.run({
         try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')) || {}; } catch (e) { /* first run */ }
         if (st.lastCharge && !st.log) st.log = [st.lastCharge];      // saved by v1.1 (no log yet)
         // Earlier speed-band learning could be corrupted by short SOC intervals and speed changes.
-        const needsRangeMigration = st.rangeV !== 3;
-        if (needsRangeMigration) {
+        const prevRangeV = typeof st.rangeV === 'number' ? st.rangeV : 0;
+        // (a fresh install has nothing to migrate: nothing written for it)
+        const hadLearning = prevRangeV < 4 && !!(st.learn || st.aux || st.acAux || st.base || st.evSpeed);
+        if (prevRangeV < 3) {
             if (st.learn && st.learn.km > 10) { const f = 10 / st.learn.km; st.learn.km *= f; st.learn.pct *= f; }
             delete st.drive;
             delete st.driveOff;
         }
-        // (a fresh install has nothing to migrate: nothing written for it)
-        const hadLearning = needsRangeMigration && !!(st.learn || st.aux || st.acAux || st.base || st.evSpeed);
-        st.rangeV = 3;
+        if (prevRangeV < 4) {
+            // Earlier climate learning could be biased upward by double-counted A/C and one-sided residual clamping.
+            delete st.aux;
+            delete st.acAux;
+        }
+        st.rangeV = 4;
         const model = new RangeModel(st);
         let savedAt = 0, saved = JSON.stringify(st);
         const save = () => {

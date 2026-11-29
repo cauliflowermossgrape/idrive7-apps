@@ -247,7 +247,7 @@ module.exports = function live(ctx, sh) {
         && G.isNum(b.h) && G.isNum(b.comfortKw) && G.isNum(b.comfortKwh) && typeof b.mixedClimate === 'boolean'
         && typeof b.climateKnown === 'boolean' && b.speeds && typeof b.speeds === 'object';
     if (!validLearnBatch(st.learnBatch)) st.learnBatch = emptyLearnBatch();
-    let flushLearnBatch = false;
+    let flushLearnBatch = false, pendingStandBatch = null, lastMoveBatchT = 0;
     function onPower(kw, now, taken) {
         // a gap in the power readings while shown: say how many were missed and how often the link was held
         if (live.kwT && now - live.kwT > 3000 && shown()) log.warn('power gap ' + (now - live.kwT) + ' ms' + (pMiss ? ', ' + pMiss + ' missed so far' : '') + ', stalls ' + (exclusive.stalls || 0));
@@ -286,6 +286,13 @@ module.exports = function live(ctx, sh) {
                 useNow.push([now, km, stepKwh]);
                 while (useNow.length && now - useNow[0][0] > NOW_S * 1000) useNow.shift();
                 if (!flushLearnBatch && h > 0) {
+                    if (moving) {
+                        if (st.learnBatch.km < 0.05 && st.learnBatch.h > 0 && (!lastMoveBatchT || now - lastMoveBatchT > 5 * 60000)) {
+                            if (st.learnBatch.h >= 30 / 3600 && !pendingStandBatch) pendingStandBatch = st.learnBatch;
+                            st.learnBatch = emptyLearnBatch();
+                        }
+                        lastMoveBatchT = now;
+                    }
                     const b = st.learnBatch, comfort = comfortKw(data()), comfortPower = comfort.seats + comfort.wheel;
                     const climate = climateNow();
                     if (b.h === 0) b.climateState = L.climate;
@@ -675,7 +682,7 @@ module.exports = function live(ctx, sh) {
         if (u) return { kw: est, how: 'climate unit', draw: null, est, u };
         if (d.climate === false && !c.seats && !c.wheel) return { kw: 0, how: 'estimated', draw: null, est };
         const lm = lastMeasured;
-        if (lm && lm.climate === d.climate && now - lm.t < 30 * 60000) {
+        if (lm && lm.climate === d.climate && now - lm.t < 5 * 60000 && !(d.climate === 'ac' && G.isNum(d.acKw) && d.acKw > 0.05)) {
             // the last measurement, with the seat / wheel heating switched on or off since then
             return { kw: Math.max(0, lm.kw - lm.comfort + c.seats + c.wheel), how: 'last measured', draw: null, est, ago: now - lm.t };
         }
@@ -1134,6 +1141,11 @@ module.exports = function live(ctx, sh) {
         hasPowerReadings() { return live.kwT > 0; },
         /** Drains a complete distance/time batch for RangeModel, or null until enough data is available. */
         drainLearnBatch() {
+            if (pendingStandBatch) {
+                const s = pendingStandBatch;
+                pendingStandBatch = null;
+                return s;
+            }
             const b = st.learnBatch, standing = b.km < 0.05 && b.h >= 5 / 60;
             if (!(flushLearnBatch || b.km >= 1 || standing)) return null;
             flushLearnBatch = false;
@@ -1142,6 +1154,7 @@ module.exports = function live(ctx, sh) {
             return b;
         },
         discardLearnBatch() {
+            pendingStandBatch = null;
             if (st.learnBatch.h > 0) {
                 flushLearnBatch = false;
                 st.learnBatch = emptyLearnBatch();
