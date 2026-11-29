@@ -177,7 +177,7 @@ class Display {
         // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false)
         const native = this.screen.chrome !== false && process.env.MGU_RENDERD_PROTO !== 'upstream';
         const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native }, file ? { file } : {}));
-        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); });
+        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); this._reclaim(); });
         gpu.on('tick', () => { if (this.gpu === gpu) { this.tickT = Date.now(); this.tickHandlers.forEach((fn) => fn()); } });
         gpu.on('close', () => { if (this.gpu === gpu) { clearTimeout(this.frontTimer); this.blocked = false; this._lost(); } });
         gpu.on('stats', (s) => { this.gpuStats = s; });
@@ -189,6 +189,7 @@ class Display {
             clearTimeout(this.frontTimer);
             if (st.front) {
                 this._ctlRetry(gpu);
+                this._reclaim();
                 if (this.blocked) { this.blocked = false; this.log.info('display: renderer has the app in front again'); this.lastWords = null; this._syncVisible(); this._grab(); this._hmiBar(); }
                 return;
             }
@@ -667,7 +668,12 @@ class Display {
             return;
         }
         this.gpu.show(on);
-        if (on) this.lastWords = null;
+        if (on) { this.lastWords = null; this._reclaim(); }
+    }
+
+    /** The last frame's claims again (claim() sends only a change, and a new connection none yet). */
+    _reclaim() {
+        if (this.claims && this.gpu && this.gpu.ready && this.place) this.claims();
     }
 
     /** GPU path usable for this screen right now? */
@@ -732,9 +738,11 @@ class Display {
                 out = this._compose();
             } else { this.app = null; this._reach(r.extraUsed); }
             this._send(name, out, softImage, false);
-            if (this.place.full && r.chrome) this._claimTabs(this.chromeRec.tabRects, null);
-            else if (this.own()) this._claimTabs(null, null);
-            else this._claimTabs(r.tabRects, r);
+            // the claims of this frame, sent again when the renderer connects or shows the app (_reclaim): an app that
+            // draws only on changes sends no frame then, and a new connection starts without claims
+            this.claims = this.place.full && r.chrome ? () => this._claimTabs(this.chromeRec.tabRects, null)
+                : this.own() ? () => this._claimTabs(null, null) : () => this._claimTabs(r.tabRects, r);
+            this.claims();
             // the HMI's own image under the renderer's surface: a plain background, once
             const t = this.theme();
             if (this.bgShown !== t.bg) {
