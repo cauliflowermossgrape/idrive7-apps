@@ -2,7 +2,7 @@
   "id": "redline",
   "title": "Redline",
   "description": "Full-screen rev tach with shift lights, gear, shift scoring and cold-engine rev guard; shift times, pull per gear and kickdowns; HUD by @biscotit",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -47,8 +47,9 @@
       "VehicleCondition": "s"
     },
     "de.bmw.infotainment.misc.MDrive": {
-      "_optional": "the gearbox programme (D / S / M): shift grades and learning only from shifts made by hand",
-      "dataDisplayGearbox": "s"
+      "_optional": "M Setup engine mode for the HUD, and the gearbox programme for shift grades and learning",
+      "dataDisplayGearbox": "s",
+      "controlDisplayMSystems": "rs"
     },
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "_optional": "gearbox oil temperature on the HUD when the gearbox unit doesn't answer",
