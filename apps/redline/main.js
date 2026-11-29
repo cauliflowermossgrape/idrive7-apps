@@ -174,7 +174,7 @@ async function runRedline(ctx) {
         const boost = { v: null, t: 0, first: null, moved: false };
         const gearMode = { v: null, seen: [] };
         const driveMode = { v: null, seen: [] };
-        let mSetupEngine = null;
+        let mSetupEngine = null, mSetupT = 0;
         /** 'M' (shifting by hand), 'S', 'D', or null when the car hasn't said (then nothing is held back). */
         const modeNow = () => (gearMode.v && !car.data().demo ? gearMode.v : null);
         // the HUD's extra readouts, as Live Data scales them: g sideways and forward, outside
@@ -183,7 +183,9 @@ async function runRedline(ctx) {
         const extra = { gLat: { v: null, t: 0 }, gLong: { v: null, t: 0 }, outside: { v: null, t: 0 } };
         const keep = (e, v) => { e.v = v; e.t = Date.now(); };
         const fresh = (e, ms) => (e.v !== null && Date.now() - e.t < ms ? e.v : null);
-        const hudDriveMode = () => mSetupEngine || driveMode.v;
+        // M Setup's engine mode or the driving mode, whichever changed last (on a car where M1 / M2 or the mode
+        // button move the driving mode but not M Setup's value, the HUD still follows)
+        const hudDriveMode = () => Hud.latestMode(mSetupEngine, mSetupT, driveMode.v, driveMode.t);
         const G0 = 9.80665;
         const torqueWatch = { 'de.bmw.infotainment.drivingexcitement.FES': {
             statusActualValueTorque2: (v) => {
@@ -195,7 +197,7 @@ async function runRedline(ctx) {
                 const raw = v && v.actualValueModeDrivingExperience, m = Hud.driveModeOf(raw);
                 // a value that isn't a mode (as the car switches off) keeps the last one: read as Sport, it put the
                 // tach back on the HUD in Comfort just as the cluster went off (issue #141)
-                if (m) driveMode.v = m;
+                if (m && m !== driveMode.v) { driveMode.v = m; driveMode.t = Date.now(); }
                 if (driveMode.seen.indexOf(String(raw)) < 0 && driveMode.seen.length < 16) { driveMode.seen.push(String(raw)); log.info('driving mode: ' + JSON.stringify(raw) + ' -> ' + (m || 'not a mode, ' + (driveMode.v || 'none') + ' kept')); }
             },
             statusSwitchDriveDynamicSport2: (v) => {
@@ -220,7 +222,7 @@ async function runRedline(ctx) {
                 const mode = Hud.mSetupEngineModeOf(raw);
                 // As with FES, keep the last valid mode through switch-off values.
                 if (mode && mode !== mSetupEngine) {
-                    mSetupEngine = mode;
+                    mSetupEngine = mode; mSetupT = Date.now();
                     log.info('M Setup engine mode: ' + JSON.stringify(raw) + ' -> ' + mode);
                 }
             },

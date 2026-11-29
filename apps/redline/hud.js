@@ -424,6 +424,9 @@ function mSetupEngineModeOf(raw) {
     }
 }
 
+/** M Setup's engine mode (m, changed at mT) or the driving mode (d, at dT), whichever changed last; either alone. */
+function latestMode(m, mT, d, dT) { return m && (!d || (mT || 0) >= (dT || 0)) ? m : (d || null); }
+
 /**
  * The car's driving mode (FES statusFESVehicleDynamicSwitchHMI.actualValueModeDrivingExperience, a
  * name or a number, as Live Data and Live Adjustments read it) -> 'sport', 'comfort', 'eco' or null.
@@ -1326,4 +1329,4 @@ function start(ctx, src) {
 }
 
 // writeAtomic: kept here too (it moved to files.js in 2.0) for code that calls Hud.writeAtomic
-module.exports = { start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
+module.exports = { start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };

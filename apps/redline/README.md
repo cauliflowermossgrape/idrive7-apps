@@ -190,7 +190,8 @@ missing falls back to Ubuntu.
   the bar, lights and gear flash red.
 
 **Sport and Comfort** (two HUD setups): on cars that report M Setup's engine setting through
-`MDrive.controlDisplayMSystems`, Engine Comfort, Sport and Sport+ select the corresponding HUD setup.
+`MDrive.controlDisplayMSystems`, Engine Comfort, Sport and Sport+ select the corresponding HUD setup (whichever of it and the driving mode
+changed last counts).
 Otherwise the car's driving mode (FES `statusFESVehicleDynamicSwitchHMI`, as Live Data shows it) picks which one shows.
 
 - **Sport** is used in Sport, Sport+, Sport Individual and XtraBoost, a mode it doesn't know, or when the car

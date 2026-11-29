@@ -190,6 +190,10 @@ ok(c.every((q) => !q.shift && !q.limiter), 'no rpm: nothing lit');
     [{ value: 3 }, 'sport'], ['SPORT_PLUS', 'sport'], [4, null], [0, null], [undefined, null]]
     .forEach(([raw, expected]) => ok(Hud.mSetupEngineModeOf(raw) === expected,
         'M Setup engine mode ' + JSON.stringify(raw) + ' -> ' + expected));
+// M Setup's engine mode and the driving mode: whichever changed last
+ok(Hud.latestMode('comfort', 200, 'sport', 100) === 'comfort', 'M Setup changed last: its mode');
+ok(Hud.latestMode('comfort', 100, 'sport', 200) === 'sport', 'the driving mode changed last (M1 / M2, the mode button): its mode');
+ok(Hud.latestMode(null, 0, 'eco', 100) === 'eco' && Hud.latestMode('sport', 100, null, 0) === 'sport' && Hud.latestMode(null, 0, null, 0) === null, 'either alone');
 
 /* ---------- a plug-in hybrid's Hybrid / Electric modes: their own setup, once the car is known to be a hybrid ---------- */
 {
