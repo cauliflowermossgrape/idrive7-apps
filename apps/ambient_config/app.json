@@ -2,7 +2,7 @@
   "id": "ambient_config",
   "title": "Ambient config",
   "description": "Any colour on the ambient light, animations, and a look for each driving mode",
-  "version": "2.8.5",
+  "version": "2.8.6",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -151,6 +151,18 @@
     {
       "key": "doorCar",
       "label": "Open door: the car's own warning (G20 / G26)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "footwellDoor",
+      "label": "Footwell lights white with a door open (the car's own entry light)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "footwellCar",
+      "label": "Footwell lights always the car's (keeps the white reading light)",
       "type": "bool",
       "default": false
     },
