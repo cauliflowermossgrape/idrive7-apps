@@ -20,7 +20,7 @@ const GO = '#2fd27a', DAY = 86400000;
 const two = (n) => (n < 10 ? '0' : '') + n;
 const day = (ms) => { const d = new Date(ms); return two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear(); };
 const km = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-const WORD = { due: 'DUE', soon: 'SOON', ok: 'FINE', unknown: 'NOT MARKED' };
+const WORD = { due: 'Due', soon: 'Soon', ok: 'Fine', unknown: 'Not marked' };
 
 /** An item's record: { km, at, history: [{ km, at }] } (an older file held only { km, at }). */
 function record(store, key) {
@@ -41,7 +41,7 @@ function leftLine(x) {
 function overview(cv, t, s) {
     const l = s.l, o = s.odo;
     const p = G.panel(cv, t, 24, 44, 1552, 84, null);
-    cv.text('ODOMETER', 48, 78, 15, t.dim, { font: 'bold', spacing: 2 });
+    cv.text('Odometer', 48, 78, 15, t.dim, { font: 'bold', spacing: 0.3 });
     cv.text(G.isNum(o) ? km(o) + ' km' : 'waiting for the car', 48, 112, 30, G.isNum(o) ? t.text : t.dim, { font: 'num' });
     const n = { due: 0, soon: 0, ok: 0, unknown: 0 };
     l.forEach((x) => { n[x.s.state] = (n[x.s.state] || 0) + 1; });
@@ -70,7 +70,7 @@ function overview(cv, t, s) {
             cv.text(x.done ? 'needs the odometer' : 'not marked yet', tx, ry - 6, 22, t.dim, { font: 'bold' });
             cv.text(x.done ? '' : (cv.own ? 'tap it, Mark done' : 'pick it, Reset service'), tx, ry + 22, 17, t.dim);
         } else {
-            G.readout(cv, t, tx, ry - r - 6, { label: x.s.left > 0 ? 'LEFT' : 'OVERDUE', text: leftText(x), unit: leftUnit(x), size: 40, labelSize: 14, color: c });
+            G.readout(cv, t, tx, ry - r - 6, { label: x.s.left > 0 ? 'Left' : 'Overdue', text: leftText(x), unit: leftUnit(x), size: 40, labelSize: 14, color: c });
         }
         cv.text('every ' + (x.it.unit === 'km' ? km(x.every) + ' km' : x.every + ' months'), cx + 22, cy + ch - 18, 16, t.dim);
         // the chosen card has Mark done (where the kit runs the screen) in place of its last date
@@ -81,7 +81,7 @@ function overview(cv, t, s) {
         const w = s.wearOf(x.it, x.done);
         if (w.applies && w.enough && x.s.state !== 'unknown') {
             const wc = w.extra >= 20 ? t.warn : w.extra >= 5 ? t.accent : GO;
-            G.pill(cv, t, cx + cw - 128, cy + 44, 110, 22, w.extra >= 1 ? 'WEAR +' + Math.round(w.extra) + '%' : 'WEAR NORMAL', { color: wc, size: 11, spacing: 1, filled: 0.15 });
+            G.pill(cv, t, cx + cw - 128, cy + 44, 110, 22, w.extra >= 1 ? 'Wear +' + Math.round(w.extra) + '%' : 'Wear normal', { color: wc, size: 11, spacing: 0.3, filled: 0.15 });
         }
     });
 }
@@ -157,10 +157,10 @@ function driving(cv, t, s) {
         cv.text('Service counts every drive in the background, also with this screen closed.', 664, 162, 20, t.dim);
         return;
     }
-    G.readout(cv, t, 664, 94, { label: 'DRIVEN, RECORDED', text: km(w.km), unit: 'km', size: 40, labelSize: 14 });
-    G.readout(cv, t, 920, 94, { label: 'COUNTS AS ABOUT', text: km(w.wearKm), unit: 'km', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : t.accent });
-    G.readout(cv, t, 1200, 94, { label: 'EXTRA WEAR', text: '+' + Math.round(w.extra), unit: '%', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : w.extra >= 5 ? t.accent : GO });
-    G.readout(cv, t, 1420, 94, { label: 'DRIVES', text: String(w.drives), size: 40, labelSize: 14 });
+    G.readout(cv, t, 664, 94, { label: 'Driven, recorded', text: km(w.km), unit: 'km', size: 40, labelSize: 14 });
+    G.readout(cv, t, 920, 94, { label: 'Counts as about', text: km(w.wearKm), unit: 'km', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : t.accent });
+    G.readout(cv, t, 1200, 94, { label: 'Extra wear', text: '+' + Math.round(w.extra), unit: '%', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : w.extra >= 5 ? t.accent : GO });
+    G.readout(cv, t, 1420, 94, { label: 'Drives', text: String(w.drives), size: 40, labelSize: 14 });
     const rh = Math.min(52, Math.floor(260 / w.parts.length));
     w.parts.forEach((q, i) => {
         const y = 180 + i * rh, bx = 880, bw = 560, c = q.extra >= q.rule.cap * 0.6 ? t.warn : q.extra > 0 ? t.accent : GO;

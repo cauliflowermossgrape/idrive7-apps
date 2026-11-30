@@ -123,13 +123,13 @@ async function boot(dir, over) {
         {
             const G = require(path.join(KIT, 'gauges')), th = themes.theme('m_tricolour');
             const drawn = (w, g) => { const cv = new Canvas(1920, 720), out = [], text = cv.text.bind(cv); cv.text = (str, ...r) => { out.push(String(str)); return text(str, ...r); }; G.bar(cv, th, 0, 0, w, 92, g); return out; };
-            assert(drawn(466, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: 312.4, peakText: true }).includes('PEAK 312'), 'the peak as a number');
-            assert(!drawn(466, { label: 'Power (torque x rpm)', value: 120, unit: 'kW', max: 300, peak: 312, peakText: true }).some((x) => /PEAK/.test(x)), 'left out where the label leaves no room');
-            assert(!drawn(1014, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: 312 }).some((x) => /PEAK/.test(x)), 'not without peakText (other apps\' bars as before)');
-            assert(!drawn(1014, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: null, peakText: true }).some((x) => /PEAK/.test(x)), 'no peak (markers off): no number');
+            assert(drawn(466, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: 312.4, peakText: true }).includes('Peak 312'), 'the peak as a number');
+            assert(!drawn(466, { label: 'Power (torque x rpm, worked out)', value: 120, unit: 'kW', max: 300, peak: 312, peakText: true }).some((x) => /Peak/.test(x)), 'left out where the label leaves no room');
+            assert(!drawn(1014, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: 312 }).some((x) => /Peak/.test(x)), 'not without peakText (other apps\' bars as before)');
+            assert(!drawn(1014, { label: 'Power', value: 120, unit: 'kW', max: 300, peak: null, peakText: true }).some((x) => /Peak/.test(x)), 'no peak (markers off): no number');
             await b.page(0);
             const eng = await b.draw();
-            assert(eng.some((x) => /^PEAK \d/.test(x)), 'the Engine page shows the power / torque peaks as numbers: ' + eng.filter((x) => /PEAK/.test(x)).join(' | '));
+            assert(eng.some((x) => /^Peak \d/.test(x)), 'the Engine page shows the power / torque peaks as numbers: ' + eng.filter((x) => /Peak/.test(x)).join(' | '));
             console.log('M Vitals peak numbers checked (issue #154).');
         }
     } finally {

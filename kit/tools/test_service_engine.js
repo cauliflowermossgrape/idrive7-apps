@@ -121,7 +121,7 @@ const flush = async () => { await new Promise((r) => setTimeout(r, 700)); for (l
         sent = [];
         await tab(1);
         t = await draw();
-        ['18.2 g', '41.4 g', '503 °C', '214', '286 km', '512 km', 'LIKELY RUNNING', 'SOOT', 'DISTANCE']
+        ['18.2 g', '41.4 g', '503 °C', '214', '286 km', '512 km', 'Likely running', 'Soot', 'Distance']
             .forEach((x) => assert(t.includes(x), x + ' on a diesel\'s Engine page: ' + t.join(' | ')));
         assert(!t.includes('SPARK PLUGS: LEFT'), 'no spark plugs on a diesel');
         assert(!sent.some((r) => r[2] === 0x41 && r[3] === 0x1A), 'no petrol identifiers asked of a diesel unit');

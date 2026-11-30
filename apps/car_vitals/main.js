@@ -796,7 +796,7 @@ mgu.run({
             if (gr) {
                 const nw = gr.num ? cv.text(gr.num, x + w - 24, gy, gz, t.text, { align: 'right', font: 'gear' }) : 0;
                 cv.text(gr.letter, x + w - 28 - nw, gy, gz, gr.letter === 'M' ? t.crit : gr.letter === 'S' ? t.accent : t.dim, { align: 'right', font: 'gear' });
-                if (gr.est) cv.text('EST.', x + w - 24, y + 36, 22, t.dim, { align: 'right', font: 'bold', spacing: 1 });
+                if (gr.est) cv.text('Est.', x + w - 24, y + 36, 22, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
             }
         }
 
@@ -985,7 +985,7 @@ mgu.run({
             if (has) cv.text(g.unit, x + 26 + vw, base, 26, t.dim);
             // target, top right
             const r = x + w - 18;
-            cv.text(g.targetLabel, r, y + 76, 18, t.dim, { font: 'bold', spacing: 1.5, align: 'right' });
+            cv.text(g.targetLabel, r, y + 76, 18, t.dim, { font: 'bold', spacing: 0.3, align: 'right' });
             cv.text(G.isNum(tg) ? G.fmt(tg, g.decimals) : '--', r, y + 76 + (h > 200 ? 46 : 36), h > 200 ? 40 : 30, G.isNum(tg) ? t.text : t.dim, { font: 'num', align: 'right' });
             if (h > 200) {
                 // both over the last 5 minutes, on one scale
@@ -1003,7 +1003,7 @@ mgu.run({
                 : !judged ? 'on target' + (G.isNum(gap) ? ' (idle)' : '')
                     : Math.abs(gap) < g.tol ? 'on target  ·  ' + (gap >= 0 ? '+' : '') + G.fmt(gap, g.decimals) + ' ' + g.unit
                         : (gap > 0 ? '+' : '') + G.fmt(gap, g.decimals) + ' ' + g.unit + (gap > 0 ? ' over target' : ' under target');
-            cv.text(sub, x + 18, yb - G.MARGIN, 22, judged && Math.abs(gap) >= g.tol ? col : t.dim, { spacing: 0.5 });
+            cv.text(sub, x + 18, yb - G.MARGIN, 22, judged && Math.abs(gap) >= g.tol ? col : t.dim, { spacing: 0.3 });
         }
 
         function drawFuel(cv, t, d) {
@@ -1033,11 +1033,11 @@ mgu.run({
                 shown('timing') && { label: 'Ignition timing (before TDC)', value: val('timing'), unit: '°', decimals: 1, history: hist.timing,
                     sub: G.isNum(val('timing')) ? mm(hist.timing, (x) => x, 1) : fuelWhy('timing') },
                 shown('boostCtl') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
-                    label: 'Boost: target vs actual', targetLabel: 'TARGET', actual: P(val('boostActual')), target: P(val('boostTarget')),
+                    label: 'Boost: target vs actual', targetLabel: 'Target', actual: P(val('boostActual')), target: P(val('boostTarget')),
                     unit: pu, decimals: pd[2], tol: P(0.15), idle: P(0.2), why: fuelWhy('boostCtl'),
                     histA: hist.boostActual.map(P), histT: hist.boostTarget.map(P) }) },
                 shown('load') && { draw: (c, th, x, y, w, h) => pairTile(c, th, x, y, w, h, {
-                    label: 'Air charge: requested vs actual', targetLabel: 'REQUESTED', actual: val('loadActual'), target: val('loadTarget'),
+                    label: 'Air charge: requested vs actual', targetLabel: 'Requested', actual: val('loadActual'), target: val('loadTarget'),
                     unit: '%', decimals: 0, tol: 10, idle: 40, why: fuelWhy('load'),
                     histA: hist.loadActual, histT: hist.loadTarget }) },
                 shown('misfire') && { draw: (c, th, x, y, w, h) => misfireTile(c, th, x, y, w, h, usingDemo() ? d.misfire : fuelT.misfire && Date.now() - fuelT.misfire < 30000 ? live.misfire : null) },
@@ -1078,10 +1078,10 @@ mgu.run({
             G.panel(cv, t, 784, G.TOP, 792, 468, 'To fill up' + (r.fill > 0 ? ' (' + Math.round(r.fill) + ' l)' : ''));
             if (r.fill <= 0) cv.text(r.why || 'the tank is full', 808, G.TOP + 120, 28, t.dim, { font: 'bold' });
             else {
-                cv.text('E85', 808, G.TOP + 110, 26, t.dim, { font: 'bold', spacing: 1.5 });
+                cv.text('E85', 808, G.TOP + 110, 26, t.dim, { font: 'bold', spacing: 0.3 });
                 const w1 = cv.text(String(r.e85L.toFixed(1)), 808, G.TOP + 196, 84, t.text, { font: 'num' });
                 cv.text('l', 818 + w1, G.TOP + 196, 32, t.dim);
-                cv.text('PUMP FUEL', 1180, G.TOP + 110, 26, t.dim, { font: 'bold', spacing: 1.5 });
+                cv.text('Pump fuel', 1180, G.TOP + 110, 26, t.dim, { font: 'bold', spacing: 0.3 });
                 const w2 = cv.text(String(r.pumpL.toFixed(1)), 1180, G.TOP + 196, 84, t.text, { font: 'num' });
                 cv.text('l', 1190 + w2, G.TOP + 196, 32, t.dim);
                 cv.text('Ends at ' + r.result + ' % ethanol', 808, G.TOP + 262, 28, r.ok ? t.text : t.warn, { font: 'bold' });
@@ -1115,7 +1115,7 @@ mgu.run({
                 const mode = AWD[d.awd] || '--';
                 const hot = d.awdQual === 'FUNKTION_NICHT_VERFUEGBAR_FEHLER';
                 cv.text(mode, ax + 24, 160, 52, hot ? t.crit : t.text, { font: 'bold' });
-                if (hot) cv.text('DERATED / OFF', ax + 24, 196, 22, t.crit, { font: 'bold', spacing: 1.5 });
+                if (hot) cv.text('Derated / off', ax + 24, 196, 22, t.crit, { font: 'bold', spacing: 0.3 });
                 const sp = xdriveSplit(d), rear = sp.rear;
                 G.bar(cv, t, ax + 24, 262 + Math.round(dx / 2), aw - 48, 80, { label: 'Front', value: G.isNum(rear) ? 100 - rear : null, unit: '%', ramp: 'hot' });
                 G.bar(cv, t, ax + 24, 392 + dx, aw - 48, 80, { label: 'Rear', value: rear, unit: '%', ramp: 'hot' });
@@ -1138,7 +1138,7 @@ mgu.run({
             cv.strokeRoundRect(cx - bw / 2, top, bw, bh, 52, 3, t.tick);
             cv.roundRect(cx - bw / 2 + 18, top + bh * 0.24, bw - 36, 34, 12, withAlpha(t.tick, 0.45));
             cv.roundRect(cx - bw / 2 + 22, top + bh * 0.70, bw - 44, 26, 10, withAlpha(t.tick, 0.35));
-            cv.text('FRONT', cx, top + 36, 20, t.dim, { align: 'center', font: 'bold', spacing: 1 });
+            cv.text('Front', cx, top + 36, 20, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
             const tyw = 34, tyh = 84, big = w > 900;
             const corners = [['FL', -1, top + 30], ['FR', 1, top + 30], ['RL', -1, top + bh - 30 - tyh], ['RR', 1, top + bh - 30 - tyh]];
             for (const [k, side, ty] of corners) {

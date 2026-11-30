@@ -47,7 +47,7 @@ function listPanel(cv, t, G, fit, o) {
         const y = TOP + i * ROW_H - sy;
         if (y + ROW_H < clipTop || y > p.y + p.h) return;
         if (row.header) {
-            cv.text(String(row.header).toUpperCase(), 74, y + 24, 18, t.sel || t.accent, { font: 'bold', spacing: 1.5 });
+            cv.text(String(row.header), 74, y + 24, 18, t.sel || t.accent, { font: 'bold', spacing: 0.3 });
             cv.fillRect(74, y + ROW_H - 4, 1478, 1, withAlpha(t.sel || t.accent, 0.4));
             return;
         }

@@ -50,8 +50,8 @@ function carView(cv, t, x, y, w, h, lit, o) {
     lamp('brake', l + cw * 0.06, ry, fw, 14, 'rear'); lamp('brake', r - cw * 0.06 - fw, ry, fw, 14, 'rear');
     lamp('indL', l + cw * 0.06, ry - 14, fw * 0.6, 8); lamp('indR', r - cw * 0.06 - fw * 0.6, ry - 14, fw * 0.6, 8);
     lamp('reverse', cx - cw * 0.18, bot - 8, cw * 0.1, 8, 'rear'); lamp('rearFog', cx + cw * 0.08, bot - 8, cw * 0.1, 8, 'rear');
-    cv.text('FRONT', cx, top - 14, 14, t.dim, { align: 'center', font: 'bold', spacing: 2 });
-    if (o.front === false) cv.text('HEADLIGHTS DARK', cx, top + ch * 0.53, 16, GO, { align: 'center', font: 'bold', spacing: 1.5 });
+    cv.text('Front', cx, top - 14, 14, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+    if (o.front === false) cv.text('Headlights dark', cx, top + ch * 0.53, 16, GO, { align: 'center', font: 'bold', spacing: 0.3 });
 }
 
 /*

@@ -352,7 +352,7 @@ const checks = [
         assert.deepStrictEqual([state(dir).noHybrid, state(dir).mild48], [true, true], JSON.stringify(state(dir)));
         const t = await b.draw();
         assert(t.includes('48 V system') && !t.includes('Range') && !t.includes('Charge log'), t.join(' | '));
-        ['62', '47.4 V', '-0.57 kW', '96 %', 'CHARGING', 'Charging 12 V', '14.1 V   +34.0 A   +480 W', '47.4 V   -10.5 A   -498 W']
+        ['62', '47.4 V', '-0.57 kW', '96 %', 'Charging', 'Charging 12 V', '14.1 V   +34.0 A   +480 W', '47.4 V   -10.5 A   -498 W']
             .forEach((s) => assert(t.some((x) => x.includes(s)), s + ' in ' + t.join(' | ')));
         // Details: what the battery reports about its life
         await b.page();
@@ -381,8 +381,8 @@ const checks = [
         for (let i = 0; i < 7; i++) { now += 20000; await b.read(); }
         assert.deepStrictEqual([state(dir).noHybrid, state(dir).no48, !!state(dir).mild48], [true, true, false], JSON.stringify(state(dir)));
         const t = await b.draw();
-        assert(t.includes('12 V battery') && t.includes('CURRENT') && !t.includes('48 V system'), t.join(' | '));
-        ['+2.4 A', '84', '92 %', '40 A', 'CHARGING', 'Hybrid or electric car? Settings > Drive system'].forEach((s) => assert(t.includes(s), s + ' in ' + t.join(' | ')));
+        assert(t.includes('12 V battery') && t.includes('Current') && !t.includes('48 V system'), t.join(' | '));
+        ['+2.4 A', '84', '92 %', '40 A', 'Charging', 'Hybrid or electric car? Settings > Drive system'].forEach((s) => assert(t.includes(s), s + ' in ' + t.join(' | ')));
         assert(t.includes('History'), 'the History tab');
         replies = {};
     }],
@@ -402,11 +402,11 @@ const checks = [
         let t = await b.draw();
         assert(t.includes('12.65'), 'the voltage from OBD 42: ' + t.join(' | '));
         assert.strictEqual(state(dir).v12Pick, SPEC.config.battery.v12.findIndex((c) => c.ecu === 18 && c.obd === '42'), 'the source kept');
-        assert(t.includes('VOLTAGE, LAST 2 MIN') && !t.includes('POWER'), 'no current from this engine unit: the voltage trend in its place');
-        ['48', '~43 / 90 Ah', '90 Ah  (orig. 80)', '50  52  49  47  51 %', '92 %', 'HEALTH (SOH)', 'low - use a battery charger']
+        assert(t.includes('Voltage, last 2 min') && !t.includes('Power'), 'no current from this engine unit: the voltage trend in its place');
+        ['48', '~43 / 90 Ah', '90 Ah  (orig. 80)', '50  52  49  47  51 %', '92 %', 'Health (SOH)', 'low - use a battery charger']
             .forEach((x) => assert(t.includes(x), x + ' in ' + t.join(' | ')));
         // the temperature and the alternator this engine unit does not give: the engine and the voltage's source in their place
-        assert(!t.includes('TEMPERATURE') && !t.includes('ALTERNATOR') && t.includes('OUTSIDE') && t.includes('ENGINE') && t.includes('VOLTAGE FROM')
+        assert(!t.includes('Temperature') && !t.includes('Alternator') && t.includes('Outside') && t.includes('Engine') && t.includes('Voltage from')
             && t.includes('DME  ·  OBD 42'), 'rows: ' + t.join(' | '));
         assert(asked.every((q) => q.sid === 0x22 || q.sid === 0x01), 'read-only: UDS 22 / OBD 01 only');
         // the next reads ask the source that answered first (no time lost on the refusing / FF ones)
@@ -427,7 +427,7 @@ const checks = [
         // History: the charge the car recorded, time per charge band
         await b.page();
         t = await b.draw();
-        assert(t.includes('History') && t.includes('TIME SPENT PER CHARGE BAND') && t.includes('40-60%') && t.includes('75%'), t.join(' | '));
+        assert(t.includes('History') && t.includes('Time spent per charge band') && t.includes('40-60%') && t.includes('75%'), t.join(' | '));
         // parked: nothing is read, so the car can sleep; Read now asks again
         // (the page left open: drawn every few seconds - a gap counts as opening it again, and opening it reads)
         b.drive(0); await b.page();                  // back to the 12 V battery page
@@ -436,7 +436,7 @@ const checks = [
         await b.read();
         assert.deepStrictEqual(asked.filter((q) => q.ecu === 18 || q.ecu === 24), [], 'no reads parked');
         t = await b.draw();
-        assert(t.includes('PAUSED') && t.includes('14.60'), 'paused, the last voltage: ' + t.join(' | '));
+        assert(t.includes('Paused') && t.includes('14.60'), 'paused, the last voltage: ' + t.join(' | '));
         await b.readNow();
         assert(asked.some((q) => q.ecu === 18), 'Read now reads');
         replies = {};
@@ -448,7 +448,7 @@ const checks = [
         assert(!state(dir).noHybrid && !state(dir).mild48, JSON.stringify(state(dir)));
         assert((await b.draw()).includes('Range'));
         assert((await (await boot(dir, {}, { demo: 'off', hybrid: '48v' })).draw()).includes('48 V system'));
-        assert((await (await boot(dir, {}, { demo: 'off', hybrid: 'no' })).draw()).includes('ALTERNATOR'));
+        assert((await (await boot(dir, {}, { demo: 'off', hybrid: 'no' })).draw()).includes('Alternator'));
     }],
     ['12. the car locked and left (VehicleCondition: parked, nobody in it): nothing is read, so it can sleep; the charge done meanwhile is logged from the level before it', async () => {
         const dir = tmp('left');
@@ -507,7 +507,7 @@ const checks = [
         assert.strictEqual(b.reader.raws['7:DDBC'].why, 'out of range', 'DDBC\'s zero is not a charge');
         const t = await b.draw();
         ['87', 'down to 0 %', '62.3', ' / 74.2'].forEach((x) => assert(t.includes(x), x + ' in ' + t.join(' | ')));
-        assert(!t.some((x) => /HYBRID|ENGINE|engine/.test(x)), 'nothing about an engine: ' + t.join(' | '));
+        assert(!t.some((x) => /HYBRID|ENGINE|engine/i.test(x)), 'nothing about an engine: ' + t.join(' | '));
         // before any driving is learned: 74.21 kWh at 19.5 kWh / 100 km (10 °C: no outside temperature) x 86.86 %
         const big = b.texts.find((x) => x.x === 48 && x.y === 196);
         assert.strictEqual(big && big.str, String(Math.round(74.21 / 0.195 * 0.8686)), 'range ' + (big && big.str));
@@ -549,7 +549,7 @@ const checks = [
         assert(s.learn && s.learn.km > 12 && !s.engineStarts, JSON.stringify(s));
         b.signal('statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 6000 / 0.25 });   // a motor at 6000 rpm
         const t = await b.draw();
-        assert(!t.some((x) => /ENGINE|engine/.test(x)), t.join(' | '));
+        assert(!t.some((x) => /ENGINE|engine/i.test(x)), t.join(' | '));
         assert(t.some((x) => /^learned from 1[23] km$/.test(x)), t.join(' | '));
         // the range at what it learned: what is left over 14 kWh / 100 km (the on-board draw at 50 km/h included)
         const big = b.texts.find((x) => x.x === 48 && x.y === 196), want = soc * 0.74 / 0.14;

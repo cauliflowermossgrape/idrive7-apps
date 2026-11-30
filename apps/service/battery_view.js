@@ -23,11 +23,11 @@ const V = (v, d) => (isNum(v) ? v.toFixed(d == null ? 2 : d) : '--');
 
 // [from, to, word, colour key]
 const SCALES = {
-    rest: { min: 11.6, max: 13.0, bands: [[11.6, 12.2, 'LOW', 'crit'], [12.2, 12.5, 'WEAK', 'warn'], [12.5, 13.0, 'GOOD', 'go']],
+    rest: { min: 11.6, max: 13.0, bands: [[11.6, 12.2, 'Low', 'crit'], [12.2, 12.5, 'Weak', 'warn'], [12.5, 13.0, 'Good', 'go']],
         say: { LOW: 'Low after standing: charge it or have it tested', WEAK: 'A little low after standing', GOOD: 'Holds its charge well while parked' } },
-    crank: { min: 8.5, max: 12.0, bands: [[8.5, 9.6, 'LOW', 'crit'], [9.6, 10.0, 'WEAK', 'warn'], [10.0, 12.0, 'GOOD', 'go']],
+    crank: { min: 8.5, max: 12.0, bands: [[8.5, 9.6, 'Low', 'crit'], [9.6, 10.0, 'Weak', 'warn'], [10.0, 12.0, 'Good', 'go']],
         say: { LOW: 'Dips deep while starting: a weak battery or a cold one', WEAK: 'Dips quite far while starting', GOOD: 'Starts the engine without a deep dip' } },
-    run: { min: 12.0, max: 15.5, bands: [[12.0, 12.4, 'LOW', 'crit'], [12.4, 13.2, 'RESTING', 'go'], [13.2, 15.0, 'CHARGING', 'go'], [15.0, 15.5, 'HIGH', 'crit']],
+    run: { min: 12.0, max: 15.5, bands: [[12.0, 12.4, 'Low', 'crit'], [12.4, 13.2, 'Resting', 'go'], [13.2, 15.0, 'Charging', 'go'], [15.0, 15.5, 'High', 'crit']],
         say: { LOW: 'Not charging: have the alternator checked', RESTING: 'BMW lets the battery rest while cruising: normal', CHARGING: 'The alternator charges the battery', HIGH: 'Charging voltage high: have it checked' } },
 };
 const colorOf = (t, k) => (k === 'go' ? GO : k === 'warn' ? t.warn : k === 'crit' ? t.crit : t.dim);
@@ -57,7 +57,7 @@ function today(cv, t, s) {
     const p = G.panel(cv, t, 24, 44, 1552, 84, null);
     const PH = { rest: 'Engine off: resting voltage ' + (isNum(c.rest) ? 'taken, waiting for the start' : 'being read'), crank: 'Starting: watching the dip',
         run: 'Engine running: reading the charging voltage', done: 'This start is in the diary' };
-    cv.text('NOW', 48, 78, 15, t.dim, { font: 'bold', spacing: 2 });
+    cv.text('Now', 48, 78, 15, t.dim, { font: 'bold', spacing: 0.3 });
     cv.text(PH[s.phase] || '', 48, 112, 24, t.text, { font: 'bold' });
     if (isNum(live.soc)) cv.text('charge the car reports ' + Math.round(live.soc) + ' %', p.x + p.w - 250, 108, 17, t.dim, { align: 'right' });
     cv.text(isNum(live.v) ? V(live.v) + ' V' : (s.source ? '-- V' : 'looking for the voltage'), p.x + p.w - 24, 112, 34, isNum(live.v) ? t.text : t.dim, { align: 'right', font: 'num' });
@@ -73,7 +73,7 @@ function today(cv, t, s) {
     // this wake's voltage
     G.panel(cv, t, 24, 372, 1552, 140, null);
     const tr = s.trace || [], now = s.now, span = 10 * 60;
-    cv.text('THIS WAKE, LAST 10 MINUTES', 48, 396, 14, t.dim, { font: 'bold', spacing: 2 });
+    cv.text('This wake, last 10 minutes', 48, 396, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const ch = G.chart(cv, t, 40, 408, 1520, 100, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
         xFmt: (x) => (x === 0 ? 'now' : Math.round(x / 60) + ' min'), yFmt: (y) => y.toFixed(0) + ' V', padLeft: 56,
         marks: [{ y: 12.5, color: withAlpha(GO, 0.7) }],
@@ -81,13 +81,13 @@ function today(cv, t, s) {
     if (isNum(s.startAt) && now - s.startAt < span * 1000) {
         const mx = Math.round(ch.X((s.startAt - now) / 1000));
         cv.fillRect(mx - 1, ch.py, 3, ch.ph, t.crit);
-        cv.text('ENGINE START', mx + 6, ch.py + ch.ph - 6, 13, t.crit, { font: 'bold', spacing: 1 });
+        cv.text('Engine start', mx + 6, ch.py + ch.ph - 6, 13, t.crit, { font: 'bold', spacing: 0.3 });
     }
 }
 
 function verdict(entries) {
     const rest = entries.map((e) => e.rest).filter(isNum), crank = entries.map((e) => e.crank).filter(isNum);
-    if (rest.length < 3 && crank.length < 3) return { word: 'NOT ENOUGH STARTS YET', color: 'dim', lines: ['A few starts with this page open give a first picture, ten a good one.'] };
+    if (rest.length < 3 && crank.length < 3) return { word: 'Not enough starts yet', color: 'dim', lines: ['A few starts with this page open give a first picture, ten a good one.'] };
     const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, last = (a) => a.slice(-5);
     const r = rest.length ? avg(last(rest)) : null, k = crank.length ? avg(last(crank)) : null;
     const tr = trend(entries.map((e) => e.rest)), per10 = tr ? tr.slope * 10 : 0;
@@ -95,9 +95,9 @@ function verdict(entries) {
     if (isNum(r)) lines.push('Resting, the last 5 starts: ' + r.toFixed(2) + ' V on average.');
     if (isNum(k)) lines.push('Lowest seen while starting: ' + k.toFixed(2) + ' V on average.');
     if (tr) lines.push(Math.abs(per10) < 0.02 ? 'Resting voltage steady over the starts.' : 'Resting voltage ' + (per10 < 0 ? 'falls' : 'rises') + ' about ' + Math.abs(per10 * 1000).toFixed(0) + ' mV every 10 starts.');
-    let word = 'HEALTHY', color = 'go';
-    if ((isNum(r) && r < 12.2) || (isNum(k) && k < 9.6)) { word = 'HAVE IT TESTED'; color = 'crit'; lines.push('Before winter or a long trip, have the battery tested.'); }
-    else if ((isNum(r) && r < 12.5) || (isNum(k) && k < 10.0) || per10 < -0.05) { word = 'WATCH IT'; color = 'warn'; lines.push('Fine for now. Short trips and long standing drain it: a long drive or a charger helps.'); }
+    let word = 'Healthy', color = 'go';
+    if ((isNum(r) && r < 12.2) || (isNum(k) && k < 9.6)) { word = 'Have it tested'; color = 'crit'; lines.push('Before winter or a long trip, have the battery tested.'); }
+    else if ((isNum(r) && r < 12.5) || (isNum(k) && k < 10.0) || per10 < -0.05) { word = 'Watch it'; color = 'warn'; lines.push('Fine for now. Short trips and long standing drain it: a long drive or a charger helps.'); }
     else lines.push('Nothing to do. Cold weather lowers every number a little.');
     const soc = entries.map((e) => e.soc).filter(isNum);
     if (soc.length) lines.push('Charge the car reported at the last start: ' + soc[soc.length - 1] + ' %.');
@@ -126,7 +126,7 @@ function history(cv, t, s) {
     const v = verdict(l), c = colorOf(t, v.color);
     G.panel(cv, t, 1040, 44, 536, 468, 'What it says');
     cv.roundRect(1060, 96, 496, 70, 12, withAlpha(c, 0.18));
-    cv.text(v.word, 1308, 142, 28, c, { align: 'center', font: 'bold', spacing: 1.5 });
+    cv.text(v.word, 1308, 142, 28, c, { align: 'center', font: 'bold', spacing: 0.3 });
     let y = 204;
     v.lines.forEach((line) => {
         // wrap at about 44 characters

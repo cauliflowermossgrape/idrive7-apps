@@ -51,7 +51,7 @@ function shiftsPage(cv, t, s) {
         cv.roundRect(500, 76, 14, 14, 3, t.accent); cv.text('average', 520, 89, 16, t.dim);
         cv.roundRect(600, 76, 14, 14, 3, GO_COL); cv.text('best (fastest 10 %)', 620, 89, 16, t.dim);
         // the rpm drop per change
-        cv.text('RPM DROP AT EACH CHANGE', 48, 372, 14, t.dim, { font: 'bold', spacing: 1.5 });
+        cv.text('RPM drop at each change', 48, 372, 14, t.dim, { font: 'bold', spacing: 0.3 });
         const dmax = Math.max.apply(null, pg.map((p) => p.avgDrop)) || 1;
         pg.forEach((p, i) => {
             const y = 386 + i * Math.min(22, 100 / n), w = 520 * p.avgDrop / dmax;
@@ -138,7 +138,7 @@ function kickPage(cv, t, s) {
         const k = kicks.find((x) => x.kind === 'down' && isNum(x.doneMs));
         if (k) {
             const x0 = 64, w = 680, y = 448, full = Math.max(600, Math.ceil(k.doneMs / 200) * 200 + 200), X = (ms) => x0 + w * ms / full;
-            cv.text('NEWEST: ' + (MODE_NAME[k.mode] || '').toUpperCase() + ', ' + gearsOf(k) + ' AT ' + k.kmh + ' KM/H', 48, 410, 14, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('Newest: ' + (MODE_NAME[k.mode] || '') + ', ' + gearsOf(k) + ' at ' + k.kmh + ' km/h', 48, 410, 14, t.dim, { font: 'bold', spacing: 0.3 });
             cv.roundRect(x0, y - 6, w, 12, 6, withAlpha(t.track, 0.7));
             if (isNum(k.startMs)) cv.roundRect(x0, y - 6, X(k.startMs) - x0, 12, 6, withAlpha(t.warn, 0.7));
             cv.roundRect(isNum(k.startMs) ? X(k.startMs) : x0, y - 6, X(k.doneMs) - (isNum(k.startMs) ? X(k.startMs) : x0), 12, 6, MODE_COL[k.mode] || t.accent);
@@ -173,7 +173,7 @@ function coldPage(cv, t, s) {
     BANDS.forEach((b) => {
         const a = c.X(Math.max(tmin, b[1])), z = c.X(Math.min(tmax, b[2]));
         cv.fillRect(a, c.py, z - a, c.ph, withAlpha(BAND_COL[b[0]], 0.07));
-        cv.text(b[0].toUpperCase(), (a + z) / 2, c.py + 14, 13, withAlpha(BAND_COL[b[0]], 0.9), { align: 'center', font: 'bold', spacing: 1.5 });
+        cv.text(b[0], (a + z) / 2, c.py + 14, 13, withAlpha(BAND_COL[b[0]], 0.9), { align: 'center', font: 'bold', spacing: 0.3 });
     });
     const bands = byBand(shifts, 'ms');
     bands.forEach((b) => { if (isNum(b.avgMs)) { const a = c.X(Math.max(tmin, b.lo)), z = c.X(Math.min(tmax, b.hi)); cv.fillRect(a + 4, Math.round(c.Y(b.avgMs)), z - a - 8, 3, BAND_COL[b.band]); } });
@@ -190,7 +190,7 @@ function coldPage(cv, t, s) {
     const top = Math.max(300, Math.max.apply(null, bands.concat(kb).map((b) => b.avgMs || 0)));
     BANDS.forEach((b, i) => {
         const y = 230 + i * 66, u = bands[i], k = kb[i];
-        cv.text(b[0].toUpperCase(), 1064, y + 16, 15, BAND_COL[b[0]], { font: 'bold', spacing: 1.5 });
+        cv.text(b[0], 1064, y + 16, 15, BAND_COL[b[0]], { font: 'bold', spacing: 0.3 });
         cv.text(BAND_TXT[b[0]], 1064, y + 36, 13, t.dim);
         [[u, 'up', BAND_COL[b[0]], 0], [k, 'kickdown', withAlpha(BAND_COL[b[0]], 0.5), 22]].forEach(([v, l, col, dy]) => {
             const w = isNum(v.avgMs) ? Math.max(6, 250 * v.avgMs / top) : 0;

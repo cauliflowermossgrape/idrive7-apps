@@ -631,7 +631,7 @@ mgu.run({
         const pages = () => ['Service', 'Engine'].concat(more.TABS, settings.get('diagPage') ? ['Diagnostics'] : []);
         const pageName = () => pages()[page];
         const COL = (t, c) => [t.dim, t.crit, t.warn, GO, t.warn][c] || t.dim;
-        const LBL = ['', 'DUE NOW', 'DUE SOON', 'OK', 'DUE SOON'];
+        const LBL = ['', 'Due now', 'Due soon', 'OK', 'Due soon'];
 
         function tile(cv, t, x, w, label, value, sub, col) {
             G.panel(cv, t, x, 44, w, 115, label);
@@ -686,10 +686,10 @@ mgu.run({
                     // your own interval: a clear marker, outlined (the car's are filled)
                     cv.roundRect(1310, y + 6, 230, 34, 6, withAlpha(col, 0.12));
                     cv.strokeRoundRect(1310, y + 6, 230, 34, 6, 2, withAlpha(t.accent, 0.9));
-                    cv.text('YOUR OWN' + (LBL[it.colour] ? ', ' + (it.colour === 1 ? 'DUE' : it.colour === 2 ? 'SOON' : 'OK') : ''), 1425, y + 31, 18, t.text, { align: 'center', font: 'bold', spacing: 0.5 });
+                    cv.text('Your own' + (LBL[it.colour] ? ', ' + (it.colour === 1 ? 'due' : it.colour === 2 ? 'soon' : 'OK') : ''), 1425, y + 31, 18, t.text, { align: 'center', font: 'bold', spacing: 0.3 });
                 } else if (LBL[it.colour] || !it.native) {
                     cv.roundRect(1310, y + 6, 230, 34, 6, withAlpha(col, 0.22));
-                    cv.text(it.native ? LBL[it.colour] : 'UDS / UNVERIFIED', 1425, y + 31, 20, col, { align: 'center', font: 'bold', spacing: 0.5 });
+                    cv.text(it.native ? LBL[it.colour] : 'UDS / unverified', 1425, y + 31, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
                 }
             });
         }
@@ -701,23 +701,23 @@ mgu.run({
             const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
             const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
             const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 1.2 });
+                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
                 cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
             };
             const life = (p) => (!G.isNum(p) ? null : p < 10 ? t.crit : p < 25 ? t.warn : null);
             const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
             G.panel(cv, t, 24, 44, 500, 468, 'Oil');
-            [['LIFE BY ENGINE HOURS', num(v.oilHours, 0, '%'), life(v.oilHours)], ['LIFE BY FUEL USED', num(v.oilFuel, 0, '%'), life(v.oilFuel)],
-                ['ENGINE HOURS ON IT', num(v.oilEngineH, 0, 'h')], ['DISTANCE ON IT', km(v.oilKm)]]
+            [['Life by engine hours', num(v.oilHours, 0, '%'), life(v.oilHours)], ['Life by fuel used', num(v.oilFuel, 0, '%'), life(v.oilFuel)],
+                ['Engine hours on it', num(v.oilEngineH, 0, 'h')], ['Distance on it', km(v.oilKm)]]
                 .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
             G.panel(cv, t, 544, 44, 500, 468, 'Spark plugs and engine');
-            [['SPARK PLUGS: LEFT', km(v.plugsLeft), G.isNum(v.plugsLeft) && v.plugsLeft < 5000 ? t.warn : null],
-                ['SPARK PLUGS: DRIVEN', km(v.plugsDriven)], ['ENGINE HOURS', num(v.engineHours, 0, 'h')]]
+            [['Spark plugs: left', km(v.plugsLeft), G.isNum(v.plugsLeft) && v.plugsLeft < 5000 ? t.warn : null],
+                ['Spark plugs: driven', km(v.plugsDriven)], ['Engine hours', num(v.engineHours, 0, 'h')]]
                 .forEach((r, i) => row(568, 452, 136 + i * step, r[0], r[1], r[2]));
             G.panel(cv, t, 1064, 44, 512, 468, 'Particulate filter');
             const two = engine.twin && !useDemo();
-            [[two ? 'SOOT, BANK 1' : 'SOOT', num(v.soot, 1, 'g')]].concat(two ? [['SOOT, BANK 2', num(v.soot2, 1, 'g')]] : [],
-                [['LOAD (ADAPTED)', num(v.opfLoad, 3)], ['ASH (ADAPTED)', num(v.opfAsh, 3)]])
+            [[two ? 'Soot, bank 1' : 'Soot', num(v.soot, 1, 'g')]].concat(two ? [['Soot, bank 2', num(v.soot2, 1, 'g')]] : [],
+                [['Load (adapted)', num(v.opfLoad, 3)], ['Ash (adapted)', num(v.opfAsh, 3)]])
                 .forEach((r, i) => row(1088, 464, 136 + i * (two ? Math.round(step * 0.78) : step), r[0], r[1]));
             const at = engine.at ? new Date(engine.at).toTimeString().slice(0, 5) : '';
             const note = useDemo() ? '' : engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
@@ -731,23 +731,23 @@ mgu.run({
             const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
             const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
             const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 1.2 });
+                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
                 cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
             };
             const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
             const hot = G.isNum(v.dpfTemp) && v.dpfTemp >= REGEN_TEMP;
             G.panel(cv, t, 24, 44, 500, 468, 'Particulate filter');
-            [['SOOT', num(v.soot, 1, 'g')], ['OIL ASH', num(v.ash, 1, 'g')], ['TEMPERATURE BEFORE', num(v.dpfTemp, 0, '°C'), hot ? t.warn : null],
-                ['PRESSURE ACROSS', num(v.dpfDp, 1, 'hPa')]]
+            [['Soot', num(v.soot, 1, 'g')], ['Oil ash', num(v.ash, 1, 'g')], ['Temperature before', num(v.dpfTemp, 0, '°C'), hot ? t.warn : null],
+                ['Pressure across', num(v.dpfDp, 1, 'hPa')]]
                 .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
             G.panel(cv, t, 544, 44, 500, 468, 'Regeneration');
-            const state = !G.isNum(v.dpfTemp) ? '--' : hot ? 'LIKELY RUNNING' : 'NOT RUNNING';
-            cv.text(state, 568, 150, 34, hot ? t.warn : state === '--' ? t.dim : t.text, { font: 'bold', spacing: 1.5 });
+            const state = !G.isNum(v.dpfTemp) ? '--' : hot ? 'Likely running' : 'Not running';
+            cv.text(state, 568, 150, 34, hot ? t.warn : state === '--' ? t.dim : t.text, { font: 'bold', spacing: 0.3 });
             cv.text(hot ? 'Hotter than ' + REGEN_TEMP + ' °C before the filter: keep driving' : 'From the temperature before the filter', 568, 186, 20, t.dim);
-            [['REGENERATIONS', num(v.regens, 0)], ['AVERAGE EVERY', km(v.avgKm)]]
+            [['Regenerations', num(v.regens, 0)], ['Average every', km(v.avgKm)]]
                 .forEach((r, i) => row(568, 452, 136 + (i + 1.5) * step, r[0], r[1]));
             G.panel(cv, t, 1064, 44, 512, 468, 'Since the last one');
-            [['DISTANCE', km(v.sinceKm)], ['ENGINE TIME', num(v.sinceH, 1, 'h')], ['FUEL', num(v.sinceL, 1, 'l')]]
+            [['Distance', km(v.sinceKm)], ['Engine time', num(v.sinceH, 1, 'h')], ['Fuel', num(v.sinceL, 1, 'l')]]
                 .forEach((r, i) => row(1088, 464, 136 + i * step, r[0], r[1]));
             const note = engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
                 : engine.at ? 'From the engine unit (B47 / B57 diesel), read ' + new Date(engine.at).toTimeString().slice(0, 5) : 'Not read yet';

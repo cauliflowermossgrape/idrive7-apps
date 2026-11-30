@@ -136,7 +136,7 @@ ok(new Windows(path.join(dir, 'windows')).list()[0].at === T && ws.load(ws.list(
     ok(/values moved/.test(txt) && /statusACFront\.status/.test(txt) && !/aliveCounter/.test(txt), 'What changed: the A/C among the changes, the counter hidden');
     tab.press(0);                                  // the controller pressed: Label it
     txt = page(2);
-    ok(/the label Label it uses now/.test(txt) && /DOOR|CLIMATE/.test(txt), 'Found: the labelled value counted');
+    ok(/the label Label it uses now/.test(txt) && /door|climate/i.test(txt), 'Found: the labelled value counted');
     txt = page(1);
     ok(/a row lights up as it changes/.test(txt) && /in the last minute/.test(txt), 'Live: moving values and the busiest interfaces');
     tab.action(1);                                 // Save window

@@ -1032,14 +1032,14 @@ mgu.run({
         function v12State(t, v) {
             if (!G.isNum(v)) return [diagHint('no reading yet'), t.dim];
             if (v >= 13.2) return ['CHARGING  (engine / DC-DC running)', GO];
-            if (v >= 12.6) return ['FULL', GO];
+            if (v >= 12.6) return ['Full', GO];
             if (v >= 12.4) return ['GOOD  (about 75 %)', t.text];
             if (v >= 12.2) return ['HALF  (about 50 %) - drive or charge soon', t.warn];
             return ['LOW - charge the battery', t.crit];
         }
         /** Label left, value right, on one line of a panel. */
         function row(cv, t, x, w, y, label, value, col) {
-            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 1.2 });
+            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(value, x + w, y, 26, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
         }
         const num = (v, dec, unit) => (G.isNum(v) ? G.fmt(v, dec) + (unit ? ' ' + unit : '') : '--');
@@ -1049,14 +1049,14 @@ mgu.run({
         function render48Info(cv, t, d) {
             const b = d.b48 || {};
             const ex = G.panel(cv, t, 24, 44, 760, 468, 'Over its life').h - 468, ey = Math.round(ex / 6);
-            [['ENERGY THROUGHPUT', num(b.kwh, 1, 'kWh')], ['CHARGED IN TOTAL', num(b.ahIn, 1, 'Ah')],
-                ['DISCHARGED IN TOTAL', num(b.ahOut, 1, 'Ah')], ['PACK VOLTAGE', num(b.pack, 2, 'V')]]
+            [['Energy throughput', num(b.kwh, 1, 'kWh')], ['Charged in total', num(b.ahIn, 1, 'Ah')],
+                ['Discharged in total', num(b.ahOut, 1, 'Ah')], ['Pack voltage', num(b.pack, 2, 'V')]]
                 .forEach((r, i) => row(cv, t, 48, 712, 136 + i * (80 + ey), r[0], r[1]));
             G.panel(cv, t, 808, 44, 768, 468, 'Capacity and resistance');
             const worn = G.isNum(b.rNow) && G.isNum(b.rNew) && b.rNow > b.rNew * 1.5 ? t.warn : null;
-            [['NOMINAL CAPACITY', num(b.capNom, 1, 'Ah')], ['MEASURED CAPACITY', num(b.capMeas, 1, 'Ah')],
-                ['CURRENT CAPACITY', num(b.capNow, 1, 'Ah')], ['RESISTANCE NOW', num(b.rNow, 2, 'mOhm'), worn],
-                ['RESISTANCE WHEN NEW', num(b.rNew, 2, 'mOhm')], ['CHARGE · HEALTH ESTIMATE QUALITY', (G.isNum(b.socQ) ? G.fmt(b.socQ, 0) + ' %' : '--') + ' · ' + (G.isNum(b.sohQ) ? G.fmt(b.sohQ, 0) + ' %' : '--')]]
+            [['Nominal capacity', num(b.capNom, 1, 'Ah')], ['Measured capacity', num(b.capMeas, 1, 'Ah')],
+                ['Current capacity', num(b.capNow, 1, 'Ah')], ['Resistance now', num(b.rNow, 2, 'mOhm'), worn],
+                ['Resistance when new', num(b.rNew, 2, 'mOhm')], ['Charge · health estimate quality', (G.isNum(b.socQ) ? G.fmt(b.socQ, 0) + ' %' : '--') + ' · ' + (G.isNum(b.sohQ) ? G.fmt(b.sohQ, 0) + ' %' : '--')]]
                 .forEach((r, i) => row(cv, t, 832, 720, 136 + i * (62 + ey), r[0], r[1], r[2]));
         }
 
@@ -1069,12 +1069,12 @@ mgu.run({
             cv.text('%', 58 + sw, 196, 38, t.dim, { font: 'bold' });
             const a = b.a, kw = G.isNum(a) && G.isNum(b.v) ? a * b.v / 1000 : null;
             const what = !G.isNum(a) ? [diagHint(d.b48 ? 'no current reading' : 'no reading yet'), t.dim]
-                : a < -1 ? ['CHARGING', GO] : a > 1 ? ['SUPPLYING', t.text] : ['IDLE', t.dim];
-            cv.text(what[0], 720, 150, 28, what[1], { font: 'bold', spacing: 1, align: 'right' });
+                : a < -1 ? ['Charging', GO] : a > 1 ? ['Supplying', t.text] : ['Idle', t.dim];
+            cv.text(what[0], 720, 150, 28, what[1], { font: 'bold', spacing: 0.3, align: 'right' });
             battery(cv, t, 48, 232 + ey, 630, 84, b.soc);
             const hc = !G.isNum(b.soh) ? null : b.soh < 70 ? t.crit : b.soh < 80 ? t.warn : null;
-            [['VOLTAGE', num(b.v, 1, 'V')], ['POWER', signed(kw, 2, 'kW'), G.isNum(kw) && kw < 0 ? GO : null],
-                ['HEALTH', num(b.soh, 0, '%'), hc], ['TEMPERATURE', G.isNum(b.temp) ? G.fmt(T(b.temp), 0) + ' ' + tU() : '--']]
+            [['Voltage', num(b.v, 1, 'V')], ['Power', signed(kw, 2, 'kW'), G.isNum(kw) && kw < 0 ? GO : null],
+                ['Health', num(b.soh, 0, '%'), hc], ['Temperature', G.isNum(b.temp) ? G.fmt(T(b.temp), 0) + ' ' + tU() : '--']]
                 .forEach((r, i) => row(cv, t, 48 + (i % 2) * 348, 300, 380 + ey + Math.floor(i / 2) * 56, r[0], r[1], r[2]));
 
             // the converter: which way it works, each side's voltage, current and power
@@ -1082,8 +1082,8 @@ mgu.run({
             const mode = G.isNum(dc.mode) ? DC_MODES[dc.mode] || 'Mode ' + dc.mode : null;
             cv.text(mode || diagHint('no reading yet'), 792, 146, mode ? 34 : 22, !mode ? t.dim : dc.mode === 5 || dc.mode >= 12 ? t.warn : t.text, { font: 'bold' });
             const side = (v, i, w) => num(v, 1, 'V') + '   ' + signed(i, 1, 'A') + '   ' + signed(w, 0, 'W');
-            row(cv, t, 792, 760, 196, '12 V SIDE', side(dc.v12, dc.a12, dc.w12));
-            row(cv, t, 792, 760, 240, '48 V SIDE', side(dc.v48, dc.a48, dc.w48));
+            row(cv, t, 792, 760, 196, '12 V side', side(dc.v12, dc.a12, dc.w12));
+            row(cv, t, 792, 760, 240, '48 V side', side(dc.v48, dc.a48, dc.w48));
 
             // the 12 V battery the converter keeps charged
             const ex2 = G.panel(cv, t, 768, 287, 808, 225, '12 V battery').h - 225;
@@ -1092,7 +1092,7 @@ mgu.run({
             const [state, col] = v12State(t, d.v12);
             cv.text(state, 1552, 360, 22, col, { font: 'bold', align: 'right' });
             const x = d.x12 || {};
-            row(cv, t, 792, 760, 470 + ex2, 'CURRENT · CHARGE', signed(x.i12, 1, 'A') + '   ' + num(G.isNum(x.soc12) ? x.soc12 : x.signal, 0, '%'));
+            row(cv, t, 792, 760, 470 + ex2, 'Current · charge', signed(x.i12, 1, 'A') + '   ' + num(G.isNum(x.soc12) ? x.soc12 : x.signal, 0, '%'));
         }
 
         function renderMain(cv, t, d) {
@@ -1105,7 +1105,7 @@ mgu.run({
             const ex = G.panel(cv, t, 24, 44, 720, 468, bev ? 'Real range' : 'Real electric range').h - 468, ey = Math.round(ex / 2);
             const hold = !bev && has && d.soc <= HOLD_TOP + 0.5;       // low-battery hybrid zone (none without an engine)
             if (hold) {
-                cv.text('HYBRID', 48, 196, 96, t.warn, { font: 'bold' });
+                cv.text('Hybrid', 48, 196, 96, t.warn, { font: 'bold' });
                 cv.text(translate('battery held at') + ' 5-' + HOLD_TOP + ' %', 720, 196, 26, t.dim, { align: 'right' });
             } else {
                 // (the tabs' big value alike: 120 on y 196, the unit 38 beside it, as Energy and Battery)
@@ -1123,7 +1123,7 @@ mgu.run({
             } else if (d.engine) {
                 // engine running: what the battery does meanwhile (learned with the engine on), per 10 km / mi
                 const per10 = G.isNum(eu) ? (MI() ? eu / KM_MI : eu) * 10 : null, u10 = MI() ? '10 mi' : '10 km';
-                cv.text('ENGINE ON  ·  ' + (!G.isNum(per10) ? 'learning' : per10 < -0.05 ? 'charging +' + G.fmt(-per10, 1) + ' % per ' + u10
+                cv.text('Engine on  ·  ' + (!G.isNum(per10) ? 'learning' : per10 < -0.05 ? 'charging +' + G.fmt(-per10, 1) + ' % per ' + u10
                     : 'battery helps -' + G.fmt(per10, 1) + ' % per ' + u10), 48, 250, 22, t.warn, { font: 'bold' });
             } else if (!has) cv.text(diagHint('no charge reading yet'), 48, 250, 24, t.dim);
             else if (d.stale) cv.text('charge read ' + ago(d.socAge), 48, 250, 24, t.warn);
@@ -1136,10 +1136,10 @@ mgu.run({
             lv.drawPowerBar(cv, t, 48, G.BOTTOM - G.MARGIN - 92 + ex, 672);
             // climate control + on-board electrics: costs range by the hour (off: the on-board draw only)
             const ac = ec.climate !== false && ec.auxKw >= 1.5 ? t.warn : t.dim;
-            const what = ec.climate === false ? 'CLIMATE OFF  ·  ON-BOARD  ' : ec.climate ? 'CLIMATE ON' + (d.ac ? ' (A/C)' : '') + '  ' : 'CLIMATE & ON-BOARD  ';
+            const what = ec.climate === false ? 'Climate off  ·  on-board  ' : ec.climate ? 'Climate on' + (d.ac ? ' (A/C)' : '') + '  ' : 'Climate & on-board  ';
             // the range the climate costs (above the on-board draw it would have off); unknown climate: the whole draw
             const costKm = ec.climate === null || ec.climate === undefined ? ec.auxKm : ec.climateKm;
-            const seats = G.isNum(ec.comfortKm) && ec.comfortKm >= 0.5 && has ? '  ·  SEATS -' + Math.round(D(ec.comfortKm)) + ' ' + dU() : '';
+            const seats = G.isNum(ec.comfortKm) && ec.comfortKm >= 0.5 && has ? '  ·  Seats -' + Math.round(D(ec.comfortKm)) + ' ' + dU() : '';
             // (shown at the foot of This drive)
             const climFoot = [[what.trim(), ac], [G.fmt(ec.auxKw, 1) + ' kW' + (ec.auxLearned ? '' : ' (typical)')
                 + (G.isNum(costKm) && costKm >= 0.5 && has ? '  ·  -' + Math.round(D(costKm)) + ' ' + dU() : '') + seats, ac]];
@@ -1153,12 +1153,12 @@ mgu.run({
             // 12 V battery: resting ~12.4-12.8 V, 13.5-14.8 V while the DC/DC or alternator charges it
             const v = d.v12, vcol = !G.isNum(v) ? t.dim : v < 11.8 ? t.crit : v < 12.2 || v > 15.2 ? t.warn : t.text;
             const vw = cv.text(G.isNum(v) ? v.toFixed(2) + ' V' : '--', 1124, 340 + ey, 28, vcol, { font: 'bold', align: 'right' });
-            cv.text('12 V', 792, 340 + ey, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('12 V', 792, 340 + ey, 22, t.dim, { font: 'bold', spacing: 0.3 });
             void vw;
             cv.fillRect(792, 357 + ey, 332, 1, t.tick);
             // (the last charge's lines end G.MARGIN over the panel's bottom)
             const c = d.charge, lc = G.toMargin(ex, 18);
-            cv.text(c && c.open ? 'CHARGING' : 'LAST CHARGE', 792, 393 + lc, 22, c && c.open ? GO : t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text(c && c.open ? 'Charging' : 'Last charge', 792, 393 + lc, 22, c && c.open ? GO : t.dim, { font: 'bold', spacing: 0.3 });
             if (c) {
                 const add = c.to - c.from;
                 const aw = cv.text('+' + add.toFixed(0) + ' %', 792, 446 + lc, 44, GO, { font: 'bold' });
@@ -1239,7 +1239,7 @@ mgu.run({
                     zones: [{ from: 0, to: kwh * 0.7, color: 'crit' }, { from: kwh * 0.7, to: kwh * 0.8, color: 'warn' }],
                 });
                 cv.fillRect(x + 24, y + 304 + dy, w - 48, 1, t.panelEdge);
-                cv.text('IN THE BATTERY NOW', x + 24, y + 342 + dy, 22, t.dim, { font: 'bold', spacing: 1.5 });
+                cv.text('In the battery now', x + 24, y + 342 + dy, 22, t.dim, { font: 'bold', spacing: 0.3 });
                 const ew = cv.text(G.isNum(now) ? G.fmt(now, 1) : '--', x + 24, y + 418 + dy, 72, G.isNum(now) ? t.text : t.dim, { font: 'num' });
                 cv.text('kWh', x + 34 + ew, y + 418 + dy, 28, t.dim);
                 // (the temperature: the Cells panel's, from the battery unit)
@@ -1250,12 +1250,12 @@ mgu.run({
             cv.text(G.isNum(soh) ? '%' : diagHint('not read yet'), x + 32 + hw, hy, G.isNum(soh) ? 26 : 18, t.dim, { font: 'bold' });
             const r = x + w - 24, line = (yy, label, val, c) => {
                 const vw2 = cv.text(val, r, yy, 22, c || t.text, { font: 'bold', align: 'right' });
-                cv.text(label, r - vw2 - 14, yy, 18, t.dim, { font: 'bold', spacing: 1.2, align: 'right' });
+                cv.text(label, r - vw2 - 14, yy, 18, t.dim, { font: 'bold', spacing: 0.3, align: 'right' });
             };
             const ly = tall ? [y + 340, y + 382, y + 424] : [y + 78, y + 108, y + 138];
-            line(ly[0], 'HOLDS', G.isNum(cap) ? G.fmt(cap, 1) + ' kWh' : '--');
-            line(ly[1], 'IN IT NOW', G.isNum(now) ? G.fmt(now, 1) + ' kWh' : '--');
-            line(ly[2], 'TEMP', G.isNum(bt) ? Math.round(T(bt)) + (F() ? '°F' : '°C') : '--', btc);
+            line(ly[0], 'Holds', G.isNum(cap) ? G.fmt(cap, 1) + ' kWh' : '--');
+            line(ly[1], 'In it now', G.isNum(now) ? G.fmt(now, 1) + ' kWh' : '--');
+            line(ly[2], 'Temp', G.isNum(bt) ? Math.round(T(bt)) + (F() ? '°F' : '°C') : '--', btc);
         }
 
         const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -1272,7 +1272,7 @@ mgu.run({
             // room below the page: another row where a whole one fits, the rest spread over the rows
             const nRows = 8 + Math.floor(ex / 43), rowP = 43 + (ex - (nRows - 8) * 43) / nRows;
             const cols = [48, 230, 380, 590, 760, 920];
-            ['DATE', 'ADDED', 'FROM - TO', 'ENERGY', 'RANGE', price() > 0 ? 'COST' : ''].forEach((h, i) => cv.text(h, cols[i], 121, 22, t.dim, { font: 'bold', spacing: 1 }));
+            ['Date', 'Added', 'From - to', 'Energy', 'Range', price() > 0 ? 'Cost' : ''].forEach((h, i) => cv.text(h, cols[i], 121, 22, t.dim, { font: 'bold', spacing: 0.3 }));
             cv.fillRect(48, 133, 992, 1, t.panelEdge);
             if (!all.length) {
                 const ny = Math.round(ex / 2);
@@ -1299,15 +1299,15 @@ mgu.run({
             const month = all.filter((c) => c.toT >= monthStart);
             const sum = (list) => list.reduce((a, c) => a + kwhOf(c), 0);
             const block = (y, label, list) => {
-                cv.text(label, 1112, y, 22, t.dim, { font: 'bold', spacing: 1 });
+                cv.text(label, 1112, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
                 const kw = cv.text(sum(list).toFixed(1), 1112, y + 52, 48, t.text, { font: 'num' });
                 cv.text('kWh', 1120 + kw, y + 52, 24, t.dim);
                 const m = money(sum(list));
                 if (m) cv.text(m, 1552, y + 52, 30, t.text, { align: 'right', font: 'bold' });
                 cv.text(list.length + ' ' + plural(list.length, 'charge', 'charges') + '  ·  +' + Math.round(D(kmOf(list.reduce((a, c) => a + (c.to - c.from), 0)))) + ' ' + dU(), 1552, y, 22, t.dim, { align: 'right' });
             };
-            block(116, 'THIS MONTH', month);
-            block(208, 'ALL TIME', all);
+            block(116, 'This month', month);
+            block(208, 'All time', all);
             // kWh per day, last 14 days
             const day = 86400000, today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
             const days = [];
@@ -1315,7 +1315,7 @@ mgu.run({
             const top = Math.max(4, Math.max.apply(null, days));
             // (taller into the room below the page; its label then ends G.MARGIN over the panel's bottom, as the list's rows)
             const dg = G.toMargin(ex, 9), gx = 1112, gy = 470 + dg, gh = 132 + dg, bw = 440 / 14;
-            cv.text('KWH PER DAY, 14 DAYS', gx, 318, 22, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('kWh per day, 14 days', gx, 318, 22, t.dim, { font: 'bold', spacing: 0.3 });
             days.forEach((v, i) => {
                 const h = v > 0 ? Math.max(6, v / top * gh) : 0;
                 cv.roundRect(gx + i * bw + 3, gy - gh, bw - 6, gh, 4, withAlpha(t.track, 0.6));
@@ -1331,7 +1331,7 @@ mgu.run({
                 + '  ·  ' + translate('speed') + ' ' + (G.isNum(live.speed) ? G.fmt(G.hold('speed', live.speed), 0) + ' km/h' : translate('n/a'))
                 + '  ·  ' + translate('climate') + ' ' + (live.climate === null ? translate('n/a') : translate(live.climate ? 'on' : 'off')) + (live.ac ? ' (A/C)' : ''), 48, 121, 24, t.text, { font: 'label' });
             const cols = [48, 160, 260, 380, 820, 1000, 1290];
-            ['VALUE', 'ECU', 'DID', 'REPLY', 'DECODED', 'STATUS', 'READ'].forEach((h, i) => cv.text(h, cols[i], 167, 22, t.dim, { font: 'bold', spacing: 1 }));
+            ['Value', 'ECU', 'DID', 'Reply', 'Decoded', 'Status', 'Read'].forEach((h, i) => cv.text(h, cols[i], 167, 22, t.dim, { font: 'bold', spacing: 0.3 }));
             cv.fillRect(48, 178, 1504, 1, t.tick);
             // every candidate gets a row: the rows shrink to fit between the header and the note at the bottom
             const keys = VALUES.concat(kind() === 'mhev' ? VALUES_48V.concat(VALUES_12V) : kind() === 'none' ? VALUES_12V : kind() === 'bev' ? ['energy'] : []);
@@ -1426,7 +1426,7 @@ mgu.run({
                 ['Steering wheel', wheelKw, has ? share(wheelKw) : null, d.wheel === null || d.wheel === undefined ? translate('n/a') : d.wheel ? 'on (est.)' : 'off'],
                 ['On-board electrics', base, null, 'screens, units, pumps'],
             ];
-            ['', 'KW', 'RANGE', ''].forEach((h, i) => cv.text(h, [x0 + 24, x0 + 400, x0 + 500, 0][i], 116, 20, t.dim, { font: 'bold', spacing: 1, align: 'right' }));
+            ['', 'kW', 'Range', ''].forEach((h, i) => cv.text(h, [x0 + 24, x0 + 400, x0 + 500, 0][i], 116, 20, t.dim, { font: 'bold', spacing: 0.3, align: 'right' }));
             rows.forEach(([name, kw, km, note], i) => {
                 const y = Math.round(160 + i * (52 + ex / 5));
                 cv.text(name, x0 + 24, y, 24, t.text, { font: 'bold' });
@@ -1443,7 +1443,7 @@ mgu.run({
             void sent;
             // learned range vs. the range at the rate measured lately
             const kmTxt = (km) => (G.isNum(km) && has ? Math.round(D(km)) + ' ' + dU() : '--');
-            cv.text('RANGE AT THIS RATE', x0 + 24, 486 + ex, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('Range at this rate', x0 + 24, 486 + ex, 22, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(kmTxt(rr), x0 + w0 - 24, 490 + ex, 40, measured ? t.text : t.dim, { font: 'bold', align: 'right' });
         }
 
