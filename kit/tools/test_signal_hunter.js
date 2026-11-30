@@ -151,9 +151,9 @@ ok(new Windows(path.join(dir, 'windows')).list()[0].at === T && ws.load(ws.list(
     ok(/Not raw CAN/.test(txt) && /Nothing is sent to the car/.test(txt), 'How it works says what it can and cannot see');
     // where the kit runs the screen: the page's buttons on it, the hints left out
     txt = page(0, true);
-    ok(/MARK BEFORE/.test(txt) && /LABEL IT/.test(txt) && !/Previous \/ Next picks a row/.test(txt), 'own screen: What changed has its buttons, the hint goes');
+    ok(/Mark before/.test(txt) && /Label it/.test(txt) && !/Previous \/ Next picks a row/.test(txt), 'own screen: What changed has its buttons, the hint goes');
     txt = page(3, true);
-    ok(/PLAY|PAUSE/.test(txt) && /NEXT WINDOW/.test(txt), 'own screen: Playback has Play and Next window');
+    ok(/Play|Pause/.test(txt) && /Next window/.test(txt), 'own screen: Playback has Play and Next window');
     ok(!fs.existsSync(path.join(appDir, 'hunter', 'found.json')) && (!fs.existsSync(path.join(appDir, 'hunter', 'windows')) || fs.readdirSync(path.join(appDir, 'hunter', 'windows')).length === 0), 'the demo saves nothing');
     S.hunter = false; tab.sync(true);
     await new Promise((r) => setImmediate(r));

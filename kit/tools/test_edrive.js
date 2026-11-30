@@ -351,7 +351,7 @@ const checks = [
         for (let i = 0; i < 4; i++) { now += 20000; await b.read(); }
         assert.deepStrictEqual([state(dir).noHybrid, state(dir).mild48], [true, true], JSON.stringify(state(dir)));
         const t = await b.draw();
-        assert(t.includes('48 V SYSTEM') && !t.includes('RANGE') && !t.includes('CHARGE LOG'), t.join(' | '));
+        assert(t.includes('48 V system') && !t.includes('Range') && !t.includes('Charge log'), t.join(' | '));
         ['62', '47.4 V', '-0.57 kW', '96 %', 'CHARGING', 'Charging 12 V', '14.1 V   +34.0 A   +480 W', '47.4 V   -10.5 A   -498 W']
             .forEach((s) => assert(t.some((x) => x.includes(s)), s + ' in ' + t.join(' | ')));
         // Details: what the battery reports about its life
@@ -359,10 +359,10 @@ const checks = [
         const det = await b.draw();
         ['412.6 kWh', '5000.0 Ah', '4990.0 Ah', '47.38 V', '11.0 Ah', '10.6 Ah', '10.4 Ah', '11.50 mOhm', '9.25 mOhm', '90 % · 88 %']
             .forEach((x) => assert(det.includes(x), x + ' in ' + det.join(' | ')));
-        assert(det.includes('DETAILS'), 'the Details tab');
+        assert(det.includes('Details'), 'the Details tab');
         // remembered: the next start shows the 48 V page before anything is read
         const b2 = await boot(dir, {}, { demo: 'off' });
-        assert((await b2.draw()).includes('48 V SYSTEM'));
+        assert((await b2.draw()).includes('48 V system'));
         replies = {};
     }],
     ['9b. the 12 V charge from the car signal when the battery sensor does not answer', async () => {
@@ -381,9 +381,9 @@ const checks = [
         for (let i = 0; i < 7; i++) { now += 20000; await b.read(); }
         assert.deepStrictEqual([state(dir).noHybrid, state(dir).no48, !!state(dir).mild48], [true, true, false], JSON.stringify(state(dir)));
         const t = await b.draw();
-        assert(t.includes('12 V BATTERY') && t.includes('CURRENT') && !t.includes('48 V SYSTEM'), t.join(' | '));
+        assert(t.includes('12 V battery') && t.includes('CURRENT') && !t.includes('48 V system'), t.join(' | '));
         ['+2.4 A', '84', '92 %', '40 A', 'CHARGING', 'Hybrid or electric car? Settings > Drive system'].forEach((s) => assert(t.includes(s), s + ' in ' + t.join(' | ')));
-        assert(t.includes('HISTORY'), 'the History tab');
+        assert(t.includes('History'), 'the History tab');
         replies = {};
     }],
     ['11. a G20 320i (no hybrid system): 402B all FF, F442 refused - the voltage from OBD 42, kept; charge and capacity, History, regen, parked', async () => {
@@ -427,7 +427,7 @@ const checks = [
         // History: the charge the car recorded, time per charge band
         await b.page();
         t = await b.draw();
-        assert(t.includes('HISTORY') && t.includes('TIME SPENT PER CHARGE BAND') && t.includes('40-60%') && t.includes('75%'), t.join(' | '));
+        assert(t.includes('History') && t.includes('TIME SPENT PER CHARGE BAND') && t.includes('40-60%') && t.includes('75%'), t.join(' | '));
         // parked: nothing is read, so the car can sleep; Read now asks again
         // (the page left open: drawn every few seconds - a gap counts as opening it again, and opening it reads)
         b.drive(0); await b.page();                  // back to the 12 V battery page
@@ -446,8 +446,8 @@ const checks = [
         const b = await boot(dir, { soc: 55, soh: 90, v12: 12.5 }, { demo: 'off' });
         for (let i = 0; i < 3; i++) { now += 20000; await b.read(); }
         assert(!state(dir).noHybrid && !state(dir).mild48, JSON.stringify(state(dir)));
-        assert((await b.draw()).includes('RANGE'));
-        assert((await (await boot(dir, {}, { demo: 'off', hybrid: '48v' })).draw()).includes('48 V SYSTEM'));
+        assert((await b.draw()).includes('Range'));
+        assert((await (await boot(dir, {}, { demo: 'off', hybrid: '48v' })).draw()).includes('48 V system'));
         assert((await (await boot(dir, {}, { demo: 'off', hybrid: 'no' })).draw()).includes('ALTERNATOR'));
     }],
     ['12. the car locked and left (VehicleCondition: parked, nobody in it): nothing is read, so it can sleep; the charge done meanwhile is logged from the level before it', async () => {

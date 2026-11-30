@@ -78,7 +78,7 @@ async function boot(dir, over) {
         assert(t.includes('this drive') && b.targets().includes('misfire'), 'the Misfires tile with Reset: ' + t.join(' | '));
         // the first press asks (Confirm), the second resets: the counts from now on, kept in misfire.json
         await b.press('misfire');
-        assert((await b.draw()).includes('CONFIRM'), 'Reset asks to confirm first');
+        assert((await b.draw()).includes('Confirm'), 'Reset asks to confirm first');
         assert(!fs.existsSync(path.join(dir, 'misfire.json')), 'nothing reset on the first press');
         await b.press('misfire');
         const saved = JSON.parse(fs.readFileSync(path.join(dir, 'misfire.json'), 'utf8'));

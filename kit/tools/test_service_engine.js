@@ -83,7 +83,7 @@ const flush = async () => { await new Promise((r) => setTimeout(r, 700)); for (l
         const draw = async () => { await frame(); await flush(); await frame(); return texts.slice(); };
         // the tabs: Service, Engine (Diagnostics only with its setting)
         let t = await draw();
-        assert(t.includes('SERVICE') && t.includes('ENGINE') && !t.includes('DIAGNOSTICS'), 'tabs: ' + t.join(' | '));
+        assert(t.includes('Service') && t.includes('Engine') && !t.includes('Diagnostics'), 'tabs: ' + t.join(' | '));
         sent = [];
         await tab(1);
         t = await draw();
@@ -99,7 +99,7 @@ const flush = async () => { await new Promise((r) => setTimeout(r, 700)); for (l
         S.diagPage = true;
         await tab(2);
         t = await draw();
-        assert(t.includes('DIAGNOSTICS'), 'Diagnostics after Engine');
+        assert(t.includes('Diagnostics'), 'Diagnostics after Engine');
         void last;
 
         // a B47 / B57 diesel (DDE D83BX7C0 by its SGBD index): the particulate filter's values, a regeneration likely

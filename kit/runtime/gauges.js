@@ -38,6 +38,25 @@ const { mix, ramp, withAlpha } = require('./canvas');
 const { makeLayer, dropLayer } = require('./record');
 const { getLanguage, t: localizeLabel } = require('./i18n');
 const upperText = (value) => localizeLabel(String(value)).toUpperCase();
+/** Tabs, buttons, choices and picks show their labels as written, a size up from the capitals they replace. */
+const labelText = (value) => localizeLabel(String(value));
+const LABEL = { font: 'bold', spacing: 0.3 };
+/** A soft glow of colour c around a rounded box, fading out over `spread` px. */
+function halo(cv, x, y, w, h, r, c, a, spread) {
+    const n = Math.max(3, Math.round(spread / 2));
+    for (let i = n; i >= 1; i--) {
+        const d = spread * i / n, f = 1 - i / (n + 1);
+        cv.roundRect(x - d, y - d, w + 2 * d, h + 2 * d, r + d, withAlpha(c, a * f * f / n * 2.2));
+    }
+}
+/** A rounded box lit from below: colour c rising from alpha a0 at the top to a1 at the bottom. */
+function litUp(cv, x, y, w, h, r, c, a0, a1) { cv.card(x, y, w, h, r, [[0, withAlpha(c, a0)], [1, withAlpha(c, a1)]]); }
+/** The selected tab: lit from below, its line under the name glowing. */
+function tabLit(cv, S, x, y, w, h, lw, lh, ly) {
+    litUp(cv, x + 1, y + 6, w - 2, h - 8, 6, S, 0, 0.3);
+    halo(cv, x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S, 0.5, 8);
+    cv.roundRect(x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S);
+}
 
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d || 0) : '--');
@@ -577,8 +596,8 @@ function table(cv, t, x, y, w, cols, rows, g) {
 function pill(cv, t, x, y, w, h, text, g) {
     g = g || {};
     const c = col(t, g.color, t.accent);
-    cv.roundRect(x, y, w, h, Math.min(10, h / 2), withAlpha(c, g.filled == null ? 0.22 : g.filled));
-    cv.text(String(text), x + w / 2, y + h / 2 + (g.size || 20) * 0.36, g.size || 20, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 2 : g.spacing });
+    cv.roundRect(x, y, w, h, Math.min(6, h / 2), withAlpha(c, g.filled == null ? 0.22 : g.filled));
+    cv.text(String(text), x + w / 2, y + h / 2 + (g.size || 20) * 0.36, g.size || 20, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 1 : g.spacing });
     return w;
 }
 
@@ -684,18 +703,18 @@ function frame(cv, t, tabs, sel, badges) {
     cv.fillRect(0, 0, W, BAR_H, t.bg);
     cv.fillRect(0, 0, W, BAR_H, withAlpha('#ffffff', 0.07));
     cv.fillRect(0, BAR_H - 1, W, 1, withAlpha('#ffffff', 0.18));
-    const opt = { align: 'center', font: 'bold', spacing: 1.5 };
+    const opt = Object.assign({ align: 'center' }, LABEL);
     const live = (badges || []).filter(Boolean);
-    const labels = (tabs || []).map((n) => upperText(n));
+    const labels = (tabs || []).map((n) => labelText(n));
     const badgesW = live.reduce((a, b) => a + Math.max(24 * 3.5, cv.textWidth(b.text, 18, opt) + 24) + 24 * 0.4, 0);
-    const widths = tabWidths(cv, labels, 20, opt, 150, 48, W - 32 - badgesW, 20);
+    const widths = tabWidths(cv, labels, 22, opt, 150, 48, W - 32 - badgesW, 20);
     let x = 16;
     cv.tabRects = [];
     labels.forEach((label, i) => {
         const tw = widths[i], on = i === sel;
         cv.tabRects.push({ i, x, y: 0, w: tw, h: BAR_H });
-        if (on) cv.roundRect(x + tw / 2 - 16, BAR_H - 7, 32, 3, 1.5, S);
-        cv.text(label, x + tw / 2, 24, 20, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, x, 0, tw, BAR_H, 32, 3, BAR_H - 7);
+        cv.text(label, x + tw / 2, 25, 22, on ? t.text : t.dim, opt);
         if (i < tabs.length - 1) cv.fillRect(x + tw, 9, 1, BAR_H - 18, withAlpha('#ffffff', 0.12));
         x += tw;
     });
@@ -704,11 +723,11 @@ function frame(cv, t, tabs, sel, badges) {
 
 /** Badges right-aligned at xr (right edge), top y, height h, text size. Returns the left edge. */
 function badgeRow(cv, t, xr, y, h, size, badges) {
-    const opt = { align: 'center', font: 'bold', spacing: 1.5 };
+    const opt = Object.assign({ align: 'center' }, LABEL);
     let bx = xr;
     badges.forEach((b) => {
         const bw = Math.max(h * 3.5, cv.textWidth(b.text, size, opt) + h), c = t[b.color] || b.color || t.warn;
-        cv.roundRect(bx - bw, y, bw, h, h * 0.2, withAlpha(c, 0.2));
+        cv.roundRect(bx - bw, y, bw, h, Math.min(6, h * 0.2), withAlpha(c, 0.2));
         cv.text(b.text, bx - bw / 2, y + h / 2 + size * 0.36, size, c, opt);
         bx -= bw + h * 0.4;
     });
@@ -725,14 +744,14 @@ function badgeRow(cv, t, xr, y, h, size, badges) {
  */
 function header(cv, t, x, y, w, h, title, tabs, sel, badges, flat, compact) {
     if (compact) return headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges);
-    const S = t.sel || t.accent, opt = { align: 'center', font: 'bold', spacing: 2 };
+    const S = t.sel || t.accent, opt = Object.assign({ align: 'center' }, LABEL);
     cv.fillRect(x, y, w, h, t.bg);
     // flat: plain, to match the HMI's own black strip next to it
     if (!flat) cv.gradientRect(x, y, w, h, [[0, withAlpha('#ffffff', 0.02)], [1, withAlpha('#ffffff', 0.08)]]);
     cv.fillRect(x, y + h - 2, w, 2, withAlpha('#ffffff', 0.22));
     const right = badgeRow(cv, t, x + w - 16, y + (h - 30) / 2, 30, 18, badges || []);
-    const names = (tabs || []).map((n) => upperText(n));
-    const tw = tabWidths(cv, names, 20, opt, 170, 64, right - x - 20, 24);
+    const names = (tabs || []).map((n) => labelText(n));
+    const tw = tabWidths(cv, names, 23, opt, 170, 64, right - x - 20, 24);
     const tabsW = tw.reduce((a, b) => a + b, 0);
     let tx = x + 20;
     const tsize = 38, titleW = title ? cv.textWidth(title, tsize) : 0;
@@ -745,23 +764,23 @@ function header(cv, t, x, y, w, h, title, tabs, sel, badges, flat, compact) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > right) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) cv.roundRect(tx + bw / 2 - 18, y + h - 10, 36, 4, 2, S);
-        cv.text(n, tx + bw / 2, y + h / 2 + 7, 20, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, tx, y, bw, h, 36, 4, y + h - 10);
+        cv.text(n, tx + bw / 2, y + h / 2 + 8, 23, on ? t.text : t.dim, opt);
         if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.28, 1, h * 0.44, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
 }
 
 function headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges) {
-    const S = t.sel || t.accent, opt = { align: 'center', font: 'bold', spacing: 1.6 };
-    const bopt = { align: 'center', font: 'bold', spacing: 1.5 };
-    const names = (tabs || []).map((n) => upperText(n));
+    const S = t.sel || t.accent, opt = Object.assign({ align: 'center' }, LABEL);
+    const bopt = opt;
+    const names = (tabs || []).map((n) => labelText(n));
     const bh = 30, bsize = 17;
     const bws = (badges || []).map((b) => Math.max(bh * 3.5, cv.textWidth(b.text, bsize, bopt) + bh));
     const badgesW = bws.reduce((a, b) => a + b + bh * 0.4, 0);
     const tsize = 32, titleW = title ? cv.textWidth(title, tsize) : 0;
     const room = w - 20 - (badgesW ? badgesW + 12 : 0);
-    const tw = tabWidths(cv, names, 18, opt, 132, 44, room - 20, 20);
+    const tw = tabWidths(cv, names, 21, opt, 132, 44, room - 20, 20);
     const tabsW = tw.reduce((a, b) => a + b, 0);
     // the tabs start 20 px in: the name shows only where every tab still fits after it (else the last tab, Settings, drops)
     const showTitle = title && 20 + titleW + 32 + tabsW <= room;
@@ -781,8 +800,8 @@ function headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > x + room) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) cv.roundRect(tx + bw / 2 - 16, y + h - 9, 32, 3, 1.5, S);
-        cv.text(n, tx + bw / 2, y + h / 2 + 6, 18, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, tx, y, bw, h, 32, 3, y + h - 9);
+        cv.text(n, tx + bw / 2, y + h / 2 + 7, 21, on ? t.text : t.dim, opt);
         if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.3, 1, h * 0.4, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
@@ -801,16 +820,16 @@ function menuBar(cv, t, x, y, w, h, buttons, focus, variant, flash) {
     cv.fillRect(x, y, w, h, t.bg);
     cv.gradientRect(x, y, w, h, [[0, withAlpha('#ffffff', 0.09)], [1, withAlpha('#ffffff', 0.03)]]);
     cv.fillRect(x, y, w, Math.max(1, 2 * u), withAlpha('#ffffff', 0.2));
-    const size = (std ? 30 : 19) * u;
+    const size = (std ? 30 : 22) * u;
     buttons.forEach((b, i) => {
         const on = i === focus, hit = i === flash;
         if (on || hit) {
             cv.gradientRect(b.x, y, b.w, h, [[0, withAlpha(sel, hit ? 0.5 : 0.08)], [1, withAlpha(sel, hit ? 0.7 : 0.4)]]);
             cv.fillRect(b.x, y + h - 4 * u, b.w, 4 * u, sel);
         }
-        const label = std ? String(b.label) : upperText(b.label);
+        const label = std ? String(b.label) : labelText(b.label);
         cv.text(label, b.x + b.w / 2, y + h / 2 + size * 0.36, size, on || hit ? t.selText || '#ffffff' : std ? t.text : t.dim,
-            { align: 'center', font: std ? 'label' : 'bold', spacing: std ? 0 : 2 * u });
+            { align: 'center', font: std ? 'label' : 'bold', spacing: std ? 0 : 0.3 * u });
         if (i < buttons.length - 1) cv.fillRect(b.x + b.w, y + h * 0.25, Math.max(1, u), h * 0.5, withAlpha('#ffffff', 0.13));
     });
 }
@@ -818,7 +837,7 @@ function menuBar(cv, t, x, y, w, h, buttons, focus, variant, flash) {
 /**
  * A button on the page: a rounded box with its label, pressed by a tap or the controller (cv.target). Drawn
  * only where the kit runs the screen (display.js: the app's bar button then leaves the bar, hideButton).
- * opts: { key (default: the label), color (a warning colour, for resets), primary (filled in the theme's
+ * opts: { key (default: the label), color (a warning colour, for resets), primary (lit from below in the theme's
  * colour), busy (drawn dimmed, nothing to press), confirm (a reset: the first press asks, Confirm pressed
  * within 5 s runs it), round (a pill), glyph ('minus', 'plus', 'up', 'down', 'left', 'right', 'centre':
  * drawn in place of the label) }.
@@ -861,18 +880,23 @@ function button(cv, t, x, y, w, h, label, run, opts) {
     }
     // a one-character label of a sign or an arrow is drawn as its glyph
     if (!o.glyph && SIGNS[label]) o = Object.assign({}, o, { glyph: SIGNS[label] });
-    const S = t.sel || t.accent, c = o.color || S, r = o.round ? h / 2 : Math.min(10, h / 2);
-    const text = upperText(label), opt = { align: 'center', font: 'bold', spacing: 1.5 };
-    if (!w) w = Math.max(h * 2.4, cv.textWidth(text, h * 0.36, opt) + h * 0.9);
-    if (o.primary) cv.roundRect(x, y, w, h, r, o.busy ? withAlpha(c, 0.35) : c);
-    else {
+    const S = t.sel || t.accent, c = o.color || S, r = o.round ? h / 2 : Math.min(6, h / 2);
+    const text = labelText(label), opt = Object.assign({ align: 'center' }, LABEL), size = h * 0.42;
+    if (!w) w = Math.max(h * 2.4, cv.textWidth(text, size, opt) + h * 0.9);
+    // primary: lit from below in its colour, with a glow and an edge
+    if (o.primary) {
+        if (!o.busy) halo(cv, x, y, w, h, r, c, 0.35, 12);
+        cv.roundRect(x, y, w, h, r, t.bg);
+        litUp(cv, x, y, w, h, r, c, o.busy ? 0.08 : 0.2, o.busy ? 0.25 : 0.6);
+        cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(c, o.busy ? 0.4 : 0.9));
+    } else {
         cv.roundRect(x, y, w, h, r, BTN_FILL);
-        cv.strokeRoundRect(x, y, w, h, r, 1.5, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
+        cv.strokeRoundRect(x, y, w, h, r, 1, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
     }
     if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.22));
-    const fg = o.primary ? (o.busy ? withAlpha(onColour(c), 0.6) : onColour(c)) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
+    const fg = o.primary ? (o.busy ? withAlpha(t.text, 0.6) : t.text) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
     if (o.glyph) glyph(cv, o.glyph, x + w / 2, y + h / 2, h * 0.2, fg);
-    else cv.text(text, x + w / 2, y + h / 2 + h * 0.13, h * 0.36, fg, opt);
+    else cv.text(text, x + w / 2, y + h / 2 + size * 0.36, size, fg, opt);
     if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
     return w;
 }
@@ -892,48 +916,65 @@ function glyph(cv, g, cx, cy, s, c) {
 }
 
 /**
- * A row of choices in one box, the chosen one filled: items = [{ label, run, on, busy, key }]. Drawn where
+ * A row of choices in one box, the chosen one lit from below with a line under it: items = [{ label, run, on, busy, key }]. Drawn where
  * G.button is. Returns the width.
  */
 function segment(cv, t, x, y, w, h, items) {
     if (!cv.own) return 0;
     const S = t.sel || t.accent, p = 4, iw = (w - 2 * p) / Math.max(1, items.length);
-    cv.roundRect(x, y, w, h, 12, '#00000073');
-    cv.strokeRoundRect(x, y, w, h, 12, 1, '#ffffff1a');
-    const opt = { align: 'center', font: 'bold', spacing: 2 }, size = Math.min(17, Math.max(15, h * 0.4));
+    cv.roundRect(x, y, w, h, 6, '#00000073');
+    cv.strokeRoundRect(x, y, w, h, 6, 1, '#ffffff2e');
+    const opt = Object.assign({ align: 'center' }, LABEL), size = Math.min(20, Math.max(17, h * 0.46));
     items.forEach((it, i) => {
         const ix = x + p + i * iw, iy = y + p, ih = h - 2 * p;
-        if (it.on && !it.busy) cv.roundRect(ix - 3, iy - 3, iw + 6, ih + 6, 12, withAlpha(S, 0.18));
-        if (it.on) cv.roundRect(ix, iy, iw, ih, 9, it.busy ? withAlpha(S, 0.4) : S);
-        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 9, withAlpha('#ffffff', 0.18));
-        cv.text(fit(cv, upperText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
-            it.on ? onColour(S) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
-        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 9);
+        // the chosen one lit from below, a glowing line under it
+        if (it.on) {
+            litUp(cv, ix, iy, iw, ih, 4, S, 0.04, it.busy ? 0.2 : 0.42);
+            if (!it.busy) halo(cv, ix + 8, iy + ih - 3, iw - 16, 2, 1, S, 0.5, 8);
+            cv.fillRect(ix + 8, iy + ih - 3, iw - 16, 2, it.busy ? withAlpha(S, 0.5) : S);
+        }
+        if (i && !it.on && !items[i - 1].on) cv.fillRect(ix, iy + 6, 1, ih - 12, withAlpha('#ffffff', 0.12));
+        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 4, withAlpha('#ffffff', 0.18));
+        cv.text(fit(cv, labelText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
+            it.on ? (it.busy ? withAlpha(t.text, 0.6) : t.text) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
+        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 4);
     });
     return w;
 }
 
 /**
- * One of a list to pick: label on the left, on the right a ring, or while picked the box in the theme's
- * colour and the ring filled with its place n (a number, or true for a dot). Drawn where G.button is.
+ * One of a list to pick: label on the left, on the right a ring, or while picked a sweep of the theme's
+ * colour with a mark at its left and the ring filled with its place n (a number, or true for a dot).
+ * Drawn where G.button is. opts: { key, busy, maxSize (the label's largest size, 19 unless given) }.
  */
 function chip(cv, t, x, y, w, h, label, n, run, opts) {
     const o = opts || {};
     if (!cv.own) return 0;
-    const S = t.sel || t.accent, on = !!n, a = o.busy ? 0.45 : 1;
-    if (on && !o.busy) cv.roundRect(x - 3, y - 3, w + 6, h + 6, 13, withAlpha(S, 0.14));
-    cv.roundRect(x, y, w, h, 10, BTN_FILL);
-    if (on) cv.roundRect(x, y, w, h, 10, withAlpha(S, 0.22 * a));
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, 10, withAlpha('#ffffff', 0.18));
-    cv.strokeRoundRect(x, y, w, h, 10, 1.5, on ? withAlpha(S, 0.75 * a) : withAlpha('#ffffff', 0.2 * a));
-    const opt = { font: 'bold', spacing: 1.2 }, size = Math.min(15, h * 0.37), cr = h * 0.27, cx = x + w - cr - 12, cy = y + h / 2;
-    cv.text(fit(cv, upperText(label), size, w - 2 * cr - 40, opt), x + 16, cy + size * 0.36, size, withAlpha(t.text, a), opt);
+    const S = t.sel || t.accent, on = !!n, a = o.busy ? 0.45 : 1, r = Math.min(8, h / 2);
+    cv.roundRect(x, y, w, h, r, '#ffffff0d');
+    if (on) picked(cv, t, x, y, w, h, r, o.busy);
+    else cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha('#ffffff', 0.12 * a));
+    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.18));
+    const opt = LABEL, cr = h * 0.22, cx = x + w - cr - 14, cy = y + h / 2, room = w - 2 * cr - 52, txt = labelText(label);
+    // a long name a little smaller before it is cut
+    let size = Math.min(o.maxSize || 19, h * 0.4);
+    while (size > 14 && cv.textWidth(txt, size, opt) > room) size -= 0.5;
+    cv.text(fit(cv, txt, size, room, opt), x + 24, cy + size * 0.36, size, withAlpha(t.text, on ? a : 0.85 * a), opt);
     if (on) {
+        if (!o.busy) for (let i = 3; i >= 1; i--) cv.circle(cx, cy, cr + i * 2.5, withAlpha(S, 0.08 * (4 - i)));
         cv.circle(cx, cy, cr, withAlpha(S, a));
         if (n !== true) cv.text(String(n), cx, cy + cr * 0.45, cr * 1.15, onColour(S), { align: 'center', font: 'bold' });
     } else cv.arc(cx, cy, cr - 1.5, cr, 0, 360, withAlpha('#ffffff', 0.3 * a));
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, 10);
+    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
     return w;
+}
+/** A picked row of a list: a sweep of the theme's colour from the left, an edge, a glowing mark at its left (dimmed: busy). */
+function picked(cv, t, x, y, w, h, r, busy) {
+    const S = t.sel || t.accent, a = busy ? 0.45 : 1, mh = Math.max(8, h - 20);
+    cv.rampRect(x, y, w, h, r, [withAlpha(S, 0.34 * a), withAlpha(S, 0.02)]);
+    cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(S, 0.45 * a));
+    if (!busy) halo(cv, x + 8, y + (h - mh) / 2, 4, mh, 2, S, 0.6, 10);
+    cv.roundRect(x + 8, y + (h - mh) / 2, 4, mh, 2, withAlpha(S, a));
 }
 /** s cut to w px at size (with an ellipsis). */
 function fit(cv, s, size, w, opt) {
@@ -952,6 +993,6 @@ function stripes(cv, t, x, y, w) {
 
 module.exports = {
     BAR_H, TOP, BOTTOM, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, stat, readout,
-    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, glyph, onColour, onConfirm, smooth, hold, niceStep,
+    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

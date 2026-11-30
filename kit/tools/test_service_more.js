@@ -270,7 +270,7 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     a.clicks.BTN_DETAILS();
     x = await a.draw();
     ok(/NEXT MILESTONE/.test(x) && /MILESTONES 3\/3/.test(x), 'Garage > Milestones');
-    ok(!/\bFUEL \|/.test(x.split('SERVICE |').pop()) && /\| GARAGE \| HOW IT WORKS/.test(x), 'tabs: Fuel is a view of Garage, not a tab of its own');
+    ok(!/\bFuel \|/.test(x.split('Service |').pop()) && /\| Garage \| How it works/.test(x), 'tabs: Fuel is a view of Garage, not a tab of its own');
     x = await a.page(P.Help);
     ok(/Your own intervals, next to BMW's/.test(x) && /Nothing is written to the car/.test(x), 'How it works: in plain words');
     runs.forEach((b) => b.stop());
