@@ -44,18 +44,19 @@ const LABEL = { font: 'bold', spacing: 0.3 };
 const KEEP = new Set('AC ABS ACC AFR AGM ASD ATF AUX AWD BDC BEV BMS CBS DA DCT DDE DID DME DPF DSC DTC ECU EFB EGS EGT EPS EUR EV GPS HUD HV HVAC IAT IBS ID ISTA LED LIN LPG MHEV MSD NVLD OAT OBD OEM OK PDC PHEV RDC RON SAE SIM SOC SOH TPMS UDS UI USB VANOS VIN VIP ZF'.split(' '));
 /** A label written in capitals as a name: the first letter capital, the rest small but abbreviations (RPM, DSC, 12V,
  * N63) and units (km/h, mph); a label with small letters is kept as written. */
+const hasLetter = (s) => s.toLowerCase() !== s.toUpperCase();      // (Node 8: no \p{L})
 function nameCase(value) {
     const s = String(value == null ? '' : value);
     if (s !== s.toLocaleUpperCase() || s === s.toLocaleLowerCase()) return s;
     let first = true;
-    return s.replace(/[\p{L}\p{N}/'.]+/gu, (w) => {
+    return s.replace(/[^\s!-&(-\-:-@[-`{-~\u00a0-\u00bf\u00d7\u00f7\u2000-\u2bff]+/g, (w) => {
         const bare = w.replace(/[.']+$/, ''), up = bare.toUpperCase();
         let out;
         if (up === 'KM/H' || up === 'MPH' || up === 'KM' || up === 'KWH' || up === 'KW') { first = false; return w.toLowerCase().replace('kwh', 'kWh').replace(/^kw$/, 'kW'); }
-        else if (/\d/.test(w) || KEEP.has(up) || (bare.length <= 3 && !/[AEIOUY]/.test(up) && /^\p{Lu}+$/u.test(bare))) out = w;
+        else if (/\d/.test(w) || KEEP.has(up) || (bare.length <= 3 && !/[AEIOUY]/.test(up) && Array.from(bare).every(hasLetter))) out = w;
         else if (bare.length === 1 && up !== 'A') out = w;
         else out = w.toLocaleLowerCase();
-        if (first && /\p{L}/u.test(out)) { out = out.charAt(0).toLocaleUpperCase() + out.slice(1); first = false; }
+        if (first && hasLetter(out)) { out = out.charAt(0).toLocaleUpperCase() + out.slice(1); first = false; }
         else if (first) first = false;
         return out;
     });
