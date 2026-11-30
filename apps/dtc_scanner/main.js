@@ -905,9 +905,10 @@ mgu.run({
 
         ui.onClick('BTN_SCAN', () => { doScan(); });
         ui.onClick('BTN_CLEAR', () => { doClear(); });
-        // on the Faults page where the kit runs the screen
+        // on the Faults page where the kit runs the screen (a fault tapped opens its details)
         ctx.hideButton('BTN_SCAN');
         ctx.hideButton('BTN_CLEAR');
+        ctx.hideButton('BTN_DETAIL');
         ctx.onLayout(changed);           // (it draws only on changes: a new layout is one)
         ui.onClick('BTN_PAGE', () => { detail = null; page = (page + 1) % pageCount(); changed(); });
         // tabs: Faults (opened again: its next page of faults), Check Control, Control units, Bus, Plausibility
