@@ -469,24 +469,49 @@ mgu.run({
             }
             if (st.count) {
                 cv.text('bootmod3 build ' + st.rom + '  ·  block ' + hex(st.base) + '  ·  ' + st.count + ' places'
-                    + (typeof finder.s.e === 'number' ? ' read like E' + Math.round(finder.s.e) : ' match') + ', all of them here, their values now', 48, G.TOP + 104, 17, t.dim, { literal: true });
+                    + (typeof finder.s.e === 'number' ? ' read like E' + Math.round(finder.s.e) : ' match') + ', their values now', 48, G.TOP + 104, 17, t.dim, { literal: true });
             }
-            // every candidate, in two columns (no scrolling on the car): value now, live or steady; Use until one is found
-            const list = finder.ranked().slice(0, 12), ROWS = 6, H = 50;
-            list.forEach((c, i) => {
-                const x = 48 + Math.floor(i / ROWS) * 764, y = G.TOP + 128 + (i % ROWS) * H, mine = c.key === foundKey;
+            // every candidate, two to a row, value now, live or steady; Use until one is found. More than fit:
+            // the list scrolls (a finger dragged on it or the controller turned on it: ctx.onScroll below)
+            // the one being read first, then the rest in the finder's order
+            const all = finder.ranked(), list = all.filter((c) => c.key === foundKey).concat(all.filter((c) => c.key !== foundKey)), H = 50, y0 = G.TOP + 124, hBox = bottom - 16 - y0, rows = Math.ceil(list.length / 2);
+            findBox = { h: hBox, total: rows * H };
+            findScroll = Math.max(0, Math.min(Math.max(0, findBox.total - hBox), findScroll));
+            cv.clip(24, y0, 1552, hBox);
+            const first = Math.floor(findScroll / H);
+            list.slice(first * 2, (first + Math.ceil(hBox / H) + 1) * 2).forEach((c, k) => {
+                const i = first * 2 + k, x = 48 + (i % 2) * 764, y = y0 + 4 + Math.floor(i / 2) * H - findScroll, mine = c.key === foundKey;
+                if (!cv.own && (y < y0 || y + H > y0 + hBox)) return;     // drawn in software: no clip, so no cut rows
                 cv.fillRect(x, y, 740, 1, withAlpha(t.tick, 0.3));
                 cv.text(hex(c.address) + ' ' + c.type, x, y + 32, 19, mine ? t.ok || t.text : t.text, { font: 'bold', literal: true });
                 cv.text(typeof c.now === 'number' ? c.now.toFixed(2) + ' %' : '--', x + 380, y + 32, 21, t.text, { align: 'right', font: 'bold' });
                 const how = mine ? 'reading this' : c.moves ? 'live: ' + c.min + ' to ' + c.max : c.fraction ? 'steady, a fraction' : 'steady';
                 cv.text(how, x + 396, y + 32, 15, mine || c.moves ? t.text : t.dim);
-                if (!RAM) G.button(cv, t, x + 636, y + 5, 100, 40, 'Use', pick(c.key), { key: 'pick-' + c.key, confirm: true });
+                // a Use button only where it shows whole (no tap on a half-hidden one)
+                if (!RAM && y + 5 >= y0 && y + 45 <= y0 + hBox) G.button(cv, t, x + 636, y + 5, 100, 40, 'Use', pick(c.key), { key: 'pick-' + c.key, confirm: true });
             });
-            if (st.count > 12) cv.text('and ' + (st.count - 12) + ' more', 48, G.TOP + 128 + ROWS * H + 20, 16, t.dim);
+            cv.noclip();
+            if (findBox.total > hBox) {
+                const bh = Math.max(40, hBox * hBox / findBox.total), by = y0 + (hBox - bh) * (findScroll / (findBox.total - hBox));
+                const bar = { x: 1580, y: by, w: 6, h: bh };
+                cv.roundRect(bar.x, bar.y, bar.w, bar.h, 3, withAlpha('#ffffff', 0.3));
+                const shownTo = Math.min(list.length, Math.floor((findScroll + hBox) / H) * 2);
+                cv.text((first * 2 + 1) + '-' + shownTo + ' of ' + list.length + ', drag or turn to scroll', 1552, G.TOP + 104, 15, t.dim, { align: 'right', literal: true });
+                cv.scroll = { y: y0, bar };
+            }
         }
 
         /* ---------- frame ---------- */
         let page = 0;
+        // the Find page's list, when it holds more than fit (drawFind sets the box)
+        let findScroll = 0, findBox = { h: 0, total: 0 };
+        if (ctx.onScroll) ctx.onScroll((dy) => {
+            if (page !== PG_FIND) return false;
+            const max = Math.max(0, findBox.total - findBox.h), was = findScroll;
+            findScroll = Math.max(0, Math.min(max, findScroll + dy));
+            if (findScroll !== was) redraw();
+            return findScroll !== was;
+        });
         async function render() {
             const t = ctx.theme();
             const cv = ctx.canvas(W, H).clear(t.bg);
