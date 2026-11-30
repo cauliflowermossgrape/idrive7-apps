@@ -99,6 +99,16 @@ const log = { info() {}, warn() {}, error() {} };
     await g20.stealth({ ms: 60000 });
     ok(writes().length === 0, 'FLM02: Stealth pressed, nothing written');
 
+    // Light Show's effects fill a slot: 16 beats of known lights, named after the effect
+    const q = Presets.clean(null, Presets.DEFAULTS[0]);
+    Presets.EFFECTS.forEach((e) => {
+        ok(Presets.fill(q, e[0]) && q.name === e[1] && q.beats.length === Presets.BEATS && q.beats.some((b) => b.length)
+            && q.beats.every((b) => b.every((f) => Presets.LIGHTS.some((l) => l[0] === f))), 'effect ' + e[1] + ': 16 beats of known lights');
+    });
+    Presets.fill(q, 'wigwag');
+    ok(q.beats[0].indexOf('indL') >= 0 && q.beats[1].indexOf('indR') >= 0 && q.beats[0].indexOf('indR') < 0, 'Wig-Wag: left, then right');
+    ok(!Presets.fill(q, 'nope') && q.name === 'Wig-Wag', 'an unknown effect changes nothing');
+
     console.log('ambient lamps: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);
 })().catch((e) => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });

@@ -56,7 +56,8 @@ function carView(cv, t, x, y, w, h, lit, o) {
 
 /*
  * s: { presets, slot, preset, beat (null when not playing), playing, lit (Set), blocked (why Play can't start, or
- * null), note, noteType, pick(i), toggle(beat, fn), play(), stop(), beatLen() }
+ * null), note, noteType, effectName (the slot's effect, or none), pick(i), toggle(beat, fn), effect() (the next effect
+ * into the slot), play(), stop(), beatLen() }
  */
 function drawSequencer(cv, t, s) {
     const p = s.preset;
@@ -82,6 +83,7 @@ function drawSequencer(cv, t, s) {
     }
     for (let b = 0; b < BEATS; b += 4) cv.text(String(b + 1), gx + b * cw + cw / 2, gy + LIGHTS.length * rh + 22, 14, t.dim, { align: 'center' });
     cv.text('Tap a cell to switch that light in that beat. Saved by itself.', 44, 494, 17, t.dim);
+    G.button(cv, t, 896, 462, 220, 44, s.effectName ? 'Effect: ' + s.effectName : 'Effect', s.effect, { key: 'seq-effect', busy: s.playing });
     G.panel(cv, t, 1152, 44, 424, 468, s.playing ? 'Playing on the car' : 'Preview');
     carView(cv, t, 1160, 100, 408, 290, s.lit, {});
     cv.text('Only for use on private property.', 1172, 404, 16, t.warn, { font: 'bold' });

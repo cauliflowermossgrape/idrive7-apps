@@ -7,6 +7,8 @@
  *
  *   load(file) -> [{ name, beatMs, beats: [[fn, ...] x BEATS] } x SLOTS]    save(file, list)
  *   toggle(p, beat, fn)    lit(p, beat) -> Set of fn
+ *   EFFECTS    fill(p, id): the slot's 16 beats made by one of Light Show's effects (NamelsMissing's light_show,
+ *              cauliflowermossgrape/idrive7-8-ssh-root, MIT) on the car's sides, front and rear
  */
 const fs = require('fs');
 
@@ -26,6 +28,29 @@ const DEFAULTS = [
     { name: 'Wave', beatMs: 200, beats: mk((i) => [['indL'], ['cornL'], ['high'], ['cornR'], ['indR'], ['cornR'], ['high'], ['cornL']][i % 8]) },
     { name: 'Hazard style', beatMs: 400, beats: mk((i) => (i % 2 ? [] : ['indL', 'indR'])) },
 ];
+
+const LEFT = ['indL', 'cornL', 'parkL'], RIGHT = ['indR', 'cornR', 'parkR'];
+const FRONT = ['high', 'cornL', 'cornR', 'fog'], REAR = ['brake', 'reverse', 'rearFog'];
+const ROW = ['indL', 'parkL', 'cornL', 'fog', 'high', 'cornR', 'parkR', 'indR'];   // the car's front, left to right
+const EFFECTS = [
+    ['wigwag', 'Wig-Wag', (i) => (i % 2 ? RIGHT : LEFT)],
+    ['dual', 'Dual Flash', (i) => (i % 2 ? [] : i % 8 < 4 ? LEFT : RIGHT)],
+    ['chase', 'Chase', (i) => [ROW[i % ROW.length]]],
+    ['pingpong', 'Knight Rider', (i) => { const n = ROW.length, k = i % (2 * n - 2); return [ROW[k < n ? k : 2 * n - 2 - k]]; }],
+    ['wave', 'Front-Rear Wave', (i) => [FRONT, ['parkL', 'parkR', 'indL', 'indR'], REAR, []][i % 4]],
+    ['strobe', 'All Flash', (i) => (i % 2 ? [] : KNOWN)],
+    ['alternate', 'Alternating', (i) => ROW.filter((_, k) => k % 2 === i % 2)],
+    ['heartbeat', 'Heartbeat', (i) => ([0, 2].indexOf(i % 8) >= 0 ? FRONT.concat(REAR) : [])],
+    ['sparkle', 'Sparkle', (i) => [KNOWN[(i * 7 + 3) % KNOWN.length]]],
+];
+
+function fill(p, id) {
+    const e = EFFECTS.find((x) => x[0] === id);
+    if (!e) return false;
+    p.name = e[1];
+    p.beats = mk((i) => Array.from(new Set(e[2](i))));
+    return true;
+}
 
 function clean(p, d) {
     const beats = Array.isArray(p && p.beats) ? p.beats : d.beats;
@@ -53,4 +78,4 @@ function toggle(p, beat, fn) {
 
 const lit = (p, beat) => new Set(p && p.beats[beat] ? p.beats[beat] : []);
 
-module.exports = { BEATS, SLOTS, LIGHTS, DEFAULTS, load, save, toggle, lit, clean };
+module.exports = { BEATS, SLOTS, LIGHTS, DEFAULTS, EFFECTS, load, save, toggle, lit, clean, fill };
