@@ -518,26 +518,26 @@ mgu.run({
             Drives.draw(cv, t, { view: dview, list, sel, compareWith: settings.get('compareWith'), kind: settings.get('compareKind') || 'all',
                 marks: mk, markSel: mk.length ? mk.length - 1 - Math.min(markSel, mk.length - 1) : null, armed: !!armed, now: Date.now(),
                 T, tU, csv: settings.get('driveCsv'), own: cv.own, onView: (i) => { dview = i; return render(); } });
+            if (cv.own) drivesButtons(cv, t);
             if (drives && dview === 1 && drives.drives().length) {
                 G.button(cv, t, 1336, 438, 216, 50, 'Reset', () => { drives.reset(); return render(); }, { key: 'resetDrives', confirm: true });
             }
         }
         // Previous / Next: a drive, or on Before / After a mark (newest first); Drives view cycles the four views
-        ui.onClick('BTN_PREV_DRIVE', () => {          // (not BTN_PREV: the kit leaves that page-turning id off its own bar)
+        const prevDrive = () => {
             page = P.drives;
             if (dview === 3) markSel = Math.min(Math.max(0, markList(car.data()).length - 1), markSel + 1);
             else sel = Math.max(0, sel - 1);
             return render();
-        });
-        ui.onClick('BTN_NEXT', () => {
+        };
+        const nextDrive = () => {
             page = P.drives;
             if (dview === 3) markSel = Math.max(0, markSel - 1);
             else sel = Math.min(Math.max(0, tripList(car.data()).length - 1), sel + 1);
             return render();
-        });
-        ui.onClick('BTN_VIEW', () => { page = P.drives; dview = (dview + 1) % Drives.VIEWS.length; return render(); });
+        };
         // Mark a change, pressed twice: noted now with the odometer, for Before / After
-        ui.onClick('BTN_MARK', () => {
+        const markChange = () => {
             page = P.drives; dview = 3;
             if (!armed || Date.now() - armed > CONFIRM_MS) { armed = Date.now(); return render(); }
             armed = 0;
@@ -546,7 +546,20 @@ mgu.run({
             else { drives.mark(label, bgd.v ? bgd.v.odo : null); ctx.log.info('warm-up: marked ' + label); }
             markSel = 0;
             return render();
-        });
+        };
+        ui.onClick('BTN_PREV_DRIVE', prevDrive);       // (not BTN_PREV: the kit leaves that page-turning id off its own bar)
+        ui.onClick('BTN_NEXT', nextDrive);
+        ui.onClick('BTN_VIEW', () => { page = P.drives; dview = (dview + 1) % Drives.VIEWS.length; return render(); });
+        ui.onClick('BTN_MARK', markChange);
+        // where the kit runs the screen they are on the Drives page (drivesButtons), its views its tabs
+        if (ctx.hideButton) ['BTN_PREV_DRIVE', 'BTN_NEXT', 'BTN_VIEW', 'BTN_MARK'].forEach((id) => ctx.hideButton(id));
+        function drivesButtons(cv, t) {
+            const h = 42, bw = (l) => Math.max(h * 2.4, cv.textWidth(l, h * 0.36, { font: 'bold', spacing: 0.3 }) + h * 0.9);
+            let x = 1552;
+            [{ label: armed ? 'Press again to mark' : 'Mark a change', run: markChange, key: 'dmark' },
+                { label: 'Next', run: nextDrive, key: 'dnext' }, { label: 'Previous', run: prevDrive, key: 'dprev' }]
+                .forEach((b) => { const w = bw(b.label); x -= w; G.button(cv, t, x, 52, w, h, b.label, b.run, b); x -= 12; });
+        }
 
         /* ---------- Ready? (ready.js) ---------- */
         function tyres() {

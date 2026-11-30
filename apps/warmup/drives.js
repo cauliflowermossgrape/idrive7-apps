@@ -104,7 +104,9 @@ function drive(cv, t, s) {
         cv.text('Each drive shows up here with its numbers, its speed over time and its temperatures.', 48, Y0 + 96, 19, t.dim);
         return;
     }
-    cv.text((d.live ? 'Now: ' : '') + day(d.start) + '  ' + hm(d.start) + ' to ' + (d.live ? 'now' : hm(d.end)), 1576, 82, 20, d.live ? GO : t.text, { align: 'right', font: 'bold' });
+    // on the full-screen layout beside the views (the page's buttons at the right), else at the right
+    cv.text((d.live ? 'Now: ' : '') + day(d.start) + '  ' + hm(d.start) + ' to ' + (d.live ? 'now' : hm(d.end)), s.own ? 812 : 1576, 82, 20,
+        d.live ? GO : t.text, { align: s.own ? 'left' : 'right', font: 'bold' });
     const tw = 250, gap = 10.4, moving = isNum(d.moving) && d.secs ? Math.round(100 * d.moving / d.secs) : null;
     [
         ['Distance', d.km, 'km', 'odometer; short drives: speed added up', 1],
