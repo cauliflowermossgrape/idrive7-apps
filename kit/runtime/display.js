@@ -50,6 +50,7 @@ const PAGE = { w: 1600, h: 520 };
 const PAGER = ['BTN_PAGE', 'BTN_PREV'];
 // px between the header (and the screen's bottom) and a page with no bar under it
 const PAGE_GAP = 6;
+const PRESS_MS = 480, PRESS_FPS = 30;        // a press: lit and its ring this long, drawn this often (_press)
 
 /* HMI geometry on the 1920 x 720 centre display (measured on the unit's HMI) */
 const HMI7 = {
@@ -144,8 +145,7 @@ class Display {
             c.on('action', () => {
                 inFront();
                 this._syncVisible();            // a tap on the bar went to the HMI: the renderer hid us
-                this.pressed = b[0]; this.pressedT = Date.now(); this._repaint();
-                setTimeout(() => this._repaint(), 320);              // end of the press flash
+                this._press(b[0]);
             });
             c.on('focus', (ev) => {
                 if (!ev || typeof ev.value !== 'boolean') return;          // (row-only events)
@@ -392,7 +392,7 @@ class Display {
         if (press && i >= 0) {
             const p = ring[i];
             if (p.tab != null) this._openTab(p.tab);
-            else if (p.tgt) { try { Promise.resolve(p.tgt.run()).catch((e) => this.log.error('target', e)); } catch (e) { this.log.error('target', e); } this.pressed = p.k; this.pressedT = Date.now(); this._repaint(); }
+            else if (p.tgt) { try { Promise.resolve(p.tgt.run()).catch((e) => this.log.error('target', e)); } catch (e) { this.log.error('target', e); } this._press(p.k); }
             else if (p.bar) this._click(p.bar);
         }
     }
@@ -474,8 +474,7 @@ class Display {
                 this.ownDown = null;
                 if (tab) this._openTab(tab.i);
                 else {
-                    this.pressed = key; this.pressedT = Date.now(); this._repaint();
-                    setTimeout(() => this._repaint(), 320);
+                    this._press(key);
                     try { Promise.resolve(tgt.run()).catch((e) => this.log.error('target', e)); } catch (e) { this.log.error('target', e); }
                 }
                 return;
@@ -789,6 +788,18 @@ class Display {
         return o;
     }
 
+    /** A bar button or page target pressed (key): lit, then a ring spreading from it and fading over PRESS_MS, drawn
+     * again at PRESS_FPS meanwhile (_compose). */
+    _press(key) {
+        this.pressed = key; this.pressedT = Date.now();
+        clearInterval(this.pressTimer);
+        this._repaint();
+        this.pressTimer = setInterval(() => {
+            if (Date.now() - this.pressedT >= PRESS_MS) { clearInterval(this.pressTimer); this.pressTimer = null; }
+            this._repaint();
+        }, Math.round(1000 / PRESS_FPS));
+    }
+
     /** Header / bar changed (focus, press): show it now, without waiting for the app's next frame. */
     _repaint() {
         this.lastWords = null;
@@ -869,8 +880,14 @@ class Display {
         }
         // the page button (or row) the controller is on, and one just pressed
         const k = pl.scale, onPage = (key) => !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
-        const pt = onPage(this.focusKey), pp = Date.now() - this.pressedT < 300 && onPage(this.pressed);
-        if (pp) c.roundRect(pp.x * k + pl.ox, pp.y * k + pl.oy, pp.w * k, pp.h * k, (pp.r != null ? pp.r : pp.h / 2) * k, G.withAlpha(t.sel || t.accent, 0.35));
+        const age = Date.now() - this.pressedT, pt = onPage(this.focusKey), pp = age < PRESS_MS && onPage(this.pressed);
+        if (pp) {
+            // lit at once and fading; a ring in the selection colour spreading from it and fading (as the Store's)
+            const px = pp.x * k + pl.ox, py = pp.y * k + pl.oy, pw = pp.w * k, ph = pp.h * k, pr = (pp.r != null ? pp.r : pp.h / 2) * k;
+            const f = age / PRESS_MS, d = (2 + 14 * f) * k;
+            c.roundRect(px, py, pw, ph, pr, G.withAlpha(t.sel || t.accent, 0.35 * (1 - f)));
+            c.strokeRoundRect(px - d, py - d, pw + 2 * d, ph + 2 * d, pr + d, (3 * (1 - f) + 1) * k, G.withAlpha(t.sel || t.accent, 0.7 * (1 - f)));
+        }
         // the controller on a page that scrolls: a frame round the page; on a list (cv.scroll = { y, bar }) its
         // scroll bar in the colour of the selection (bar: where the page drew it, so it moves with the list)
         const sb = this.focusKey === 'scroll' && !this.sheet && this.pageScroll;

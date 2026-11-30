@@ -147,11 +147,11 @@ function page(which, s) {
 const dm = shiftDemo.make(Date.now());
 const demo = { shifts: dm.shifts, ratios: dm.ratios, curves: pullCurves(dm.pull), perGear: perGear(dm.shifts), kicks: dm.kicks, gb: 82 };
 let p = page('times', demo);
-ok(/RPM DROP AT EACH CHANGE/.test(p) && /1 > 2/.test(p) && /average/.test(p) && /Counted: upshifts under load \(over 150 Nm/.test(p), 'demo Shift times: the bars, the table, what is counted');
+ok(/RPM drop at each change/.test(p) && /1 > 2/.test(p) && /average/.test(p) && /Counted: upshifts under load \(over 150 Nm/.test(p), 'demo Shift times: the bars, the table, what is counted');
 p = page('pull', demo);
 ok(/Higher line: the car pushes you harder/.test(p) && /gear 6/.test(p) && /117\.2/.test(p), 'demo Pull: one line per gear and the best of each');
 p = page('kick', demo);
-ok(/drops a gear in \d+ ms on average/.test(p) && /held the gear/.test(p) && /NEWEST: /.test(p) && /kick/.test(p) && /REVS UP/.test(p), 'demo Kickdown: per mode, the newest as a timeline, the table');
+ok(/drops a gear in \d+ ms on average/.test(p) && /held the gear/.test(p) && /Newest: /.test(p) && /kick/.test(p) && /Revs up/.test(p), 'demo Kickdown: per mode, the newest as a timeline, the table');
 p = page('cold', demo);
 ok(/Each dot is an upshift under load/.test(p) && /upshifts take \d+ % longer than warm/.test(p) && /kickdown \(/.test(p), 'demo Cold vs hot: the scatter and the bands');
 const none = { shifts: [], ratios: {}, curves: {}, perGear: [], kicks: [], gb: null };

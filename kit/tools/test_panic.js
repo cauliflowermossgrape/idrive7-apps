@@ -152,8 +152,8 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
         await c.clicks.BTN_OPEN(); await ticks(50);
         const after = (await c.render()).join(' ');
         // (the flap's state as the page shows it: the simulated flap, as with no car)
-        ok(/FLAP SIM OPEN\b/.test(before) && /FLAP SIM OEM\b/.test(t), 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
-        ok(/FLAP SIM OEM\b/.test(after), 'Live Adjustments: Open pressed while stopped sends nothing');
+        ok(/Flap SIM Open\b/.test(before) && /Flap SIM OEM\b/.test(t), 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
+        ok(/Flap SIM OEM\b/.test(after), 'Live Adjustments: Open pressed while stopped sends nothing');
         c.panic(false);
     }
 

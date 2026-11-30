@@ -139,9 +139,9 @@ mgu.run({
                 cv.fillRect(X(r), y, 1, h, withAlpha(t.tick, 0.2));
                 cv.text(String(r / 1000), X(r), y + h + 26, 20, t.dim, { align: 'center' });
             }
-            cv.text(pU().toUpperCase(), x - 10, y - 14, 22, t.accent, { align: 'right', font: 'bold', spacing: 1 });
-            cv.text(tU().toUpperCase(), x + w + 10, y - 14, 22, t.accent2, { font: 'bold', spacing: 1 });
-            cv.text('x1000 RPM', x + w / 2, y + h + 52, 20, t.dim, { align: 'center', font: 'bold', spacing: 1 });
+            cv.text(pU(), x - 10, y - 14, 22, t.accent, { align: 'right', font: 'bold', spacing: 0.3 });
+            cv.text(tU(), x + w + 10, y - 14, 22, t.accent2, { font: 'bold', spacing: 0.3 });
+            cv.text('x1000 RPM', x + w / 2, y + h + 52, 20, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
             const line = (run, key, Y, conv, col, width) => {
                 const pts = run.curve.filter((c) => G.isNum(c[key])).map((c) => [X(c.rpm), Y(conv(c[key]))]);
                 if (pts.length > 1) cv.polyline(pts, width, col);
@@ -169,11 +169,11 @@ mgu.run({
         /** A big number with its unit; dec: decimals (0 unless given), also for the change against the baseline. */
         function bigStat(cv, t, x, y, label, val, unit, sub, col, delta, dec) {
             dec = dec || 0;
-            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 2 });
+            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
             const vs = G.fmt(val, dec);
             const vw = cv.text(vs, x, y + 82, 96, G.isNum(val) ? col : t.dim, { font: 'num' });
             cv.text(unit, x + vw + 10, y + 82, 26, t.dim);
-            if (sub) cv.text(sub, x, y + 114, 22, t.dim, { font: 'bold', spacing: 1 });
+            if (sub) cv.text(sub, x, y + 114, 22, t.dim, { font: 'bold', spacing: 0.3 });
             if (G.isNum(delta) && Math.abs(delta) >= 0.5 / Math.pow(10, dec)) {
                 const s = (delta > 0 ? '+' : '') + delta.toFixed(dec);
                 cv.text(s, x + 330, y + 82, 32, delta > 0 ? GO : t.crit, { align: 'right', font: 'num' });
@@ -189,11 +189,11 @@ mgu.run({
             plot(cv, t, 104, 135, 960, 294 + G.toMargin(ex, 31), [cur, base]);     // (its axis labels G.MARGIN over the bottom)
             if (base) {
                 cv.fillRect(600, 74, 26, 4, withAlpha(t.dim, 0.7));
-                cv.text('BASELINE ' + Math.round(pw(base.peakP)) + ' ' + pU(), 634, 84, 22, t.dim, { font: 'bold', spacing: 0.5 });
+                cv.text('Baseline ' + Math.round(pw(base.peakP)) + ' ' + pU(), 634, 84, 22, t.dim, { font: 'bold', spacing: 0.3 });
             }
             if (settings.get('ecuTorque') && cur && cur.curve.some((c) => G.isNum(c.ecu))) {
                 cv.fillRect(880, 74, 26, 3, withAlpha(t.text, 0.55));
-                cv.text('ECU TORQUE', 914, 84, 22, t.dim, { font: 'bold', spacing: 0.5 });
+                cv.text('ECU torque', 914, 84, 22, t.dim, { font: 'bold', spacing: 0.3 });
             }
 
             G.panel(cv, t, 1168, 44, 408, 468, live.state === 'pull' ? 'Recording' : 'Peak');
@@ -202,21 +202,21 @@ mgu.run({
             const now = Date.now();
             if (live.state === 'pull') {
                 cv.circle(1540, 84, 9, Math.floor(now / 300) % 2 ? t.crit : withAlpha(t.crit, 0.3));
-                bigStat(cv, t, 1192, 131, 'POWER NOW', pw(live.power), pU(), null, t.accent);
+                bigStat(cv, t, 1192, 131, 'Power now', pw(live.power), pU(), null, t.accent);
                 const d = car.data();
                 cv.text(G.fmt(d.rpm, 0) + ' rpm  ·  ' + G.fmt(d.gLong, 2) + ' g', 1192, 280, 26, t.text, { font: 'bold' });
                 cv.text('keep it pinned...', 1192, 327, 22, t.dim);
             } else {
-                bigStat(cv, t, 1192, 131, 'POWER', cur ? pw(cur.peakP) : null, pU(), cur ? '@ ' + cur.peakPrpm + ' RPM' : null, t.accent,
+                bigStat(cv, t, 1192, 131, 'Power', cur ? pw(cur.peakP) : null, pU(), cur ? '@ ' + cur.peakPrpm + ' RPM' : null, t.accent,
                     cur && base && cur !== base ? pw(cur.peakP) - pw(base.peakP) : null);
-                bigStat(cv, t, 1192, 299 + Math.round(ex / 2), 'TORQUE', cur ? tq(cur.peakT) : null, tU(), cur ? '@ ' + cur.peakTrpm + ' RPM' : null, t.accent2,
+                bigStat(cv, t, 1192, 299 + Math.round(ex / 2), 'Torque', cur ? tq(cur.peakT) : null, tU(), cur ? '@ ' + cur.peakTrpm + ' RPM' : null, t.accent2,
                     cur && base && cur !== base ? tq(cur.peakT) - tq(base.peakT) : null, tUnit()[2]);
                 // a dyno sheet shows power at the wheels too: the same pull without the drivetrain loss
                 let msg = cur ? 'crank (' + cur.loss + ' % loss)  ·  wheels ' + Math.round(pw(cur.peakP * (1 - cur.loss / 100))) + ' ' + pU() : 'waiting for a pull';
                 let col = t.dim;
-                if (live.state === 'done' && now < live.until) { msg = 'NEW RUN RECORDED'; col = GO; }
+                if (live.state === 'done' && now < live.until) { msg = 'New run recorded'; col = GO; }
                 if (live.state === 'short' && now < live.until) { msg = 'pull too short'; col = t.warn; }
-                cv.text(msg, 1192, 486 + ex, 22, col, { font: 'bold', spacing: 0.5 });
+                cv.text(msg, 1192, 486 + ex, 22, col, { font: 'bold', spacing: 0.3 });
             }
         }
 
@@ -227,7 +227,7 @@ mgu.run({
             rows = 8 + Math.floor((sh.y + sh.h - G.BOTTOM) / 41);
             if (sel >= rows) { sel = rows - 1; lastRun = st.runs[sel] || null; }     // (that row went: the room is gone)
             const cols = [48, 320, 560, 800, 1050, 1430];
-            ['WHEN', 'PEAK POWER', 'PEAK TORQUE', 'SPEED RANGE', 'SETUP', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 1 }));
+            ['When', 'Peak power', 'Peak torque', 'Speed range', 'Setup', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 0.3 }));
             if (!st.runs.length) cv.text('No runs yet.', 48, 210, 26, t.dim);
             st.runs.slice(0, rows).forEach((r, i) => {
                 const y = 174 + i * 41, d = new Date(r.at), p = (n) => String(n).padStart(2, '0');
@@ -240,7 +240,7 @@ mgu.run({
                 cv.text(G.fmt(tq(r.peakT), tUnit()[2]) + ' ' + tU() + ' @ ' + r.peakTrpm, cols[2], y, 24, t.accent2, { font: 'bold' });
                 cv.text(Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h', cols[3], y, 24, t.text);
                 cv.text(r.weight + ' kg · ' + r.loss + '%  ·  wheels ' + Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU(), cols[4], y, 22, t.dim);
-                if (isBase) cv.text('BASELINE', cols[5], y, 22, t.text, { font: 'bold', spacing: 1 });
+                if (isBase) cv.text('Baseline', cols[5], y, 22, t.text, { font: 'bold', spacing: 0.3 });
             });
         }
 

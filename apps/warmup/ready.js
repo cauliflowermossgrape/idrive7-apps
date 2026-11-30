@@ -6,7 +6,7 @@
  *   checks(s, set) -> [{ key, label, value, unit, text, state: 'ok' | 'cold' | 'check' | 'hot' | 'none', scale, zones }]
  *       s   = { oil, coolant, gearbox, soc12, range, fuel, tyres: { lowest, which } } (deg C, %, km, l, share of target)
  *       set = { warmOil, warmCoolant, warmGearbox }
- *   verdict(list) -> { word: 'READY' | 'NOT YET' | 'TOO HOT' | 'NO DATA', state, why, notes: [text] }
+ *   verdict(list) -> { word: 'Ready' | 'Not yet' | 'Too hot' | 'No data', state, why, notes: [text] }
  *   draw(cv, t, s) the page: the verdict with its reason, "ready in about", what else to check, the turbo cool-down
  *       (Warm-Up's own estimate, the same countdown as on the Warm-up tab) with the last 3 minutes of rpm and power,
  *       and a card for each thing checked: its value, a bar with its bands (cold, ready, hot) and a marker
@@ -22,7 +22,7 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 const GO = '#2fd27a';
 // above these the value is no longer "fine" (check) and then too hot; the Warm-up tab eases off the gearbox at 125 deg C
 const HOT = { oil: [120, 135], coolant: [110, 118], gearbox: [110, 125] };
-const PILL = { ok: 'OK', cold: 'COLD', check: 'CHECK', hot: 'TOO HOT', none: 'NO DATA' };
+const PILL = { ok: 'OK', cold: 'Cold', check: 'Check', hot: 'Too hot', none: 'No data' };
 const HARD_RPM = 3800, HARD_KW = 90, GENTLE_RPM = 2800;   // as the cool-down in main.js
 
 function temp(key, label, v, warm) {
@@ -66,10 +66,10 @@ function verdict(list) {
     const hot = temps.filter((c) => c.state === 'hot'), cold = temps.filter((c) => c.state === 'cold');
     const names = (l) => l.map((c) => c.label.toLowerCase()).join(' and ');
     const be = (l) => (l.length > 1 ? ' are' : ' is');
-    if (!seen.length) return { word: 'NO DATA', state: 'none', why: 'The car has not sent any temperature yet.', notes };
-    if (hot.length) return { word: 'TOO HOT', state: 'hot', why: 'The ' + names(hot) + be(hot) + ' too hot. Drive gently until it comes down.', notes };
-    if (cold.length) return { word: 'NOT YET', state: 'cold', why: 'The ' + names(cold) + be(cold) + ' still cold. Keep it gentle: no full throttle, no high revs.', notes };
-    return { word: 'READY', state: 'ok', why: 'Everything the car sends is warm. It is ready for harder driving.', notes };
+    if (!seen.length) return { word: 'No data', state: 'none', why: 'The car has not sent any temperature yet.', notes };
+    if (hot.length) return { word: 'Too hot', state: 'hot', why: 'The ' + names(hot) + be(hot) + ' too hot. Drive gently until it comes down.', notes };
+    if (cold.length) return { word: 'Not yet', state: 'cold', why: 'The ' + names(cold) + be(cold) + ' still cold. Keep it gentle: no full throttle, no high revs.', notes };
+    return { word: 'Ready', state: 'ok', why: 'Everything the car sends is warm. It is ready for harder driving.', notes };
 }
 
 /* ---------------- drawing ---------------- */
@@ -108,7 +108,7 @@ function band(cv, t, x, y, w, h, c, v, T) {
 /** The cool-down: seconds left as a big number, a bar, and rpm and power over the last 3 minutes. */
 function cooldown(cv, t, x, y, w, s) {
     const c = s.cool, left = Math.max(0, Math.ceil(c.left));
-    cv.text('AFTER A HARD DRIVE', x, y, 15, t.warn, { font: 'bold', spacing: 1.5 });
+    cv.text('After a hard drive', x, y, 15, t.warn, { font: 'bold', spacing: 0.3 });
     const lw = cv.text(String(left), x, y + 46, 40, left ? t.text : GO, { font: 'num' }) || 40;
     cv.text(left ? 's of gentle driving before switching off' : 's: cooled, ok to switch off', x + 8 + lw, y + 46, 16, t.dim);
     const f = c.need ? G.clamp(c.done / c.need, 0, 1) : 1;
@@ -127,16 +127,16 @@ function draw(cv, t, s) {
     const vd = s.verdict, col = stateCol(t, vd.state);
     G.panel(cv, t, 24, 44, 440, 468, null);
     cv.roundRect(44, 60, 400, 84, 14, withAlpha(col, 0.16));
-    cv.text(vd.word, 244, 120, vd.word.length > 7 ? 46 : 54, col, { align: 'center', font: 'bold', spacing: 2 });
+    cv.text(vd.word, 244, 120, vd.word.length > 7 ? 46 : 54, col, { align: 'center', font: 'bold', spacing: 0.3 });
     let y = 172;
     wrap(cv, vd.why, 18, 392).forEach((l) => { cv.text(l, 48, y, 18, t.text); y += 24; });
     if (isNum(s.eta) && vd.state === 'cold') {
-        cv.text('READY IN ABOUT ' + Math.max(1, Math.round(s.eta)) + ' MIN', 48, y + 8, 16, t.text, { font: 'bold', spacing: 1 });
+        cv.text('Ready in about ' + Math.max(1, Math.round(s.eta)) + ' min', 48, y + 8, 16, t.text, { font: 'bold', spacing: 0.3 });
         y += 30;
     }
     if (vd.notes.length) {
         y += 10;
-        cv.text('ALSO CHECK', 48, y, 14, t.warn, { font: 'bold', spacing: 1.5 });
+        cv.text('Also check', 48, y, 14, t.warn, { font: 'bold', spacing: 0.3 });
         vd.notes.slice(0, 2).forEach((n) => { wrap(cv, n, 16, 392).forEach((l) => { y += 22; cv.text(l, 48, y, 16, t.text); }); });
     }
     if (s.cool) cooldown(cv, t, 48, Math.max(y + 34, 328), 392, s);
@@ -148,8 +148,8 @@ function draw(cv, t, s) {
     s.list.forEach((c, i) => {
         const x = W0 + (i % 3) * (cw + gap), yy = 44 + Math.floor(i / 3) * (ch + 16), sc = stateCol(t, c.state);
         G.panel(cv, t, x, yy, cw, ch, c.label);
-        const word = c.temp && c.state === 'ok' ? 'READY' : c.temp && c.state === 'check' ? 'HOT' : PILL[c.state];
-        G.pill(cv, t, x + cw - 120, yy + 14, 104, 28, word, { color: sc, size: 15, spacing: 1 });
+        const word = c.temp && c.state === 'ok' ? 'Ready' : c.temp && c.state === 'check' ? 'Hot' : PILL[c.state];
+        G.pill(cv, t, x + cw - 120, yy + 14, 104, 28, word, { color: sc, size: 15, spacing: 0.3 });
         const val = c.temp ? s.T(c.value) : c.value, unit = c.temp ? s.tU() : c.unit;
         const vw = cv.text(isNum(val) ? String(Math.round(val)) : '--', x + 20, yy + 104, 52, isNum(val) ? t.text : t.dim, { font: 'num' }) || 60;
         cv.text(unit + (c.key === 'tyres' && isNum(val) ? ' of target' : ''), x + 28 + vw, yy + 104, 20, t.dim);

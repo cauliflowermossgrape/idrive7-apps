@@ -199,7 +199,7 @@ const FULL = {
 /** the widget's: no panels (the home screen draws the widget's background), small labels */
 // (letter spacing isn't in the measured width: 15 % kept for it)
 // (bright: over the home screen's background the theme's dim grey is hard to read)
-const label = (cv, t, G, s, x, y, w, fit, align) => cv.text(fit(cv, short(s).toUpperCase(), 13, w * 0.85, { font: 'bold' }), x, y, 13, G.withAlpha(t.text, 0.78), { align: align || 'left', font: 'bold', spacing: 1 });
+const label = (cv, t, G, s, x, y, w, fit, align) => cv.text(fit(cv, short(s), 13, w * 0.85, { font: 'bold' }), x, y, 13, G.withAlpha(t.text, 0.78), { align: align || 'left', font: 'bold', spacing: 0.3 });
 /** a name without its explanation in brackets, for the widget's small labels */
 const short = (name) => String(name).replace(/\s*\([^)]*\)\s*$/, '') || String(name);
 /** a number and its unit as big as fits in w (at most `size`); returns nothing */
@@ -235,7 +235,7 @@ const SMALL = {
         // the sport display bar, its label shortened to leave room for the value
         const vw = cv.textWidth(isNum(s.n) ? numText(s) : '--', 44, { font: 'num' }) + (s.u ? cv.textWidth(' ' + s.u, 26) : 0);
         G.bar(cv, t, b.x, b.y + Math.max(0, (b.h - 92) / 2), b.w, 92, {
-            label: fit(cv, short(s.name).toUpperCase(), 22, (b.w - vw - 24) * 0.88, { font: 'bold' }), value: valueOf(s), unit: s.u, decimals: s.d,
+            label: fit(cv, short(s.name), 22, (b.w - vw - 24) * 0.88, { font: 'bold' }), value: valueOf(s), unit: s.u, decimals: s.d,
             min: s.sc.min, max: s.sc.max, niceMax: true, ramp: 'hot', peak: s.peak, zones: s.sc.zones,
         });
     },

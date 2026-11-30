@@ -452,7 +452,7 @@ mgu.run({
             G.panel(cv, t, 24, 44, 795, 468, title);
             cv.text(fit(cv, 'Controller ' + (demo() ? '0F25D0' : reader.sgbd || 'not identified'), 795 - 66 - cv.textWidth(title, 26, { font: 'bold' }), 19),
                 801, 86, 19, t.dim, { align: 'right' });
-            const rows = gs.map((g, i) => [{ text: g, color: i === cur ? BLUE : t.text }].concat(PACKS.map((p) => cat().clutchMatrix[g].indexOf(p) >= 0 ? { text: 'ON', color: BLUE } : '-')));
+            const rows = gs.map((g, i) => [{ text: g, color: i === cur ? BLUE : t.text }].concat(PACKS.map((p) => cat().clutchMatrix[g].indexOf(p) >= 0 ? { text: 'On', color: BLUE } : '-')));
             const rh = tableRow(135, gs.length);
             if (cur >= 0) cv.roundRect(36, 135 + cur * rh, 766, rh, 8, withAlpha(BLUE, 0.14));
             G.table(cv, t, 44, 103, 750, [{ label: 'Gear', w: 125 }].concat(PACKS.map((p) => ({ label: p, w: 125, align: 'center' }))), rows,

@@ -136,7 +136,7 @@ ok(new Windows(path.join(dir, 'windows')).list()[0].at === T && ws.load(ws.list(
     ok(/values moved/.test(txt) && /statusACFront\.status/.test(txt) && !/aliveCounter/.test(txt), 'What changed: the A/C among the changes, the counter hidden');
     tab.press(0);                                  // the controller pressed: Label it
     txt = page(2);
-    ok(/the label Label it uses now/.test(txt) && /DOOR|CLIMATE/.test(txt), 'Found: the labelled value counted');
+    ok(/the label Label it uses now/.test(txt) && /door|climate/i.test(txt), 'Found: the labelled value counted');
     txt = page(1);
     ok(/a row lights up as it changes/.test(txt) && /in the last minute/.test(txt), 'Live: moving values and the busiest interfaces');
     tab.action(1);                                 // Save window
@@ -151,9 +151,9 @@ ok(new Windows(path.join(dir, 'windows')).list()[0].at === T && ws.load(ws.list(
     ok(/Not raw CAN/.test(txt) && /Nothing is sent to the car/.test(txt), 'How it works says what it can and cannot see');
     // where the kit runs the screen: the page's buttons on it, the hints left out
     txt = page(0, true);
-    ok(/MARK BEFORE/.test(txt) && /LABEL IT/.test(txt) && !/Previous \/ Next picks a row/.test(txt), 'own screen: What changed has its buttons, the hint goes');
+    ok(/Mark before/.test(txt) && /Label it/.test(txt) && !/Previous \/ Next picks a row/.test(txt), 'own screen: What changed has its buttons, the hint goes');
     txt = page(3, true);
-    ok(/PLAY|PAUSE/.test(txt) && /NEXT WINDOW/.test(txt), 'own screen: Playback has Play and Next window');
+    ok(/Play|Pause/.test(txt) && /Next window/.test(txt), 'own screen: Playback has Play and Next window');
     ok(!fs.existsSync(path.join(appDir, 'hunter', 'found.json')) && (!fs.existsSync(path.join(appDir, 'hunter', 'windows')) || fs.readdirSync(path.join(appDir, 'hunter', 'windows')).length === 0), 'the demo saves nothing');
     S.hunter = false; tab.sync(true);
     await new Promise((r) => setImmediate(r));

@@ -616,48 +616,48 @@ async function runRedline(ctx) {
 
             // ---- centre: digital rpm above the bar, gear below it
             const rw = cv.text(G.isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '----', GX - 30, 198, 80, G.isNum(rpm) ? (shiftNow ? '#ff4a4a' : t.text) : t.dim, { align: 'center', font: 'num' });
-            cv.text('RPM', GX - 30 + rw / 2 + 12, 198, 22, t.dim, { font: 'bold', spacing: 2 });
+            cv.text('RPM', GX - 30 + rw / 2 + 12, 198, 22, t.dim, { font: 'bold', spacing: 0.3 });
             // gear number when driving; the selector position (P / R / N, D while no gear is engaged)
             // otherwise - the gear field alone reads "N" in park too
             const g = d.gear, st = d.stage;
             const gs = st === 'P' || st === 'R' || st === 'N' ? st : g === -1 ? 'R' : G.isNum(g) && g > 0 ? String(g) : st === 'D' ? 'D' : g === 0 ? 'N' : '-';
             cv.text(gs, GX, 500, 200, redNow ? '#ff2a2a' : t.text, { align: 'center', font: 'gear' });
             Hud.drawDown(cv, GX + 120, 470, downshift(), 2);                                // downshift cue
-            if (d.gearGuessed && G.isNum(g) && g > 0) cv.text('EST.', GX + 90, 352, 22, t.dim, { font: 'bold', spacing: 1 });
-            if (shiftNow) cv.text('SHIFT', GX + 150, 436, 30, redNow ? '#ff2a2a' : withAlpha('#ff2a2a', 0.5), { font: 'bold', spacing: 3 });
+            if (d.gearGuessed && G.isNum(g) && g > 0) cv.text('Est.', GX + 90, 352, 22, t.dim, { font: 'bold', spacing: 0.3 });
+            if (shiftNow) cv.text('Shift', GX + 150, 436, 30, redNow ? '#ff2a2a' : withAlpha('#ff2a2a', 0.5), { font: 'bold', spacing: 0.3 });
 
             // ---- left: digital speed, temperatures, cold oil, stats
             const spd = G.hold('speed', d.speed, 1000 / settings.get('speedRate'));     // setting: 10/s by default, 5 like the cluster .. 60
             const v = G.isNum(spd) ? (mph() ? spd / MPH : spd) : null;
-            cv.text('SPEED', 40, 156, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('Speed', 40, 156, 22, t.dim, { font: 'bold', spacing: 0.3 });
             const vw = cv.text(G.fmt(v, 0), 36, 276, 116, G.isNum(v) ? t.text : t.dim, { font: 'num' });
             cv.text(mph() ? 'mph' : 'km/h', 46 + vw, 276, 26, t.dim);
             cv.fillRect(40, 298, 300, 1, withAlpha(t.tick, 0.6));
             const warm = settings.get('warmOil'), coldOil = G.isNum(d.oil) && d.oil < warm;
             const oilCol = !G.isNum(d.oil) ? t.dim : d.oil < 60 ? t.cold : coldOil ? YELLOW : d.oil > 130 ? t.crit : t.text;
-            cv.text('OIL', 40, 334, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('Oil', 40, 334, 22, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(G.fmt(temp(d.oil), 0) + (G.isNum(d.oil) ? '°' : ''), 40, 376, 40, oilCol, { font: 'bold' });
-            cv.text('WATER', 190, 334, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text('Water', 190, 334, 22, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(G.fmt(temp(d.coolant), 0) + (G.isNum(d.coolant) ? '°' : ''), 190, 376, 40, t.text, { font: 'bold' });
             // cold oil is always shown: with the guard on it also lowers the shift point
             if (coldOil) {
                 cv.roundRect(40, 392, 300, 36, 8, withAlpha(t.cold, 0.2));
-                cv.text(sp.cold ? 'COLD  ·  LIMIT ' + sp.rpm : 'OIL COLD  ·  GO EASY', 190, 418, 22, t.cold, { align: 'center', font: 'bold', spacing: 0.5 });
+                cv.text(sp.cold ? 'Cold  ·  limit ' + sp.rpm : 'Oil cold  ·  go easy', 190, 418, 22, t.cold, { align: 'center', font: 'bold', spacing: 0.3 });
             }
-            cv.text('PEAK ' + (peakRpm ? Math.round(peakRpm) : '--') + '  ·  LIMITER ' + limiterHits + 'x', 40, 476, 22, t.dim, { font: 'bold', spacing: 0.5 });
+            cv.text('Peak ' + (peakRpm ? Math.round(peakRpm) : '--') + '  ·  Limiter ' + limiterHits + 'x', 40, 476, 22, t.dim, { font: 'bold', spacing: 0.3 });
 
             // ---- right: shift point + last shift
             const rx = W - 40;
-            cv.text('SHIFT AT', rx, 156, 22, t.dim, { align: 'right', font: 'bold', spacing: 1.5 });
+            cv.text('Shift at', rx, 156, 22, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
             cv.text(String(sp.rpm), rx, 222, 64, sp.cold ? t.cold : t.text, { align: 'right', font: 'num' });
             cv.fillRect(W - 340, 298, 300, 1, withAlpha(t.tick, 0.6));
-            cv.text('LAST SHIFT', rx, 334, 22, t.dim, { align: 'right', font: 'bold', spacing: 1.5 });
+            cv.text('Last shift', rx, 334, 22, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
             if (lastShift) {
                 const age = now - lastShift.at, vc = VCOL[lastShift.verdict];
                 const lw2 = cv.text(String(lastShift.rpm), rx, 386, 52, t.text, { align: 'right', font: 'num' });
                 if (lastShift.from !== '?') cv.text(lastShift.from + ' > ' + lastShift.to, rx - lw2 - 14, 386, 22, t.dim, { align: 'right', font: 'bold' });
                 cv.roundRect(rx - 200, 404, 200, 38, 8, withAlpha(vc, age < 2500 ? 0.45 : 0.18));
-                cv.text(lastShift.verdict, rx - 100, 431, 22, age < 2500 ? t.text : vc, { align: 'center', font: 'bold', spacing: 1 });
+                cv.text(G.nameCase(lastShift.verdict), rx - 100, 431, 22, age < 2500 ? t.text : vc, { align: 'center', font: 'bold', spacing: 0.3 });
             } else cv.text('--', rx, 386, 52, t.dim, { align: 'right', font: 'num' });
         }
 
@@ -675,7 +675,7 @@ async function runRedline(ctx) {
                 cv.text(String(s.rpm), 470, y, 28, t.text, { align: 'right', font: 'num' });
                 cv.text('/ ' + s.target, 480, y, 22, t.dim);
                 cv.roundRect(590, y - 26, 170, 34, 7, withAlpha(VCOL[s.verdict], 0.25));
-                cv.text(s.verdict, 675, y - 1, 22, VCOL[s.verdict], { align: 'center', font: 'bold', spacing: 0.5 });
+                cv.text(G.nameCase(s.verdict), 675, y - 1, 22, VCOL[s.verdict], { align: 'center', font: 'bold', spacing: 0.3 });
             });
 
             const ap = G.panel(cv, t, 808, 44, 768, 468, 'Shift accuracy');
@@ -685,10 +685,10 @@ async function runRedline(ctx) {
             const cnt = (v) => aimed.filter((s) => s.verdict === v).length;
             const spot = cnt('SPOT ON');
             cv.text(n ? Math.round(spot / n * 100) + '%' : '--', 832, 199, 96, n ? GREEN : t.dim, { font: 'num' });
-            cv.text('SPOT ON  (' + n + ' graded)', 836, 235, 22, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('Spot on  (' + n + ' graded)', 836, 235, 22, t.dim, { font: 'bold', spacing: 0.3 });
             ['EARLY', 'SPOT ON', 'LATE', 'COLD REV', 'LIMITER'].forEach((v, i) => {
                 const y = 276 + Math.round(i * pitch), c = cnt(v), f = n ? c / n : 0;
-                cv.text(v, 836, y + 22, 22, VCOL[v], { font: 'bold', spacing: 1 });
+                cv.text(G.nameCase(v), 836, y + 22, 22, VCOL[v], { font: 'bold', spacing: 0.3 });
                 cv.roundRect(990, y + 2, 460, 26, 6, t.track);
                 if (f > 0) cv.roundRect(990, y + 2, Math.max(12, 460 * f), 26, 6, VCOL[v]);
                 cv.text(String(c), 1540, y + 24, 26, t.text, { align: 'right', font: 'num' });
@@ -697,8 +697,8 @@ async function runRedline(ctx) {
             if (n) {
                 const ys = aimed.slice(0, 30).map((s) => s.rpm - s.target);
                 const avg = ys.reduce((a, b) => a + b, 0) / ys.length;
-                cv.text('AVG ' + (avg >= 0 ? '+' : '') + Math.round(avg) + ' rpm vs shift point', 1240, 199, 24, t.text, { align: 'center', font: 'bold' });
-                cv.text('PEAK ' + Math.round(sessionRpm) + ' RPM  ·  ' + G.fmt(mph() ? peakSpeed / MPH : peakSpeed, 0) + (mph() ? ' MPH' : ' KM/H'), 1240, 235, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.5 });
+                cv.text('Avg ' + (avg >= 0 ? '+' : '') + Math.round(avg) + ' rpm vs shift point', 1240, 199, 24, t.text, { align: 'center', font: 'bold' });
+                cv.text('Peak ' + Math.round(sessionRpm) + ' RPM  ·  ' + G.fmt(mph() ? peakSpeed / MPH : peakSpeed, 0) + (mph() ? ' mph' : ' km/h'), 1240, 235, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
             }
         }
 
@@ -738,7 +738,7 @@ async function runRedline(ctx) {
         /** One row of choices: label, then [value, text] options in one bar to its column's end (the left one's: RX - 40,
          *  the right one's: the page's), the current one filled. */
         function choiceRow(cv, t, y, label, key, cur, options, disabled, x0, lw) {
-            cv.text(label, x0 ? x0 : 40, y + 27, 18, t.dim, { font: 'bold', spacing: 1 });
+            cv.text(label, x0 ? x0 : 40, y + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
             const x = (x0 || 40) + (lw || (x0 ? 120 : 160)), end = x0 ? 1576 : 800;
             G.segment(cv, t, x, y, end - x, 40, options.map((op) => ({ label: op[1], run: () => { (studio.P || settings).set(key, op[0]); return render(); },
                 on: op[0] === cur, busy: disabled, key: 'studio_' + key + '_' + op[0] })));
@@ -778,7 +778,7 @@ async function runRedline(ctx) {
             const tabs = hybrid ? [['sport', 'Sport'], ['comfort', 'Comfort / Eco'], ['hybrid', 'Hybrid / Electric']] : [['sport', 'Sport'], ['comfort', 'Comfort / Eco Pro']];
             let hx = 40 + segmented(cv, t, 40, HY, tabs, studio.profile, (v) => { studio.profile = v; }, 'studio_profile_');
             if (comfort) {
-                cv.text('SHOWS', hx + 28, HY + 23, 14, t.dim, { font: 'bold', spacing: 1 });
+                cv.text('Shows', hx + 28, HY + 23, 14, t.dim, { font: 'bold', spacing: 0.3 });
                 segmented(cv, t, hx + 92, HY, [['same', 'Same as Sport'], ['own', 'Its own'], ['hide', "Don't show"]], cmode, (v) => Hud.setSetupMode(settings, studio.profile, v), 'studio_cmode_');
             }
             const playing = hud && hud.playing();
@@ -831,12 +831,12 @@ async function runRedline(ctx) {
             // category tabs: text with an underline on a divider (like the page tabs), not pills, so they
             // read as categories and the pills below as the things you change
             // TYRES only once the car has sent tyre pressures
-            const panels = [['look', 'LOOK'], ['gauge', 'GAUGE'], ['readouts', 'READOUTS'], ['alerts', 'ALERTS']].concat(tyres.seen() ? [['tyres', 'TYRES']] : [], [['place', 'PLACE']]);
+            const panels = [['look', 'Look'], ['gauge', 'Gauge'], ['readouts', 'Readouts'], ['alerts', 'Alerts']].concat(tyres.seen() ? [['tyres', 'Tyres']] : [], [['place', 'Place']]);
             cv.fillRect(24, 398, 1552, 1, withAlpha(t.tick, 0.6));
             let tx = 40;
             panels.forEach((pn) => {
-                const sel = studio.panel === pn[0], w = cv.textWidth(pn[1], 20, { font: 'bold', spacing: 2 });
-                cv.text(pn[1], tx, 388, 20, sel ? t.text : t.dim, { font: 'bold', spacing: 2 });
+                const sel = studio.panel === pn[0], w = cv.textWidth(pn[1], 20, { font: 'bold', spacing: 0.3 });
+                cv.text(pn[1], tx, 388, 20, sel ? t.text : t.dim, { font: 'bold', spacing: 0.3 });
                 if (sel) cv.roundRect(tx + w / 2 - 16, 394, 32, 3, 1.5, t.sel || t.accent);
                 cv.target(tx - 16, 362, w + 32, 40, () => { studio.panel = pn[0]; return render(); }, 'studio_tab_' + pn[0]);
                 tx += w + 48;
@@ -856,20 +856,20 @@ async function runRedline(ctx) {
             const isM = Hud.M_STYLES.indexOf(o.style) >= 0, seg7 = o.style === 'digital' || o.style === 'vfd' || o.style === 'vector';
             if (studio.panel === 'look') {
                 // the HUD's colours (the M layouts and VFD have their own) and the gear's font (not on the 7-segment gears)
-                choiceRow(cv, t, R1, 'HUD COLOURS', 'hudPalette', o.palette, [['colour', 'Colour'], ['amber', 'Night amber'], ['ice', 'Ice white']], o.style === 'vfd' || isM);
-                choiceRow(cv, t, R1, 'GEAR FONT', 'hudGearFont', P.get('hudGearFont') || 'auto', [['auto', 'Auto'], ['ubuntu', 'Ubuntu'], ['barlow', 'Barlow']], seg7, RX, 150);
-                choiceRow(cv, t, R2, 'LABELS', 'hudLabels', o.clearLabels ? 'clear' : 'normal', [['normal', 'Normal'], ['clear', 'Clearer']]);
-                choiceRow(cv, t, R2, 'RPM AS', 'hudRpmFormat', o.rpmFormat, [['10', 'Exact'], ['50', 'Steady'], ['k', 'Thousands']], !o.rpm, RX, 150);
+                choiceRow(cv, t, R1, 'HUD colours', 'hudPalette', o.palette, [['colour', 'Colour'], ['amber', 'Night amber'], ['ice', 'Ice white']], o.style === 'vfd' || isM);
+                choiceRow(cv, t, R1, 'Gear font', 'hudGearFont', P.get('hudGearFont') || 'auto', [['auto', 'Auto'], ['ubuntu', 'Ubuntu'], ['barlow', 'Barlow']], seg7, RX, 150);
+                choiceRow(cv, t, R2, 'Labels', 'hudLabels', o.clearLabels ? 'clear' : 'normal', [['normal', 'Normal'], ['clear', 'Clearer']]);
+                choiceRow(cv, t, R2, 'RPM as', 'hudRpmFormat', o.rpmFormat, [['10', 'Exact'], ['50', 'Steady'], ['k', 'Thousands']], !o.rpm, RX, 150);
             } else if (studio.panel === 'gauge') {
                 // the shift lights: how they fill, their colours (the app's: the screen's too); then the gauge's parts
-                choiceRow(cv, t, R1, 'LIGHTS', 'hudLightStyle', o.lights ? (o.gt3 ? 'gt3' : 'bar') : 'off', [['gt3', 'GT3'], ['bar', 'Left to right'], ['off', 'Off']]);
-                choiceRow(cv, t, R1, 'COLOURS', 'lights', P.get('lights') || 'm', [['m', 'M'], ['f1', 'Race'], ['mono', 'One colour']], !o.lights, RX, 150);
-                switches(cv, t, R2, 'SHOW', [
+                choiceRow(cv, t, R1, 'Lights', 'hudLightStyle', o.lights ? (o.gt3 ? 'gt3' : 'bar') : 'off', [['gt3', 'GT3'], ['bar', 'Left to right'], ['off', 'Off']]);
+                choiceRow(cv, t, R1, 'Colours', 'lights', P.get('lights') || 'm', [['m', 'M'], ['f1', 'Race'], ['mono', 'One colour']], !o.lights, RX, 150);
+                switches(cv, t, R2, 'Show', [
                     ['Rev bar', o.bar, () => P.set('hudShowBar', !o.bar)],
                     ['Gear', o.gear, () => P.set('hudShowGear', !o.gear)],
                     ['Gear mode', o.mode, () => P.set('hudShowMode', !o.mode)],
                 ]);
-                choiceRow(cv, t, R2, 'UNLIT', 'hudUnlit', o.dim ? 'dim' : 'hidden', [['dim', 'Dim'], ['hidden', 'Hidden']], o.style === 'vfd', RX, 150);
+                choiceRow(cv, t, R2, 'Unlit', 'hudUnlit', o.dim ? 'dim' : 'hidden', [['dim', 'Dim'], ['hidden', 'Hidden']], o.style === 'vfd', RX, 150);
             } else if (studio.panel === 'readouts' && studio.readouts === 'electric') {
                 // the 12 V on every car; the hybrid battery only once the car has shown one (never on petrol / diesel)
                 switches(cv, t, R1, '12 V', [
@@ -878,7 +878,7 @@ async function runRedline(ctx) {
                 ]);
                 if (electrical.hybrid()) {
                     const on = (k) => P.get(k) === true;
-                    switches(cv, t, R2, 'HYBRID', [
+                    switches(cv, t, R2, 'Hybrid', [
                         ['Charge', o.hvSoc, () => P.set('hudShowHvSoc', !on('hudShowHvSoc'))],
                         ['Power', o.hvPower, () => P.set('hudShowHvPower', !on('hudShowHvPower'))],
                         ['Power bar', o.hvBar, () => P.set('hudShowHvBar', !on('hudShowHvBar'))],
@@ -890,7 +890,7 @@ async function runRedline(ctx) {
             } else if (studio.panel === 'readouts') {
                 // the numbers under the bar, in this order; up to four show
                 readoutsPick(cv, t);
-                switches(cv, t, R1, 'ENGINE', [
+                switches(cv, t, R1, 'Engine', [
                     ['Speed', o.speed, () => P.set('hudShowSpeed', !o.speed)],
                     ['RPM', o.rpm, () => P.set('hudShowRpm', !o.rpm)],
                     ['Boost', o.boost, () => P.set('hudBoost', !o.boost)],
@@ -900,7 +900,7 @@ async function runRedline(ctx) {
                     ['Knock', o.knock, () => P.set('hudShowKnock', !o.knock)],
                     ['Fuel', o.fuel, () => P.set('hudShowFuel', !o.fuel)],
                 ].concat(tyres.seen() ? [['Tyres', o.tyres, () => P.set('hudShowTyres', !o.tyres)]] : []));
-                switches(cv, t, R2, 'TEMPS', [
+                switches(cv, t, R2, 'Temps', [
                     ['Oil', o.oil, () => P.set('hudShowOil', !o.oil)],
                     ['Water', o.coolant, () => P.set('hudShowWater', !o.coolant)],
                     ['Gearbox', o.gearbox, () => P.set('hudShowGearbox', !o.gearbox)],
@@ -910,9 +910,9 @@ async function runRedline(ctx) {
                 ]);
             } else if (studio.panel === 'alerts') {
                 // what the HUD tells you: the shift grade, knock, the launch time, the downshift arrows
-                choiceRow(cv, t, R1, 'GRADE', 'hudChip', o.chip, [['burst', 'Burst'], ['simple', 'Simple'], ['off', 'Off']]);
-                choiceRow(cv, t, R1, 'ARROWS', 'downCue', P.get('downCue') || 'slowing', [['slowing', 'When braking'], ['always', 'Always'], ['off', 'Off']], false, RX, 150);
-                switches(cv, t, R2, 'ALSO', [
+                choiceRow(cv, t, R1, 'Grade', 'hudChip', o.chip, [['burst', 'Burst'], ['simple', 'Simple'], ['off', 'Off']]);
+                choiceRow(cv, t, R1, 'Arrows', 'downCue', P.get('downCue') || 'slowing', [['slowing', 'When braking'], ['always', 'Always'], ['off', 'Off']], false, RX, 150);
+                switches(cv, t, R2, 'Also', [
                     ['Knock warning', o.knockWarn, () => P.set('hudKnockWarn', !o.knockWarn)],
                     ['Launch time', o.launch, () => P.set('hudLaunch', !o.launch)],
                     ['Peak', o.peak, () => P.set('hudPeak', !o.peak)],
@@ -922,23 +922,23 @@ async function runRedline(ctx) {
             } else if (studio.panel === 'tyres') {
                 // the tyre widget: when it shows, its unit, its parts, and its corner (the directions' too)
                 const w = HudTyres.widgetOf(settings);
-                choiceRow(cv, t, R1, 'SHOW', 'hudTyreWidget', w.show, [['low', 'When low'], ['warm', 'Warming up'], ['always', 'Always'], ['off', 'Off']]);
+                choiceRow(cv, t, R1, 'Show', 'hudTyreWidget', w.show, [['low', 'When low'], ['warm', 'Warming up'], ['always', 'Always'], ['off', 'Off']]);
                 choiceRow(cv, t, R1, 'UNIT', 'hudTyreUnit', w.unit, [['bar', 'bar'], ['psi', 'psi'], ['kpa', 'kPa']], w.show === 'off', RX, 120);
-                switches(cv, t, R2, 'PARTS', [
+                switches(cv, t, R2, 'Parts', [
                     ['Car', w.car, () => settings.set('hudTyreCar', !w.car)],
                     ['Target', w.target, () => settings.set('hudTyreTarget', !w.target)],
                     ['Temperature', w.temp, () => settings.set('hudTyreTemp', !w.temp)],
                 ]);
                 // (two step groups need ~380 px each: from just after the parts, not from the right column)
-                cv.text('MOVE', 615, R2 + 27, 18, t.dim, { font: 'bold', spacing: 1 });
+                cv.text('Move', 615, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 const corner = (v) => (v === 0 ? 'corner' : (v > 0 ? '+' : '') + v);
                 stepButtons(cv, t, 700, R2, 'hudNavX', [['Left', -1], ['Right', 1]], corner);
                 stepButtons(cv, t, 1090, R2, 'hudNavY', [['Up', -1], ['Down', 1]], corner);
             } else {
                 // size and position, a step at a time through each setting's own steps (live on the glass)
-                cv.text('SIZE', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 1 });
+                cv.text('Size', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R1, 'hudSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
-                cv.text('MOVE', 40, R2 + 27, 18, t.dim, { font: 'bold', spacing: 1 });
+                cv.text('Move', 40, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R2, 'hudX', [['Left', -1], ['Right', 1]], (v) => (v === 0 ? 'centre' : (v > 0 ? '+' : '') + v + ' px'));
                 stepButtons(cv, t, 700, R2, 'hudY', [['Up', -1], ['Down', 1]], (v) => (v === 0 ? 'default' : (v > 0 ? '+' : '') + v + ' px'));
                 G.button(cv, t, 1200, R2, 160, 40, 'Reset', () => { P.set('hudSize', 100); P.set('hudX', 0); P.set('hudY', 0); return render(); }, { key: 'studio_place_reset' });
@@ -962,15 +962,15 @@ async function runRedline(ctx) {
          * rows: it picks what the page edits, not a setting of the HUD). Returns its width.
          */
         function segmented(cv, t, x, y, options, cur, pick, key) {
-            const h = 36, fs = 14, f = { font: 'bold', spacing: 1 };
-            const ws = options.map((op) => Math.round(cv.textWidth(op[1].toUpperCase(), fs, f)) + 40), total = ws.reduce((a, b) => a + b, 0);
+            const h = 36, fs = 16, f = { font: 'bold', spacing: 0.3 };
+            const ws = options.map((op) => Math.round(cv.textWidth(op[1], fs, f)) + 40), total = ws.reduce((a, b) => a + b, 0);
             const S = t.sel || t.accent;
             cv.roundRect(x, y, total, h, 10, withAlpha('#000000', 0.45));
             cv.strokeRoundRect(x, y, total, h, 10, 1, withAlpha('#ffffff', 0.1));
             options.forEach((op, i) => {
                 const sel = op[0] === cur;
                 if (sel) cv.roundRect(x + 3, y + 3, ws[i] - 6, h - 6, 8, S);
-                cv.text(op[1].toUpperCase(), x + ws[i] / 2, y + h / 2 + 5, fs, sel ? G.onColour(S) : t.dim, Object.assign({ align: 'center' }, f));
+                cv.text(op[1], x + ws[i] / 2, y + h / 2 + 5, fs, sel ? G.onColour(S) : t.dim, Object.assign({ align: 'center' }, f));
                 cv.target(x, y, ws[i], h, () => { pick(op[0]); return render(); }, key + op[0]);
                 x += ws[i];
             });
@@ -983,7 +983,7 @@ async function runRedline(ctx) {
          */
         const SWITCH_ON = '#2ee66b';
         function switches(cv, t, y, label, list, x0) {
-            if (label) cv.text(label, x0 || 40, y + 27, 18, t.dim, { font: 'bold', spacing: 1 });
+            if (label) cv.text(label, x0 || 40, y + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
             let x = x0 ? x0 + (label ? 150 : 0) : 200;
             list.forEach((c, i) => {
                 const on = !!c[1], txt = c[0], w = cv.textWidth(txt, 18, { font: 'bold' }) + 64, h = 40;
@@ -1037,9 +1037,9 @@ async function runRedline(ctx) {
             G.button(cv, t, 1576 - 20 - 170, 56, 170, 40, 'Reset all', () => { shiftMap.forget(); limiter.forget(); launch.forget(); if (hud) hud.resetLead(); learnedView = null; return render(); }, { key: 'resetAll', confirm: true, color: t.warn });
             const table = learnedView.table;
             let y = 130;
-            cv.text('GEAR', 836, y, 18, t.dim, { font: 'bold', spacing: 1 });
-            cv.text('SHIFT AT', 1080, y, 18, t.dim, { align: 'right', font: 'bold', spacing: 1 });
-            cv.text('RPM PER KM/H', 1300, y, 18, t.dim, { align: 'right', font: 'bold', spacing: 1 });
+            cv.text('Gear', 836, y, 18, t.dim, { font: 'bold', spacing: 0.3 });
+            cv.text('Shift at', 1080, y, 18, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
+            cv.text('RPM per km/h', 1300, y, 18, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
             for (let g = 1; g <= 7; g++) {
                 y += 28;
                 const k = shiftMap.ratio(g), pr = shiftMap.ratioProgress(g), at = table[g];
@@ -1053,7 +1053,7 @@ async function runRedline(ctx) {
             const lim = limiter.value(), lead = hud ? hud.learned() : null;
             y += 42;
             cv.fillRect(836, y - 30, 712, 1, withAlpha(t.tick, 0.6));
-            cv.text('REDLINE', 836, y, 20, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('Redline', 836, y, 20, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(redline() + ' rpm  ·  ' + redlineSource(), 990, y, 20, t.text, { font: 'bold' });
             if (!lim && !manualRedline() && settings.get('learnRedline') !== false) {
                 const p = limiter.waiting();
@@ -1062,14 +1062,14 @@ async function runRedline(ctx) {
             }
             G.button(cv, t, 1576 - 20 - 120, y - 28, 120, 36, 'Reset', () => { limiter.forget(); return render(); }, { key: 'resetRedline', confirm: true, color: t.warn });
             y += 42;
-            cv.text('REACTION', 836, y, 20, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('Reaction', 836, y, 20, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(lead ? lead.ms + ' ms early  ·  ' + (lead.auto ? 'learned from ' + lead.shifts + ' shifts' : 'set by hand') : '--', 990, y, 20, t.text, { font: 'bold' });
 
             G.button(cv, t, 1576 - 20 - 120, y - 28, 120, 36, 'Reset', () => { if (hud) hud.resetLead(); return render(); }, { key: 'resetLead', confirm: true, color: t.warn });
             // what Redline has found this car to be: its engine (hybrid once it has shown a high-voltage
             // battery) and whether it sends tyre pressures (the HUD's tyre options only appear then)
             y += 42;
-            cv.text('CAR', 836, y, 20, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('Car', 836, y, 20, t.dim, { font: 'bold', spacing: 0.3 });
             cv.text(carKind(), 990, y, 20, t.text, { font: 'bold' });
             cv.text(tyres.seen() ? 'Tyre sensors' : 'No tyre sensors', 990, y + 20, 15, tyres.seen() ? t.text : t.dim);
             // what the head-up display is doing (while it is switched on), and frozen learning

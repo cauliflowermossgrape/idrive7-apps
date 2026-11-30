@@ -139,7 +139,7 @@ mgu.run({
 
         /* ---------- drawing ---------- */
         let page = 0;
-        const STATE = { arm: 'GET ABOVE ', ready: 'BRAKE HARD', braking: 'STOPPING', done: 'STOPPED' };
+        const STATE = { arm: 'Get above ', ready: 'Brake hard', braking: 'Stopping', done: 'Stopped' };
 
         function drawLive(cv, t, now) {
             const d = car.data(), low = mainTest();
@@ -154,26 +154,26 @@ mgu.run({
             const showKey = last ? (last.result[low.key] ? low.key : Object.keys(last.result)[0]) : low.key;
             const lab = tests().find((x) => x.key === showKey) || low;
             const dist = run ? run.dist : last && last.result[showKey] ? last.result[showKey].m : null;
-            cv.text(run ? 'FROM ' + Math.round(V(run.vStart)) : lab.label.toUpperCase(), 48, 121, 24, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text(run ? 'From ' + Math.round(V(run.vStart)) : lab.label, 48, 121, 24, t.dim, { font: 'bold', spacing: 0.3 });
             const dw = cv.text(G.fmt(D(dist), 1), 48, 242, 120, G.isNum(dist) ? t.text : t.dim, { font: 'num' });
             cv.text(dU(), 56 + dw, 242, 32, t.dim);
             const r = last && last.result[showKey];
             if (r) {
                 cv.text(r.s.toFixed(2) + ' s', 48, 295, 36, t.text, { font: 'num' });
-                cv.text('PEAK ' + last.peakG.toFixed(2) + ' g', 210, 295, 24, t.accent2, { font: 'bold', spacing: 1 });
+                cv.text('Peak ' + last.peakG.toFixed(2) + ' g', 210, 295, 24, t.accent2, { font: 'bold', spacing: 0.3 });
                 const b = store.best[showKey];
-                if (last.newBest[showKey]) cv.text('NEW BEST', 48, 340, 24, GO, { font: 'bold', spacing: 2 });
+                if (last.newBest[showKey]) cv.text('New best', 48, 340, 24, GO, { font: 'bold', spacing: 0.3 });
                 else if (b) cv.text('+' + D(r.m - b.m).toFixed(1) + ' ' + dU() + ' vs best ' + D(b.m).toFixed(1), 48, 340, 22, t.dim, { font: 'bold' });
                 const other = tests().find((x) => x.key !== showKey && last.result[x.key]);
                 if (other) cv.text(other.label + ':  ' + D(last.result[other.key].m).toFixed(1) + ' ' + dU() + '  ·  ' + last.result[other.key].s.toFixed(2) + ' s', 48, 380, 22, t.text);
             } else if (run) {
                 cv.text(G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + (mph() ? ' mph' : ' km/h') + '  ·  ' + G.fmt(-d.gLong, 2) + ' g', 48, 295, 30, t.text, { font: 'bold' });
             }
-            const st = state === 'arm' ? STATE.arm + Math.ceil(V(low.v + 3)) + (mph() ? ' MPH' : ' KM/H') : STATE[state];
+            const st = state === 'arm' ? STATE.arm + Math.ceil(V(low.v + 3)) + (mph() ? ' mph' : ' km/h') : STATE[state];
             const col = state === 'ready' ? GO : state === 'braking' ? t.crit : t.dim;
             cv.roundRect(48, 412 + dl, 422, 44, 8, withAlpha(col, state === 'ready' ? 0.25 + 0.2 * Math.sin(now / 160) : 0.18));
-            cv.text(msg && now < msgUntil ? msg.toUpperCase() : st, 259, 445 + dl, msg && now < msgUntil ? 18 : 24, col, { align: 'center', font: 'bold', spacing: 2 });
-            cv.text('SPEED ' + G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + '   ·   ' + G.fmt(d.gLong, 2) + ' g', 48, 495 + dl, 22, t.dim, { font: 'bold', spacing: 0.5 });
+            cv.text(msg && now < msgUntil ? msg : st, 259, 445 + dl, msg && now < msgUntil ? 18 : 24, col, { align: 'center', font: 'bold', spacing: 0.3 });
+            cv.text('Speed ' + G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + '   ·   ' + G.fmt(d.gLong, 2) + ' g', 48, 495 + dl, 22, t.dim, { font: 'bold', spacing: 0.3 });
 
             // ---- decel trace (g over distance)
             G.panel(cv, t, 518, 44, 620, 468, 'Deceleration');
@@ -195,14 +195,14 @@ mgu.run({
             if (vp.length > 1) cv.polyline(vp, 2, withAlpha(t.text, 0.5));
             if (!tr.length) cv.text('Brake hard from above ' + Math.round(V(low.v)) + (mph() ? ' mph' : ' km/h'), px + pw / 2, py + ph / 2, 26, t.dim, { align: 'center' });
             else {
-                cv.fillRect(px + pw - 262, 76, 22, 3, t.accent); cv.text('DECEL g', px + pw - 234, 85, 20, t.dim, { font: 'bold', spacing: 0.5 });
-                cv.fillRect(px + pw - 110, 76, 22, 2, withAlpha(t.text, 0.5)); cv.text('SPEED', px + pw - 82, 85, 20, t.dim, { font: 'bold', spacing: 0.5 });
+                cv.fillRect(px + pw - 262, 76, 22, 3, t.accent); cv.text('Decel g', px + pw - 234, 85, 20, t.dim, { font: 'bold', spacing: 0.3 });
+                cv.fillRect(px + pw - 110, 76, 22, 2, withAlpha(t.text, 0.5)); cv.text('Speed', px + pw - 82, 85, 20, t.dim, { font: 'bold', spacing: 0.3 });
             }
 
             // ---- fade chart + bests
             G.panel(cv, t, 1162, 44, 414, 468, 'Brake fade');
             const runs = store.runs.filter((x) => x.unit === settings.get('speedUnit') && x.result[low.key]).slice(0, 8).reverse();
-            cv.text(low.label.toUpperCase() + ', LAST ' + runs.length, 1186, 114, 22, t.dim, { font: 'bold', spacing: 0.5 });
+            cv.text(low.label + ', last ' + runs.length, 1186, 114, 22, t.dim, { font: 'bold', spacing: 0.3 });
             if (runs.length) {
                 const ms = runs.map((x) => x.result[low.key].m), lo = Math.min.apply(null, ms), hi = Math.max.apply(null, ms);
                 const bw = 40, gap = 8, base = 327 + df;
@@ -214,11 +214,11 @@ mgu.run({
                 });
                 const n = ms.length, fade = n >= 3 ? (ms[n - 1] - Math.min.apply(null, ms.slice(0, n - 1))) / Math.min.apply(null, ms.slice(0, n - 1)) : 0;
                 const fc = fade > 0.08 ? t.crit : fade > 0.04 ? t.warn : GO;
-                cv.text(n < 3 ? 'need 3 stops' : fade > 0.08 ? 'FADING  +' + (fade * 100).toFixed(0) + '%' : fade > 0.04 ? 'WARM  +' + (fade * 100).toFixed(0) + '%' : 'CONSISTENT', 1186, 393 + df, 26, n < 3 ? t.dim : fc, { font: 'bold', spacing: 1 });
+                cv.text(n < 3 ? 'need 3 stops' : fade > 0.08 ? 'Fading  +' + (fade * 100).toFixed(0) + '%' : fade > 0.04 ? 'Warm  +' + (fade * 100).toFixed(0) + '%' : 'Consistent', 1186, 393 + df, 26, n < 3 ? t.dim : fc, { font: 'bold', spacing: 0.3 });
             } else cv.text('no stops yet', 1186, 242, 24, t.dim);
             tests().forEach((x, i) => {
                 const b = store.best[x.key];
-                cv.text('BEST ' + x.label, 1186, 444 + df + i * 34, 22, t.dim, { font: 'bold' });
+                cv.text('Best ' + x.label, 1186, 444 + df + i * 34, 22, t.dim, { font: 'bold' });
                 cv.text(b ? D(b.m).toFixed(1) + ' ' + dU() : '--', 1552, 444 + df + i * 34, 24, b ? t.accent2 : t.dim, { align: 'right', font: 'num' });
             });
         }
@@ -228,7 +228,7 @@ mgu.run({
             G.button(cv, t, 1576 - 20 - 200, 56, 200, 40, clearArmed ? 'Yes, clear' : 'Clear log', act, { key: 'clear', color: clearArmed ? t.crit : null, busy: !store.runs.length });
             const ts = tests();
             const cols = [48, 330, 640, 950, 1180, 1400];
-            ['WHEN', ts[1].label.toUpperCase(), ts[0].label.toUpperCase(), 'PEAK DECEL', 'FROM', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 1 }));
+            ['When', ts[1].label, ts[0].label, 'Peak decel', 'From', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 0.3 }));
             // another row where the panel reaches further down (room below the page) and one fits whole
             const runs = store.runs.filter((x) => x.unit === settings.get('speedUnit')).slice(0, 8 + Math.floor((p.y + p.h - G.BOTTOM) / 41));
             if (!runs.length) cv.text('No stops yet.', 48, 210, 26, t.dim);

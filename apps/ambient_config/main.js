@@ -631,6 +631,8 @@ mgu.run({
                 toggle: (b, fn) => { Presets.toggle(p, b, fn); savePresets(); return redraw(); },
                 play: () => { strobe.play(p.beats, { beatMs: p.beatMs, loops: 10 }).catch((e) => log.warn('sequence: ' + e)); return redraw(); },
                 stop: () => { strobe.stop(); return redraw(); },
+                effectName: (Presets.EFFECTS.find((e) => e[1] === p.name) || [])[1],
+                effect: () => { const E = Presets.EFFECTS, k = E.findIndex((e) => e[1] === p.name); Presets.fill(p, E[(k + 1) % E.length][0]); savePresets(); return redraw(); },
                 beatLen: () => { const v = [200, 250, 300, 400, 500]; p.beatMs = v[(v.indexOf(p.beatMs) + 1) % v.length]; savePresets(); return redraw(); },
             });
         }

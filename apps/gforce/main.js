@@ -198,15 +198,15 @@ mgu.run({
                 cv.circle(x, y, 12, t.accent);
                 cv.circle(x, y, 5, t.text);
             }
-            const [topLbl, botLbl] = flipLong ? ['BRAKE', 'ACCEL'] : ['ACCEL', 'BRAKE'];
-            cv.text(topLbl, cx, cy - r - 20, 22, t.dim, { align: 'center', font: 'bold', spacing: 1.5 });
-            cv.text(botLbl, cx, cy + r + 38, 22, t.dim, { align: 'center', font: 'bold', spacing: 1.5 });
+            const [topLbl, botLbl] = flipLong ? ['Brake', 'Accel'] : ['Accel', 'Brake'];
+            cv.text(topLbl, cx, cy - r - 20, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+            cv.text(botLbl, cx, cy + r + 38, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
             cv.text('L', cx - r - 30, cy + 8, 22, t.dim, { align: 'center', font: 'bold' });
             cv.text('R', cx + r + 30, cy + 8, 22, t.dim, { align: 'center', font: 'bold' });
         }
 
         function peakBox(cv, t, x, y, label, v, rec) {
-            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 1.5 });
+            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
             const w = cv.text(v > 0.005 ? v.toFixed(2) : '-.--', x, y + 58, 64, v > 0.005 ? t.text : t.dim, { font: 'num' });
             cv.text('g', x + w + 6, y + 58, 24, t.dim);
             if (rec && rec.v > 0) cv.text('record ' + rec.v.toFixed(2), x, y + 88, 22, Math.abs(rec.v - v) < 1e-3 && v > 0.05 ? GO : t.dim, { font: 'bold' });
@@ -225,8 +225,8 @@ mgu.run({
             const comb = G.isNum(hg) ? Math.sqrt(hl * hl + hg * hg) : null;
             const cw = cv.text(G.fmt(comb, 2), 672, 199, 120, G.isNum(comb) ? (comb > 0.9 ? t.accent2 : t.text) : t.dim, { font: 'num' });
             cv.text('g', 680 + cw, 199, 36, t.dim);
-            const bars = [['LATERAL', G.isNum(hl) ? Math.abs(hl) : null, G.isNum(hl) ? (hl >= 0 ? 'L' : 'R') : ''],
-                ['LONGITUDINAL', G.isNum(hg) ? Math.abs(hg) : null, G.isNum(hg) ? (hg >= 0 ? 'ACC' : 'BRK') : '']];
+            const bars = [['Lateral', G.isNum(hl) ? Math.abs(hl) : null, G.isNum(hl) ? (hl >= 0 ? 'L' : 'R') : ''],
+                ['Longitudinal', G.isNum(hg) ? Math.abs(hg) : null, G.isNum(hg) ? (hg >= 0 ? 'ACC' : 'BRK') : '']];
             // OEM-style bars; the hang is this session's peak on the side it is pulling to now
             // (the room spread over the gaps, the speed line at the panel's bottom)
             const pk = [hl >= 0 ? S.peak.left : S.peak.right, hg >= 0 ? S.peak.acc : S.peak.brk];
@@ -234,22 +234,22 @@ mgu.run({
                 G.bar(cv, t, 672, 233 + i * 108 + Math.round((i + 1) * ex / 3), 372, 92, { label: l + '  ' + side, value: v, decimals: 2, max: settings.get('scale'), ramp: 'hot', peak: pk[i] });
             });
             const d = car.data();
-            cv.text(G.fmt(V(G.hold('speed', d.speed, gms)), 0) + (mph() ? ' mph' : ' km/h') + '   ·   ' + G.fmt(d.rpm, 0) + ' rpm', 672, 491 + G.toMargin(ex, 17), 22, t.dim, { font: 'bold', spacing: 1 });
+            cv.text(G.fmt(V(G.hold('speed', d.speed, gms)), 0) + (mph() ? ' mph' : ' km/h') + '   ·   ' + G.fmt(d.rpm, 0) + ' rpm', 672, 491 + G.toMargin(ex, 17), 22, t.dim, { font: 'bold', spacing: 0.3 });
 
             // session peaks
             G.panel(cv, t, 1092, 44, 484, 468, 'Session peaks');
             G.button(cv, t, 1576 - 20 - 180, 56, 180, 40, 'Reset max', act, { key: 'reset', confirm: true });
-            peakBox(cv, t, 1116, 116, 'ACCEL', S.peak.acc, R.acc);
-            peakBox(cv, t, 1346, 116, 'BRAKE', S.peak.brk, R.brk);
+            peakBox(cv, t, 1116, 116, 'Accel', S.peak.acc, R.acc);
+            peakBox(cv, t, 1346, 116, 'Brake', S.peak.brk, R.brk);
             // (the room spread over the gaps, the last line at the panel's bottom)
             const e1 = Math.round(ex / 3), e2 = Math.round(ex * 2 / 3);
-            peakBox(cv, t, 1116, 255 + e1, 'LEFT', S.peak.left, R.left);
-            peakBox(cv, t, 1346, 255 + e1, 'RIGHT', S.peak.right, R.right);
+            peakBox(cv, t, 1116, 255 + e1, 'Left', S.peak.left, R.left);
+            peakBox(cv, t, 1346, 255 + e1, 'Right', S.peak.right, R.right);
             cv.fillRect(1116, 382 + e2, 436, 1, withAlpha(t.tick, 0.4));
-            cv.text('COMBINED  ' + (S.peak.comb ? S.peak.comb.toFixed(2) + ' g' : '--'), 1116, 421 + e2, 22, t.accent2, { font: 'bold', spacing: 1 });
+            cv.text('Combined  ' + (S.peak.comb ? S.peak.comb.toFixed(2) + ' g' : '--'), 1116, 421 + e2, 22, t.accent2, { font: 'bold', spacing: 0.3 });
             cv.text('> 0.5 g  ' + S.over05.toFixed(0) + ' s', 1552, 421 + e2, 22, t.text, { align: 'right', font: 'bold' });
             const mins = Math.floor((Date.now() - S.start) / 60000);
-            cv.text(translate('TOP') + ' ' + Math.round(V(S.vmax)) + (mph() ? ' MPH' : ' KM/H') + '  ·  ' + Math.round(S.rpmMax) + ' RPM  ·  ' + mins + ' ' + translate('MIN'), 1116, 474 + G.toMargin(ex, 34), 22, t.dim, { font: 'bold', spacing: 0.5 });
+            cv.text(translate('Top') + ' ' + Math.round(V(S.vmax)) + (mph() ? ' mph' : ' km/h') + '  ·  ' + Math.round(S.rpmMax) + ' rpm  ·  ' + mins + ' ' + translate('min'), 1116, 474 + G.toMargin(ex, 34), 22, t.dim, { font: 'bold', spacing: 0.3 });
         }
 
         function drawRecords(cv, t) {
@@ -260,7 +260,7 @@ mgu.run({
             rows.forEach(([k, label, u], i) => {
                 const col = i % 2, row = Math.floor(i / 2), x = 48 + col * 760, y = Math.round(135 + row * (123 + G.toMargin(ex, 60) / 2));     // the room spread over the gaps
                 const r = R[k], v = r ? (k === 'vmax' ? V(r.v) : r.v) : null;
-                cv.text(label.toUpperCase(), x, y, 22, t.dim, { font: 'bold', spacing: 2 });
+                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
                 const w = cv.text(v === null ? '--' : v.toFixed(k === 'vmax' ? 0 : 2), x, y + 66, 64, v === null ? t.dim : t.text, { font: 'num' });
                 cv.text(u, x + w + 8, y + 66, 26, t.dim);
                 if (r) { const d = new Date(r.at), p = (n) => String(n).padStart(2, '0'); cv.text(p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear(), x + 300, y + 66, 22, t.dim); }

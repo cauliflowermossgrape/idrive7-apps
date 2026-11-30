@@ -154,28 +154,28 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     let a = await run({ dir });
     ok(a.bgLinks === 0, 'the background makes no diagnostic link');
     let x = await a.page(P.Service);
-    ok(!/YOUR OWN/.test(x), 'Service page: no own rows until one is marked');
+    ok(!/YOUR OWN/i.test(x), 'Service page: no own rows until one is marked');
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 50000, fluidLevelFuelTank: 30, range: 400 });
     x = await a.page(P.Intervals);
-    ok(/50 000 km/.test(x) && /not marked yet/.test(x) && !/DEMO/.test(x), 'Intervals: the odometer from the background, nothing marked yet');
+    ok(/50 000 km/.test(x) && /not marked yet/.test(x) && !/DEMO/i.test(x), 'Intervals: the odometer from the background, nothing marked yet');
     a.clicks.BTN_RESET();
     x = await a.draw();
     ok(!fs.existsSync(path.join(dir, 'own.json')) && /Press again to mark Engine oil done today/.test(x), 'Intervals: Reset service once only asks');
     a.clicks.BTN_RESET();
     x = await a.draw();
-    ok(/LEFT \| 10 000 \|/.test(x) && /1 FINE/.test(x), 'Intervals: twice marks engine oil, 10 000 km left');
+    ok(/LEFT \| 10 000 \|/i.test(x) && /1 FINE/i.test(x), 'Intervals: twice marks engine oil, 10 000 km left');
     x = await a.page(P.Service);
-    ok(/Engine oil \(own\)/.test(x) && /10 000 km left/.test(x) && /YOUR OWN, OK/.test(x), 'Service page: your own engine oil next to the car\'s items, named "(own)": ' + x);
+    ok(/Engine oil \(own\)/.test(x) && /10 000 km left/.test(x) && /YOUR OWN, OK/i.test(x), 'Service page: your own engine oil next to the car\'s items, named "(own)": ' + x);
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 59500 });
     x = await a.page(P.Intervals);
-    ok(/LEFT \| 500 \|/.test(x) && /1 SOON/.test(x), 'Intervals: after 9 500 km, 500 km left, soon');
+    ok(/LEFT \| 500 \|/i.test(x) && /1 SOON/i.test(x), 'Intervals: after 9 500 km, 500 km left, soon');
     runs.forEach((b) => b.stop());
     a = await run({ dir });
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 60200 });
     x = await a.page(P.Intervals);
-    ok(/OVERDUE \| 200 \|/.test(x) && /1 DUE/.test(x), 'kept over a restart: 200 km overdue');
+    ok(/OVERDUE \| 200 \|/i.test(x) && /1 DUE/i.test(x), 'kept over a restart: 200 km overdue');
     x = await a.page(P.Service);
-    ok(/\| 0 \| items \| 0 \| items \|/.test(x) && /YOUR OWN, DUE/.test(x), 'Service page: the car\'s tiles count the car\'s items only; the own row says due: ' + x);
+    ok(/\| 0 \| items \| 0 \| items \|/.test(x) && /YOUR OWN, DUE/i.test(x), 'Service page: the car\'s tiles count the car\'s items only; the own row says due: ' + x);
     // (the car has no items here: the own row is the selected one)
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     x = await a.draw();
@@ -185,10 +185,10 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 61000 });
     x = await a.draw();
-    ok(/LEFT \| 9 200 \|/.test(x), 'Intervals: Reset service twice marks it done there');
+    ok(/LEFT \| 9 200 \|/i.test(x), 'Intervals: Reset service twice marks it done there');
     a.clicks.BTN_DETAILS();
     x = await a.draw();
-    ok(/your interval 10 000 km/.test(x) && /10 200/.test(x) && /HISTORY 2\/3/.test(x), 'Intervals > History (Details: next view): the km between services against the interval');
+    ok(/your interval 10 000 km/.test(x) && /10 200/.test(x) && /HISTORY 2\/3/i.test(x), 'Intervals > History (Details: next view): the km between services against the interval');
     const own = JSON.parse(fs.readFileSync(path.join(dir, 'own.json'), 'utf8'));
     ok(own.oil.history.length === 2 && own.oil.km === 60200, 'own.json keeps the last service and its history');
 
@@ -199,7 +199,7 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     ok(/Press again: Winter wheels/.test(x), 'Wheels: once only asks');
     a.clicks.BTN_RESET();
     x = await a.draw();
-    ok(/WINTER WHEELS/.test(x) && /AFTER 50 TO 100 KM/.test(x) && !/\bNm\b/.test(x), 'Wheels: winter on, the bolts reminder, no torque figure invented');
+    ok(/WINTER WHEELS/i.test(x) && /AFTER 50 TO 100 KM/i.test(x) && !/\bNm\b/.test(x), 'Wheels: winter on, the bolts reminder, no torque figure invented');
 
     // the 12 V battery: read with UDS only while the Battery page shows; the background asks nothing
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -210,7 +210,7 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     x = await a.page(P.Battery);
     await wait(300);
     x = await a.draw();
-    ok(reads > 0 && /12\.48/.test(x) && /WEAK/.test(x) && !/DEMO/.test(x), 'Battery: the voltage read while the page shows, the resting value on its scale');
+    ok(reads > 0 && /12\.48/.test(x) && /WEAK/i.test(x) && !/DEMO/i.test(x), 'Battery: the voltage read while the page shows, the resting value on its scale');
     let before = reads;
     x = await a.page(P.Garage);
     await wait(1300);
@@ -240,7 +240,7 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     for (let i = 0; i < 10; i++) { gg.feed({ speed: 0, tank: 12, odo: 61000 }, ft); ft += 2000; }
     for (let i = 0; i < 40; i++) { gg.feed({ speed: 0, tank: 52, odo: 61000 }, ft); ft += 2000; }
     x = await a.page(P.Garage);
-    ok(/REFUEL SEEN/.test(x) && /\+40/.test(x) && /Two refuels are needed/.test(x) && /FUEL 1\/3/.test(x), 'Garage > Fuel: the refuel waiting, no fake consumption');
+    ok(/REFUEL SEEN/i.test(x) && /\+40/.test(x) && /Two refuels are needed/.test(x) && /FUEL 1\/3/i.test(x), 'Garage > Fuel: the refuel waiting, no fake consumption');
     ok(/Saved as refuel/.test(x) && !/OMV|95 octane/.test(x), 'Garage > Fuel: no station or octane unless chosen');
     a.clicks.BTN_RESET();
     x = await a.draw();
@@ -259,18 +259,18 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     a.h[CDS].statusEngineSpeed2({ actualValueRPMEngineCrankshaft: 0 });
     a.clicks.BTN_DETAILS();
     x = await a.draw();
-    ok(/Nothing noted yet/.test(x) && /PARTS 2\/3/.test(x), 'Garage > Parts: empty, plain words');
+    ok(/Nothing noted yet/.test(x) && /PARTS 2\/3/i.test(x), 'Garage > Parts: empty, plain words');
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     x = await a.draw();
     ok(/Oil and filter noted at 61 045 km/.test(x), 'Garage > Parts: twice notes the part');
     a.S.partType = 'Care';
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     x = await a.draw();
-    ok(/Care noted at 61 045 km/.test(x) && !/CARE 2\/3|Wax or sealant/.test(x), 'Garage > Parts: care noted as an entry of the same list, no care schedule');
+    ok(/Care noted at 61 045 km/.test(x) && !/CARE 2\/3|Wax or sealant/i.test(x), 'Garage > Parts: care noted as an entry of the same list, no care schedule');
     a.clicks.BTN_DETAILS();
     x = await a.draw();
-    ok(/NEXT MILESTONE/.test(x) && /MILESTONES 3\/3/.test(x), 'Garage > Milestones');
-    ok(!/\bFUEL \|/.test(x.split('SERVICE |').pop()) && /\| GARAGE \| HOW IT WORKS/.test(x), 'tabs: Fuel is a view of Garage, not a tab of its own');
+    ok(/NEXT MILESTONE/i.test(x) && /MILESTONES 3\/3/i.test(x), 'Garage > Milestones');
+    ok(!/\bFuel \|/.test(x.split('Service |').pop()) && /\| Garage \| How it works/.test(x), 'tabs: Fuel is a view of Garage, not a tab of its own');
     x = await a.page(P.Help);
     ok(/Your own intervals, next to BMW's/.test(x) && /Nothing is written to the car/.test(x), 'How it works: in plain words');
     runs.forEach((b) => b.stop());
@@ -297,8 +297,8 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'service-more-'));
     a = await run({ dir: d3, demo: 'on' });
     let all = '';
-    for (const p of [P.Intervals, P.Wheels, P.Battery, P.Garage, P.Help]) { x = await a.page(p); all += x; ok(/DEMO/.test(x), 'demo: badge on tab ' + p); }
-    ok(/REFUEL SEEN/.test(all) && /\+46/.test(all) && /WINTER WHEELS/.test(all) && /Engine running/.test(all), 'demo: refuel, wheels and the 12 V battery filled');
+    for (const p of [P.Intervals, P.Wheels, P.Battery, P.Garage, P.Help]) { x = await a.page(p); all += x; ok(/DEMO/i.test(x), 'demo: badge on tab ' + p); }
+    ok(/REFUEL SEEN/i.test(all) && /\+46/.test(all) && /WINTER WHEELS/i.test(all) && /Engine running/.test(all), 'demo: refuel, wheels and the 12 V battery filled');
     ok(!/Parking|PARKING/.test(all) && !/Ready\?/.test(all), 'no parking timer, no Ready? page');
     ok(!fs.existsSync(path.join(d3, 'own.json')) && !fs.existsSync(path.join(d3, 'garage.json')), 'demo: nothing saved');
     runs.forEach((b) => b.stop());

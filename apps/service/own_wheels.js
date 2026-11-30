@@ -71,9 +71,9 @@ function draw(cv, t, s) {
     G.panel(cv, t, 24, 44, 740, 468, 'On the car now');
     if (on) {
         cv.roundRect(48, 100, 12, 92, 6, on.color);
-        cv.text(on.name.toUpperCase() + ' WHEELS', 78, 136, 40, t.text, { font: 'bold', spacing: 1 });
+        cv.text(on.name + ' wheels', 78, 136, 40, t.text, { font: 'bold', spacing: 0.3 });
         cv.text('on since ' + day(last.at) + (isNum(last.km) ? ', at ' + km(last.km) + ' km' : ''), 78, 172, 19, t.dim);
-        G.readout(cv, t, 520, 96, { label: 'DRIVEN ON THEM', text: isNum(odo) && isNum(last.km) ? km(odo - last.km) : '--', unit: 'km', size: 46, labelSize: 14, color: on.color });
+        G.readout(cv, t, 520, 96, { label: 'Driven on them', text: isNum(odo) && isNum(last.km) ? km(odo - last.km) : '--', unit: 'km', size: 46, labelSize: 14, color: on.color });
     } else {
         cv.text('No swap marked yet', 48, 140, 34, t.text, { font: 'bold' });
         cv.text('Mark the set that is on now: it starts counting from today\'s odometer.', 48, 176, 19, t.dim);
@@ -84,7 +84,7 @@ function draw(cv, t, s) {
         const due = isNum(rem.km) && rem.km >= CHECK_FROM, c = due ? t.crit : t.warn;
         cv.roundRect(44, ry, 700, rh, 12, withAlpha(c, 0.16));
         cv.strokeRoundRect(44, ry, 700, rh, 12, 2, withAlpha(c, 0.7));
-        cv.text(due ? 'CHECK THE WHEEL BOLTS AND PRESSURES NOW' : 'AFTER 50 TO 100 KM: CHECK THE WHEEL BOLTS', 64, ry + 34, 19, c, { font: 'bold', spacing: 1.2 });
+        cv.text(due ? 'Check the wheel bolts and pressures now' : 'After 50 to 100 km: check the wheel bolts', 64, ry + 34, 19, c, { font: 'bold', spacing: 0.3 });
         cv.text('Tighten them to the torque in your owner\'s manual, and set the', 64, ry + 62, 18, t.text);
         cv.text('pressures for these tyres. The note goes after 100 km.', 64, ry + 86, 18, t.text);
         const bx = 64, bw = 660, by = ry + 108, f = isNum(rem.km) ? G.clamp(rem.km / CHECK_TO, 0, 1) : 0;
@@ -100,7 +100,7 @@ function draw(cv, t, s) {
     }
     // the next swap: Next item picks the set, Done now twice marks it
     const pick = sets[s.pick % sets.length];
-    cv.text('NEXT SWAP', 48, 392, 15, t.dim, { font: 'bold', spacing: 2 });
+    cv.text('Next swap', 48, 392, 15, t.dim, { font: 'bold', spacing: 0.3 });
     sets.forEach((x, i) => {
         const bx = 48 + i * 236, chosen = x === pick;
         cv.roundRect(bx, 404, 224, 50, 10, chosen ? withAlpha(x.color, s.armed ? 0.55 : 0.3) : withAlpha('#ffffff', 0.04));
@@ -133,7 +133,7 @@ function draw(cv, t, s) {
     cv.text('in all', cx + cw - 110, 83, 14, t.dim);
 
     // tread: one bar per set, 0 to 8 mm, the advice line
-    cv.text('TREAD DEPTH', 804, 334, 15, t.dim, { font: 'bold', spacing: 2 });
+    cv.text('Tread depth', 804, 334, 15, t.dim, { font: 'bold', spacing: 0.3 });
     const tx = 960, tw = 460, MAX = 8, X = (mm) => tx + mm / MAX * tw;
     sets.forEach((x, i) => {
         const y = 352 + i * (sets.length > 2 ? 40 : 52), mm = s.settings.get(x.tread) || 0;

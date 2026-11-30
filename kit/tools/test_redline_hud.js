@@ -685,7 +685,7 @@ const labels = (items) => items.map((r) => r.label).join(',');
     ok(st.seen() && sv.hudTyresSeen === true, 'the first real pressure: hudTyresSeen set');
     // the HUD looks page: the TYRES tab and the Tyres readout switch only with tyres
     const mainSrc = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
-    ok(/tyres\.seen\(\) \? \[\['tyres', 'TYRES'\]\]/.test(mainSrc) && /tyres\.seen\(\) \? \[\['Tyres', o\.tyres/.test(mainSrc), 'HUD looks: TYRES tab and Tyres switch only once tyres came');
+    ok(/tyres\.seen\(\) \? \[\['tyres', 'Tyres'\]\]/.test(mainSrc) && /tyres\.seen\(\) \? \[\['Tyres', o\.tyres/.test(mainSrc), 'HUD looks: TYRES tab and Tyres switch only once tyres came');
     ok(/tyres\.seen\(\) \? 'Tyre sensors' : 'No tyre sensors'/.test(mainSrc) && /electrical\.hybrid\(\) \? ' hybrid' : ' car'/.test(mainSrc), 'Learned page: the car (Petrol car, Diesel hybrid ...) and whether it has tyre sensors');
 
     // the widget (200 x 76, the directions' size): every part on and off, every unit, Normal and Clearer, °C and °F

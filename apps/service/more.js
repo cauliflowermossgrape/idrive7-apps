@@ -152,8 +152,8 @@ function create(ctx, changed) {
         const w = 132 * v.length;
         if (cv.own) G.segment(cv, t, 1566 - w, 50, w, 34, v.map((x, i) => ({ label: x[1], on: i === view[name] % v.length, key: 'view-' + name + i,
             run: () => { view[name] = i; armed = null; changed(); return null; } })));
-        else cv.text(v[view[name] % v.length][1].toUpperCase() + ' ' + (view[name] % v.length + 1) + '/' + v.length + ', DETAILS: NEXT VIEW',
-            1552, 72, 14, t.dim, { align: 'right', font: 'bold', spacing: 1.5 });
+        else cv.text(v[view[name] % v.length][1] + ' ' + (view[name] % v.length + 1) + '/' + v.length + ', details: next view',
+            1552, 72, 14, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
     }
 
     function drawIntervals(cv, t, s, now) {
