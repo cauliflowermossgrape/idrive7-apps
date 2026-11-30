@@ -106,6 +106,8 @@ ok(lit(draw(Object.assign({}, C.SAMPLES.left, { dist: null, unit: null, road: ''
 // text
 ok(N.foldText('Example Straße') === 'Example Strasse' && N.foldText('Café Élysée') === 'Cafe Elysee' && N.foldText('Øster­gade') === 'Ostergade', 'street names folded to the HUD\'s fonts (' + N.foldText('Øster­gade') + ')');
 // another script in it: no fragments ("ul. Lenina 5" came out ". 5"), no name; control characters and odd spaces cleaned
+ok(N.foldText('테헤란로 152', { hangul: true }) === '테헤란로 152' && N.foldText('강남대로 → 2', { hangul: true }) === '강남대로 2', 'a Hangul name kept where the Korean atlas is there (#287)');
+ok(N.foldText('테헤란로 152', { hangul: false }) === '' && N.foldText('테헤란로 東京', { hangul: true }) === '', 'without the Korean atlas, or mixed with another script: left out');
 ok(N.foldText('ул. Ленина 5') === '' && N.foldText('国道1号 Route 1') === '' && N.foldText('רחוב 12') === '', 'a name in another script: left out, not fragments');
 ok(N.foldText('King\u0007 St\u001b[31m') === 'King St[31m' && N.foldText('King St') === 'King St' && N.foldText('King​St') === 'KingSt', 'control characters out, odd spaces plain (' + N.foldText('King St') + ')');
 // 2026-11-11 (photos): a long street line wraps onto a second line, a size smaller, instead of being cut with ...

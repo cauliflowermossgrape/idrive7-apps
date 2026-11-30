@@ -675,6 +675,12 @@ const checks = [
         assert(st.powerChk.pct === -1, JSON.stringify(st.powerChk));
         assert.strictEqual(R.powerCheck(st, 1, 1, 0), undefined, 'no kWh per %: nothing');
     }],
+    ['B18. the A/C\'s typical draw in mild weather stays under 1 kW above the climate off (#274)', async () => {
+        const R = require(path.join(ROOT, 'apps', 'edrive', 'range.js'));
+        const extra = R.auxKwTypical(21) + R.acKwTypical(21) - R.BASE_KW;
+        assert(extra > 0.5 && extra < 1, 'A/C on at 21 C: ' + extra.toFixed(2) + ' kW above the climate off');
+        assert(R.acKwTypical(35) > R.acKwTypical(25) && R.acKwTypical(25) > R.acKwTypical(18), 'more with the heat');
+    }],
     ['B16. range migration limits old learning and resets speed bands', async () => {
         const dir = tmp('range-migration'), file = path.join(dir, 'battery.json');
         fs.writeFileSync(file, JSON.stringify({ rangeV: 2, learn: { km: 100, pct: 20 }, drive: { v4: { km: 100, pct: 5 } },

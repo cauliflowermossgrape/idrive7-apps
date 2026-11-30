@@ -155,6 +155,18 @@
       "default": false
     },
     {
+      "key": "footwellDoor",
+      "label": "Footwell lights white with a door open (the car's own entry light)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "footwellCar",
+      "label": "Footwell lights always the car's (keeps the white reading light)",
+      "type": "bool",
+      "default": false
+    },
+    {
       "key": "blinkBoth",
       "label": "Turn glow and door red on both strips of a door line (G26: slower blink)",
       "type": "bool",
