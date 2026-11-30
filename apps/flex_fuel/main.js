@@ -174,6 +174,8 @@ mgu.run({
                 if (!demo()) {
                     await reader.poll();
                     // between looks: the finder's candidates read again (live ones show themselves)
+                    // the Find page shows every candidate's value now, also once one is found
+                    if (page === PG_FIND && finder.status().count && (RAM || finder.status().count === 1)) await finder.watch({ peek: true });
                     if (!RAM && !finder.status().found && finder.status().count > 1) {
                         const fs1 = await finder.watch();
                         if (fs1.found) {                // the one live value: read it from now on
@@ -453,29 +455,34 @@ mgu.run({
                 if (f) { setRam(f); settings.set('source', 'auto'); log.info('E% picked in bootmod3\'s memory at ' + hex(f.address)); }
                 return render();
             };
+            const found = st.found, foundKey = found && st.base !== null && st.base !== undefined ? (found.address - st.base) + ':' + found.type : null;
             if (RAM) {
-                const how = !st.found ? '' : st.found.picked ? ', picked by you' : st.found.auto ? ', found by itself: the one live value' : ', confirmed across fill-ups';
-                cv.text('Reading E% from ' + RAM.label + ' (' + (RAM.type || 'type not set') + ')' + how, 48, G.TOP + 90, 24, t.ok || t.text, { font: 'bold', literal: true });
+                const how = !found ? '' : found.picked ? ', picked by you' : found.auto ? ', found by itself' : ', confirmed across fill-ups';
                 const r = reader.results.RAM;
-                cv.text(r && r.state === 'ok' ? 'It reads ' + r.value + ' % now. Wrong? Start again, and pick another.' : 'Not read yet.', 48, G.TOP + 130, 20, t.dim);
-                G.button(cv, t, 48, G.TOP + 160, 260, 52, 'Start again', () => { finder.forget(); if (!SET_RAM) { RAM = null; SOURCES = STANDARD; reader.sources = SOURCES; reader.reprobe(); } return render(); }, { key: 'find-reset', confirm: true });
-                return;
+                cv.text('Reading E% from ' + RAM.label + ' (' + (RAM.type || 'type not set') + ')' + how
+                    + (r && r.state === 'ok' ? ': ' + r.value + ' % now' : ''), 48, G.TOP + 76, 20, t.ok || t.text, { font: 'bold', literal: true });
+                G.button(cv, t, 1352, G.TOP + 6, 200, 44, 'Start again', () => { finder.forget(); if (!SET_RAM) { RAM = null; SOURCES = STANDARD; reader.sources = SOURCES; reader.reprobe(); } return render(); }, { key: 'find-reset', confirm: true });
+            } else {
+                const head = st.state === 'error' ? st.why : st.count === null ? 'Set Read E% from to By hand, then to what your flex gauge shows (- then + if it already does).'
+                    : 'Picked by itself when exactly one moves like a sensor (about a minute with the app open). Or Use the one that follows your gauge.';
+                cv.text(head, 48, G.TOP + 76, 18, st.state === 'error' ? t.warn : t.dim, { literal: true });
             }
-            const head = st.state === 'error' ? st.why : st.count === null ? 'Set Read E% from to By hand, then to what your flex gauge shows (- then + if it already does).'
-                : 'bootmod3 build ' + st.rom + '  ·  block ' + hex(st.base) + '  ·  ' + st.count + ' places' + (typeof finder.s.e === 'number' ? ' read like E' + Math.round(finder.s.e) : ' match') + '  ·  watched while the app is open';
-            cv.text(head, 48, G.TOP + 76, 20, st.state === 'error' ? t.warn : t.dim, { literal: true });
-            cv.text('Picked by itself when exactly one moves like a sensor (about a minute with the app open). Or Use the one that follows your gauge.', 48, G.TOP + 104, 18, t.dim);
-            finder.ranked().slice(0, 5).forEach((c, i) => {
-                const y = G.TOP + 140 + i * 62;
-                cv.fillRect(48, y - 8, 1504, 1, withAlpha(t.tick, 0.3));
-                cv.text(hex(c.address) + '  ' + c.type, 48, y + 22, 22, t.text, { font: 'bold', literal: true });
-                const now = typeof c.now === 'number' ? c.now.toFixed(2) + ' %' : '--';
-                cv.text(now, 760, y + 22, 26, c.moves ? t.ok || t.text : t.text, { align: 'right', font: 'bold' });
-                const how = c.moves ? 'live: moved ' + c.moves + 'x, ' + c.min + ' to ' + c.max : c.fraction ? 'steady, with a fraction (measured?)' : 'steady';
-                cv.text(how, 800, y + 22, 18, c.moves ? t.text : t.dim);
-                G.button(cv, t, 1392, y - 2, 160, 48, 'Use', pick(c.key), { key: 'pick-' + c.key, confirm: true });
+            if (st.count) {
+                cv.text('bootmod3 build ' + st.rom + '  ·  block ' + hex(st.base) + '  ·  ' + st.count + ' places'
+                    + (typeof finder.s.e === 'number' ? ' read like E' + Math.round(finder.s.e) : ' match') + ', all of them here, their values now', 48, G.TOP + 104, 17, t.dim, { literal: true });
+            }
+            // every candidate, in two columns (no scrolling on the car): value now, live or steady; Use until one is found
+            const list = finder.ranked().slice(0, 12), ROWS = 6, H = 50;
+            list.forEach((c, i) => {
+                const x = 48 + Math.floor(i / ROWS) * 764, y = G.TOP + 128 + (i % ROWS) * H, mine = c.key === foundKey;
+                cv.fillRect(x, y, 740, 1, withAlpha(t.tick, 0.3));
+                cv.text(hex(c.address) + ' ' + c.type, x, y + 32, 19, mine ? t.ok || t.text : t.text, { font: 'bold', literal: true });
+                cv.text(typeof c.now === 'number' ? c.now.toFixed(2) + ' %' : '--', x + 380, y + 32, 21, t.text, { align: 'right', font: 'bold' });
+                const how = mine ? 'reading this' : c.moves ? 'live: ' + c.min + ' to ' + c.max : c.fraction ? 'steady, a fraction' : 'steady';
+                cv.text(how, x + 396, y + 32, 15, mine || c.moves ? t.text : t.dim);
+                if (!RAM) G.button(cv, t, x + 636, y + 5, 100, 40, 'Use', pick(c.key), { key: 'pick-' + c.key, confirm: true });
             });
-            if (st.count > 5) cv.text('and ' + (st.count - 5) + ' more', 48, G.TOP + 140 + 5 * 62 + 8, 18, t.dim);
+            if (st.count > 12) cv.text('and ' + (st.count - 12) + ' more', 48, G.TOP + 128 + ROWS * H + 20, 16, t.dim);
         }
 
         /* ---------- frame ---------- */

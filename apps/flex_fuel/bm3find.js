@@ -163,11 +163,12 @@ class Bm3Finder {
         });
     }
 
-    /** The candidates read again (same drive as the last look): those straying from the gauge value go. */
-    async watch() {
-        const s = this.s;
-        if (this.busy || s.found || !s.candidates || !s.candidates.length) return this.status();
-        const prune = typeof s.e === 'number' && this.now() - s.at <= WATCH_MS;
+    /** The candidates read again (same drive as the last look): those straying from the gauge value go.
+     * opts.peek: only their values now (the Find page, also once a place is found): nothing dropped or picked. */
+    async watch(opts) {
+        const s = this.s, peek = !!(opts && opts.peek);
+        if (this.busy || (s.found && !peek) || !s.candidates || !s.candidates.length) return this.status();
+        const prune = !peek && typeof s.e === 'number' && this.now() - s.at <= WATCH_MS;
         this.busy = true;
         try {
             const offs = s.candidates.map((c) => Number(c.split(':')[0]));
@@ -179,8 +180,7 @@ class Bm3Finder {
                 return Math.abs(T.f(bytes.slice(Number(at), Number(at) + T.size)) - s.e) <= DRIFT;
             });
             this.note(bytes);
-            this.reads++;
-            this.autoPick();
+            if (!peek) { this.reads++; this.autoPick(); }
             this.why = null;
             this.save();
         } catch (e) { this.why = e.message; }

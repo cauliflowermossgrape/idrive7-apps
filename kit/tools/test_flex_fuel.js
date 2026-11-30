@@ -291,6 +291,20 @@ test('bm3find: by itself: after a minute of reads, the one live value near the g
     for (let k = 0; k < 14; k++) { m2.setE(k % 2 ? 9.4 : 9.8); t += 5000; await g.watch(); }
     eq(g.status().found, null, 'two live: waits for a fill-up');
 });
+test('bm3find: peek: once found, the other candidates still show their values; nothing dropped or picked', async () => {
+    let t = 0;
+    const m = fakeMemory({ e: 9.8 });
+    const f = new Bm3Finder(m.read, { fs: memFs(), file: '/p', now: () => t });
+    await f.scan(10);
+    f.pick('418:u8_255');
+    const n = f.s.candidates.length;
+    eq((await f.watch()).found.address, 0x600381A2, 'a plain watch does nothing once found');
+    m.setE(31); t += 5000;
+    await f.watch({ peek: true });
+    eq(f.s.candidates.length, n, 'nothing dropped');
+    eq(f.ranked().filter((c) => c.key === '418:u8_255')[0].now, 30.98, 'values now');
+    eq(f.status().found.picked, true, 'the pick kept');
+});
 test('bm3find: kept by 0.8.0 without the gauge value: taken from its one value; after the drive, watched without dropping', async () => {
     let t = 0;
     const fs = memFs();

@@ -2,7 +2,7 @@
   "id": "flex_fuel",
   "title": "Flex Fuel",
   "description": "The ethanol content of your fuel (E%) live from the engine unit (MHD, bootmod3 or any flex fuel kit that feeds the DME), how much E85 and pump fuel to fill for a target blend (litres or gallons), and its history. Read only",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "vendor": "custom",
   "loggingId": "OAA5",
   "iconGlyph": "E%",
