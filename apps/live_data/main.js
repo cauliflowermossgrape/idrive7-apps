@@ -16,9 +16,9 @@
  *   Signals  what the car sends the head unit on its own over SOME/IP (signals.js: rpm, torque, tank,
  *            range, board computer, speed, gear, accelerations, tyres ...): no request to any unit, as fast
  *            as the car sends them. Subscribed while shown (and in the background for the trip computer).
- *   Energy   12 V battery and charging, and (when found) the 48 V battery and DC/DC converter.
  *   Engine   the engine unit's values worth a look, in groups (useful.js: temperatures, oil, fuel, boost,
- *            ignition, VANOS, mixture and wear), each from the first identifier the car answers.
+ *            ignition, VANOS, mixture and wear), each from the first identifier the car answers; then its
+ *            Energy pages: 12 V battery and charging, and (when found) the 48 V battery and DC/DC converter.
  *   Units    "Scan units" asks all control units at once for their SGBD index (UDS 22 F1 50), which names
  *            each unit's type; a unit's page has its standard identification (std.js), the engine unit's
  *            the OBD-II data it supports, and every identifier its catalog lists except the curated
@@ -454,13 +454,17 @@ mgu.run({
             if (f === 'statusInjectionVolume') (demo ? demoFlow : flow).feed(v.injectionVolumeFuelEngine, t);
             sigVer++;
         }
-        // The trip computer's and the fuel scaling's fields (TRIP_IDS and the injection counter) are watched whenever
-        // signals are wanted, the screen hidden too; the others (steering, wheel speeds, accelerations ...: many a
-        // second) only while a page or the widget shows signals, and let go EXTRA_KEEP_MS after they are gone.
+        // The interfaces with a field of the trip computer or the fuel scaling (TRIP_IDS and the injection counter) are
+        // watched whole whenever signals are wanted, the screen hidden too: letting go of one interface's other
+        // fields would end its subscription for the trip computer as well. The other interfaces (steering, wheel
+        // speeds, tyres ...) only while a page or the widget shows signals, let go EXTRA_KEEP_MS after they are gone.
         const TRIP_IDS = ['speed', 'running', 'odo', 'tank'], EXTRA_KEEP_MS = 60000;
         const tripFields = {};
         TRIP_IDS.forEach((id) => SIG.sourcesOf(SIG.ITEMS[id]).forEach((x) => { tripFields[x.i + ' ' + x.f] = true; }));
         tripFields['de.bmw.infotainment.vehicle.CDS2 statusInjectionVolume'] = true;
+        const tripIfaces = {};
+        Object.keys(tripFields).forEach((k) => { tripIfaces[k.split(' ')[0]] = true; });
+        const isTrip = (k) => !!tripIfaces[k.split(' ')[0]];
         let sigExtra = null, extraHiddenT = 0;
         function sigWatch(all, pick, into) {
             return Promise.all(Object.keys(all).map((i) => {
@@ -476,7 +480,7 @@ mgu.run({
             if (!sigSubs) {
                 sigSubs = [];
                 log.info('car signals: subscribing the trip computer\'s fields');
-                sigWatch(fields, (k) => !!tripFields[k], sigSubs).then(() => ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
+                sigWatch(fields, isTrip, sigSubs).then(() => ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
                     // the car's pressure unit: boost and tyre pressures come in it
                     statusNewCurrentUnitsStatusExt: (v) => {
                         const p = SIG.pressUnitOf(v && v.unitOfMeasurementAirPressure);
@@ -495,7 +499,7 @@ mgu.run({
                 if (!sigExtra) {
                     sigExtra = [];
                     log.info('car signals: subscribing the shown ones too');
-                    sigWatch(fields, (k) => !tripFields[k], sigExtra);
+                    sigWatch(fields, (k) => !isTrip(k), sigExtra);
                 }
             } else if (sigExtra) {
                 if (!extraHiddenT) extraHiddenT = Date.now();
@@ -504,7 +508,7 @@ mgu.run({
                     sigExtra = null; extraHiddenT = 0;
                     gone.forEach((y) => Promise.resolve(y.shutdown && y.shutdown()).catch(() => {}));
                     // their last values are old once let go: none shown until new ones come
-                    Object.keys(sigLast).forEach((k) => { if (!tripFields[k] && k.indexOf('de.bmw.infotainment.vehicle.Vehicle statusNewCurrentUnitsStatusExt') !== 0) delete sigLast[k]; });
+                    Object.keys(sigLast).forEach((k) => { if (!isTrip(k) && k.indexOf('de.bmw.infotainment.vehicle.Vehicle statusNewCurrentUnitsStatusExt') !== 0) delete sigLast[k]; });
                     log.info('car signals: the shown ones let go (hidden ' + EXTRA_KEEP_MS / 1000 + ' s)');
                 }
             }
@@ -949,10 +953,10 @@ mgu.run({
             if (tripsOn()) for (let p = 0; p < 2; p++) list.push({ group: 'trips', p, n: 2 });
             const sn = n(sigView().length);
             for (let p = 0; p < sn; p++) list.push({ group: 'signals', unit: SIGU, p, n: sn });
-            const xn = n(energyView().length);
-            for (let p = 0; p < xn; p++) list.push({ group: 'energy', p, n: xn });
             const en = n(engineView().length);
             for (let p = 0; p < en; p++) list.push({ group: 'engine', unit: eu, p, n: en });
+            const xn = n(energyView().length);
+            for (let p = 0; p < xn; p++) list.push({ group: 'energy', p, n: xn });
             list.push({ group: 'units', unit: null, p: 0, n: 1 });
             units.forEach((u) => {
                 const un = n(view(u).length);
@@ -1535,9 +1539,11 @@ mgu.run({
         let drawn = -1, btnPage = null, tabKeys = [];
         const groupOf = (x) => x.group;
         /** the next (d 1) or previous (-1) page of the group shown, round (Units: its unit's pages) */
+        // the header tab a page is under: Energy's pages follow the Engine's
+        const tabOf = (g) => (g === 'energy' ? 'engine' : g);
         function turnPage(d) {
             const l = pages(), pg = current(), idx = [];
-            l.forEach((x, j) => { if (x.group === pg.group && (pg.group !== 'units' || x.unit === pg.unit)) idx.push(j); });
+            l.forEach((x, j) => { if (tabOf(x.group) === tabOf(pg.group) && (pg.group !== 'units' || x.unit === pg.unit)) idx.push(j); });
             if (idx.length < 2) return;
             page = idx[(idx.indexOf(page) + d + idx.length) % idx.length]; cursor = 0;
             buttons(); changed();
@@ -1547,7 +1553,7 @@ mgu.run({
             const key = tabKeys[i], pg = current(), l = pages();
             if (!key) return;
             dropInline();
-            if (pg.group === key && !fromKnob) {
+            if (tabOf(pg.group) === key && !fromKnob) {
                 if (key === 'units' && pg.unit) { page = l.findIndex((x) => x.group === 'units' && !x.unit); cursor = 0; buttons(); changed(); return; }
                 turnPage(1); return;
             }
@@ -1592,12 +1598,12 @@ mgu.run({
             else if (pg.unit) drawUnit(cv, t, pg);
             else drawUnits(cv, t);
             const pp = (x) => (x.n > 1 ? ' ' + (x.p + 1) + '/' + x.n : '');
+            const ppTab = (x) => { const l = pages().filter((y) => tabOf(y.group) === tabOf(x.group)); return l.length > 1 ? ' ' + (l.indexOf(x) + 1) + '/' + l.length : ''; };
             // [this page's tab?, label, key]
             const tabs = [[pg.group === 'gauges', pg.screen ? (pg.blank ? 'New screen' : 'Gauges' + pp(pg)) : 'Gauges', 'gauges']];
             if (tripsOn()) tabs.push([pg.group === 'trips', 'Trips', 'trips']);
             tabs.push([pg.group === 'signals', 'Signals' + (pg.group === 'signals' ? pp(pg) : ''), 'signals'],
-                [pg.group === 'energy', 'Energy' + (pg.group === 'energy' ? pp(pg) : ''), 'energy'],
-                [pg.group === 'engine', 'Engine' + (pg.group === 'engine' ? pp(pg) : ''), 'engine'],
+                [tabOf(pg.group) === 'engine', 'Engine' + (tabOf(pg.group) === 'engine' ? ppTab(pg) : ''), 'engine'],
                 [pg.group === 'units', pg.group === 'units' && pg.unit ? ECU[pg.unit.addr] ? ECU[pg.unit.addr].split(' ')[0] + pp(pg) : 'Unit' + pp(pg) : 'Units', 'units']);
             if (hunterTab.on()) tabs.push([pg.group === 'hunter', 'Hunter' + (pg.group === 'hunter' ? pp(pg) : ''), 'hunter']);
             tabKeys = tabs.map((x) => x[2]);
