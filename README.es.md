@@ -7,6 +7,8 @@ Traducción al español: Rubén Ríos ([rubenrios](https://github.com/rubenrios)
 Esta página explica solo lo propio de la versión en español. Todo lo demás (qué hace cada app,
 requisitos, acceso root a la unidad, SDK de BMW, riesgos) está en el README principal y vale igual.
 
+> ¿No te manejas con el acceso root, SSH y la compilación? [Te instalamos las apps para iDrive 7](https://idriveapps.com/): apps personalizadas para BMW iDrive 7, de iDriveApps.
+
 ## Qué incluye
 
 - **Todas las apps en español**: títulos, pestañas, botones, ajustes, mensajes y las páginas que dibuja

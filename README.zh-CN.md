@@ -147,6 +147,8 @@ VM 或无车辆数据的台架上，所有应用在 5 秒后进入内置演示�
 <a id="2-what-you-need"></a>
 ## 2. 所需条件
 
+> 不熟悉 root 权限、SSH 和构建？[帮您安装 iDrive 7 应用](https://idriveapps.com/)：BMW iDrive 7 自定义应用，由 iDriveApps 提供。
+
 **车辆端**
 
 - **搭载 MGU（iDrive 7 / ID7）的 BMW。** 开发与测试固件为 `P18_23w44.2`，其他 MGU 版本很可能可用；安装器的 `check` 会在修改前报告检查结果。
