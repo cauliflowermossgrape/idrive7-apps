@@ -454,30 +454,60 @@ mgu.run({
             if (f === 'statusInjectionVolume') (demo ? demoFlow : flow).feed(v.injectionVolumeFuelEngine, t);
             sigVer++;
         }
-        function sigStart() {
-            if (sigSubs || !native()) return;
-            sigSubs = [];
-            const fields = SIG.fields();
-            log.info('car signals: subscribing ' + Object.keys(fields).length + ' interfaces');
-            Promise.all(Object.keys(fields).map((i) => {
+        // The trip computer's and the fuel scaling's fields (TRIP_IDS and the injection counter) are watched whenever
+        // signals are wanted, the screen hidden too; the others (steering, wheel speeds, accelerations ...: many a
+        // second) only while a page or the widget shows signals, and let go EXTRA_KEEP_MS after they are gone.
+        const TRIP_IDS = ['speed', 'running', 'odo', 'tank'], EXTRA_KEEP_MS = 60000;
+        const tripFields = {};
+        TRIP_IDS.forEach((id) => SIG.sourcesOf(SIG.ITEMS[id]).forEach((x) => { tripFields[x.i + ' ' + x.f] = true; }));
+        tripFields['de.bmw.infotainment.vehicle.CDS2 statusInjectionVolume'] = true;
+        let sigExtra = null, extraHiddenT = 0;
+        function sigWatch(all, pick, into) {
+            return Promise.all(Object.keys(all).map((i) => {
                 const h = {};
-                fields[i].forEach((f) => { h[f] = (v) => sigFeed(i, f, v, false); });
-                return ctx.signals.watch(i, '1', h, log, SIG.POLL[i] ? { pollMs: SIG.POLL[i] } : undefined).then((s) => { sigSubs.push(s); return s; });
-            }).concat(
-                // the car's pressure unit: boost and tyre pressures come in it
-                ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
+                all[i].filter((f) => pick(i + ' ' + f)).forEach((f) => { h[f] = (v) => sigFeed(i, f, v, false); });
+                if (!Object.keys(h).length) return null;
+                return ctx.signals.watch(i, '1', h, log, SIG.POLL[i] ? { pollMs: SIG.POLL[i] } : undefined).then((x) => { into.push(x); return x; });
+            }).filter(Boolean));
+        }
+        function sigStart(full) {
+            if (!native()) return;
+            const fields = SIG.fields();
+            if (!sigSubs) {
+                sigSubs = [];
+                log.info('car signals: subscribing the trip computer\'s fields');
+                sigWatch(fields, (k) => !!tripFields[k], sigSubs).then(() => ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
+                    // the car's pressure unit: boost and tyre pressures come in it
                     statusNewCurrentUnitsStatusExt: (v) => {
                         const p = SIG.pressUnitOf(v && v.unitOfMeasurementAirPressure);
                         if (p === SIG.units.press) return;
                         SIG.units.press = p;
                         log.info('car units: pressure ' + (p || '?'));
                     },
-                }, log).then((s) => { sigSubs.push(s); return s; })
-            )).then((all) => log.info('car signals: ' + all.map((s) => SIG.short(s.iface) + (s.error ? ' (error: ' + s.error + ')' : '')).join(' ')));
-            setTimeout(() => {
-                const names = (on) => sigSubs.filter((s) => !!s.available === on).map((s) => SIG.short(s.iface)).join(' ') || 'none';
-                log.info('car signals after 15 s: offered ' + names(true) + '; not offered ' + names(false));
-            }, 15000);
+                }, log)).then((x) => { sigSubs.push(x); log.info('car signals: ' + sigSubs.map((y) => SIG.short(y.iface) + (y.error ? ' (error: ' + y.error + ')' : '')).join(' ')); });
+                setTimeout(() => {
+                    const names = (on) => sigSubs.concat(sigExtra || []).filter((y) => !!y.available === on).map((y) => SIG.short(y.iface)).join(' ') || 'none';
+                    log.info('car signals after 15 s: offered ' + names(true) + '; not offered ' + names(false));
+                }, 15000);
+            }
+            if (full) {
+                extraHiddenT = 0;
+                if (!sigExtra) {
+                    sigExtra = [];
+                    log.info('car signals: subscribing the shown ones too');
+                    sigWatch(fields, (k) => !tripFields[k], sigExtra);
+                }
+            } else if (sigExtra) {
+                if (!extraHiddenT) extraHiddenT = Date.now();
+                else if (Date.now() - extraHiddenT > EXTRA_KEEP_MS) {
+                    const gone = sigExtra;
+                    sigExtra = null; extraHiddenT = 0;
+                    gone.forEach((y) => Promise.resolve(y.shutdown && y.shutdown()).catch(() => {}));
+                    // their last values are old once let go: none shown until new ones come
+                    Object.keys(sigLast).forEach((k) => { if (!tripFields[k] && k.indexOf('de.bmw.infotainment.vehicle.Vehicle statusNewCurrentUnitsStatusExt') !== 0) delete sigLast[k]; });
+                    log.info('car signals: the shown ones let go (hidden ' + EXTRA_KEEP_MS / 1000 + ' s)');
+                }
+            }
         }
 
         /** a signal's value now: { n, u } / { n, raw, x } / { text, dim } / { bad } / null (nothing came) */
@@ -597,8 +627,8 @@ mgu.run({
         setInterval(() => { try { sigTick(); } catch (e) { if (sigErrs++ % 600 === 0) log.warn('car signals (' + sigErrs + 'x): ' + (e && e.stack || e)); } }, 100);
         function sigTick() {
             const shown = sigShown();
-            if (!shown && !tripsOn()) return;      // the trip computer: subscribed, and the fuel scaling learned, in the background
-            sigStart();
+            if (!shown && !tripsOn()) { if (sigExtra) sigStart(false); return; }   // the trip computer: subscribed, and the fuel scaling learned, in the background
+            sigStart(shown);
             if (shown && sigDemo()) { const t = Date.now(); SIG.demo(sim.sample(t), t, demoSt).forEach((x) => sigFeed(x[0], x[1], x[2], true)); }
             const d = !sigDemo() && flow.last ? dmeFuel() : null;
             if (d && d.got && d.got.t !== learnT) {

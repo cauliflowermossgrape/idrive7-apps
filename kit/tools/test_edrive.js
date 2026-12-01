@@ -596,6 +596,24 @@ const checks = [
         d = lv.draw('battery', cv(), th);
         assert(d.kw === null && d.v === null, JSON.stringify([d.kw, d.v]));
     }],
+    ['B5b. a plug-in hybrid\'s missed power read asks only DD69 again, not the fully electric E561', async () => {
+        const bat = SPEC.config.battery, config = { battery: { fast: bat.fast, slow: {}, powerSign: bat.powerSign } };
+        assert(bat.fast.hvI.length > 1 && bat.fast.hvI[0].did === 'DD69', 'DD69 first, more candidates after it');
+        const asked = [], vals = { DD68: 350, DD69: -30 };
+        const seen = new Proxy(vals, { get: (o, k) => { if (/^[0-9A-F]{4}$/.test(k)) asked.push(k); return o[k]; } });
+        const lv = startLive(tmp('phevmiss'), Object.assign(L0(), { speed: 50, standSince: 0 }), seen, config, { isBev: () => false });
+        for (let i = 0; i < 10 && !lv.hasPowerReadings(); i++) { now += 2000; await power(); }
+        assert(lv.hasPowerReadings(), 'DD69 answered (' + asked.join(' ') + ')');
+        const others = () => asked.filter((d) => bat.fast.hvI.some((c) => c.did === d) && d !== 'DD69').length;
+        delete vals.DD69;
+        for (let i = 0; i < 4; i++) { now += 2000; await power(); }
+        assert.strictEqual(others(), 0, 'four misses: only DD69 asked (' + asked.join(' ') + ')');
+        for (let i = 0; i < 3; i++) { now += 2000; await power(); }
+        assert(others() > 0, 'after five misses in a row the other candidates are tried again');
+        vals.DD69 = -30; asked.length = 0;
+        for (let i = 0; i < 3; i++) { now += 31000; await power(); }
+        assert(asked.indexOf('DD69') >= 0, 'DD69 read again once it answers (' + asked.join(' ') + ')');
+    }],
     ['B6. the settings per drive system', async () => {
         const offered = (hybrid) => {
             const v = {};

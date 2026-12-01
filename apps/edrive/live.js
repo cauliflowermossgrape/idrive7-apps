@@ -154,13 +154,23 @@ module.exports = function live(ctx, sh) {
         return out;
     }
     /** A value's candidates, starting with the one that answered last. */
+    /** The candidates in turn, from the one that answered last. Once one has answered, a miss (the car skips a reply
+     *  now and then) asks only that one: the others would each wait out their timeout, and held the link ~2 s. After
+     *  GROUP_MISSES misses in a row the others are tried again. */
+    const GROUP_MISSES = 5, answered = {};
     async function readGroup(name, list) {
         list = list || [];
         const start = pick[name] || 0;
+        if (answered[name] > 0 && answered[name] <= GROUP_MISSES && start < list.length) {
+            const v = await readFields(list[start]);
+            answered[name] = v ? 1 : answered[name] + 1;
+            return v;
+        }
         for (let k = 0; k < list.length; k++) {
             const i = (start + k) % list.length, v = await readFields(list[i]);
-            if (v) { pick[name] = i; return v; }
+            if (v) { pick[name] = i; answered[name] = 1; return v; }
         }
+        answered[name] = 0;
         return null;
     }
     /** readGroup with each candidate in a turn of its own on the link: a power read can go between them, so candidates
