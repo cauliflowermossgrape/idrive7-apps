@@ -59,6 +59,7 @@
     {"key": "rollout", "label": "One-foot rollout", "type": "bool", "default": false},
     {"key": "slopeLimit", "label": "Downhill limit for best times", "type": "choice", "default": "2",
      "options": [["1", "1 %"], ["2", "2 %"], ["off", "Off"]]},
+    {"key": "flat", "label": "Times corrected to a flat road", "type": "bool", "default": false},
     {"key": "air", "label": "Outside air with each run", "type": "choice", "default": "show",
      "options": [["show", "Show (pressure from the engine unit)"], ["sae", "Show, times corrected to standard air (SAE J1349)"], ["off", "Off (no engine unit requests)"]]},
     {"key": "highSpeed", "label": "250-300 km/h window (160-190 mph)", "type": "bool", "default": false},
