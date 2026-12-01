@@ -9,6 +9,15 @@
  *
  * Every stop is saved (data/brake_runs.json). The fade chart compares the
  * last stops: distance growing stop after stop = hot brakes.
+ *
+ * Slope: once the car stands still after a stop (SETTLE_MS, the car rocking on
+ * its springs first), the acceleration sensor's reading over STAND_MS is the
+ * road's slope (it reads gravity's share along the road; standing, nothing
+ * else). With "Stops corrected to a flat road" distances and times are shown
+ * as on a flat road (flatStop), with best stops of their own: uphill, gravity
+ * helped the brakes, so the flat stop is longer; downhill, shorter. The slope
+ * is read at the end of the stop, not during it: braking pitches the body
+ * forward, which the sensor would read as a downhill.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +28,16 @@ const { qrLogSheet } = require('./kit/qrlog');
 const Car = require('./kit/car');
 
 const SPEED_MS = 100;   // speed readout: 10 times a second
+const SETTLE_MS = 700, STAND_MS = 1000, G0 = 9.80665;
+
+/** A stop of m metres in s seconds from v km/h on a road of pct % (+ uphill) as on a flat road: gravity's share along
+ * the road (g * sin(slope)) taken out of the average deceleration. null without a slope or past belief. */
+function flatStop(r, v, pct) {
+    if (!r || typeof pct !== 'number' || !isFinite(pct) || !(v > 0)) return null;
+    const v0 = v / 3.6, ga = G0 * Math.sin(Math.atan(pct / 100));
+    const kd = 1 - 2 * ga * r.m / (v0 * v0), ks = 1 - ga * r.s / v0;
+    return kd > 0.5 && kd < 2 && ks > 0.5 && ks < 2 ? { m: r.m / kd, s: r.s / ks } : null;
+}
 
 const W = 1600, H = 520;
 const MPH = 1.609344, FT = 3.28084;
@@ -34,13 +53,41 @@ mgu.run({
         const car = new Car(ctx, ['speed', 'accel']);
 
         const FILE = path.join(ctx.dataDir, 'brake_runs.json');
-        let saved = { best: {}, runs: [] };
+        let saved = { best: {}, bestFlat: {}, runs: [] };
         try { saved = Object.assign(saved, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) { /* first start */ }
-        const demoStore = { best: {}, runs: [] };
+        if (!saved.bestFlat || typeof saved.bestFlat !== 'object') saved.bestFlat = {};
+        const demoStore = { best: {}, bestFlat: {}, runs: [] };
         let store = saved;
         const save = () => { if (store === saved) try { fs.writeFileSync(FILE, JSON.stringify(saved)); } catch (e) { log.warn('save: ' + e); } };
 
         const tests = () => TESTS[settings.get('speedUnit')];
+        // stops as on a flat road (setting): a run's own (r.flat) once its slope is read; best stops of their own
+        const flatOn = () => settings.get('flat') === true;
+        const bests = () => (flatOn() ? store.bestFlat : store.best);
+        /** a run's result for test k as shown: { m, s, noSlope } */
+        const shown = (r, k) => {
+            const x = r.result[k];
+            if (!x || !flatOn()) return x;
+            return r.flat && r.flat[k] ? r.flat[k] : Object.assign({ noSlope: true }, x);
+        };
+        const isNewBest = (r, k) => !!(flatOn() ? r.newBestFlat && r.newBestFlat[k] : r.newBest[k]);
+        // the slope read after a stop: { r, from, sum, n }
+        let settle = null;
+        function slopeRead(pct) {
+            const r = settle.r;
+            settle = null;
+            r.slope = Math.round(Math.max(-30, Math.min(30, pct)) * 10) / 10;
+            r.flat = {}; r.newBestFlat = {};
+            tests().forEach((x) => {
+                const f = flatStop(r.result[x.key], x.v, r.slope);
+                if (!f) return;
+                r.flat[x.key] = f;
+                const b = store.bestFlat[x.key];
+                if (!b || f.m < b.m) { store.bestFlat[x.key] = { m: f.m, s: f.s, at: r.at, slope: r.slope }; r.newBestFlat[x.key] = true; }
+            });
+            save();
+            log.info('stop slope ' + r.slope + ' % ' + JSON.stringify(r.flat));
+        }
         const mainTest = () => tests()[1];
 
         /* ---------- measurement ---------- */
@@ -80,6 +127,7 @@ mgu.run({
             store.runs.unshift(r); store.runs = store.runs.slice(0, 40);
             save();
             last = r; run = null; state = 'done';
+            settle = { r, from: t + SETTLE_MS, sum: 0, n: 0 };
             log.info('stop ' + JSON.stringify(res));
         }
 
@@ -88,6 +136,13 @@ mgu.run({
             if (!G.isNum(v)) return;
             store = d.demo ? demoStore : saved;
             const top = tests()[0], low = mainTest();
+            if (settle) {
+                if (v >= 0.5 || state !== 'done') settle = null;          // moving again: no slope for that stop
+                else if (t >= settle.from && G.isNum(g)) {
+                    settle.sum += g; settle.n++;
+                    if (t - settle.from >= STAND_MS && settle.n >= 5) slopeRead(settle.sum / settle.n * 100);
+                }
+            }
             // accel samples come in between with the last speed held (speed is sent on change): prev is the
             // last speed sample, distance and crossings go from speed sample to speed sample only
             const fresh = !prev || v !== prev.v, braking = G.isNum(g) && -g >= 0.1;
@@ -153,19 +208,24 @@ mgu.run({
             G.button(cv, t, 494 - 20 - 170, 56, 170, 40, 'Cancel run', act, { key: 'cancel', busy: !run && !last });
             const showKey = last ? (last.result[low.key] ? low.key : Object.keys(last.result)[0]) : low.key;
             const lab = tests().find((x) => x.key === showKey) || low;
-            const dist = run ? run.dist : last && last.result[showKey] ? last.result[showKey].m : null;
+            const r = last && shown(last, showKey);
+            const dist = run ? run.dist : r ? r.m : null;
             cv.text(run ? 'From ' + Math.round(V(run.vStart)) : lab.label, 48, 121, 24, t.dim, { font: 'bold', spacing: 0.3 });
             const dw = cv.text(G.fmt(D(dist), 1), 48, 242, 120, G.isNum(dist) ? t.text : t.dim, { font: 'num' });
             cv.text(dU(), 56 + dw, 242, 32, t.dim);
-            const r = last && last.result[showKey];
             if (r) {
                 cv.text(r.s.toFixed(2) + ' s', 48, 295, 36, t.text, { font: 'num' });
                 cv.text('Peak ' + last.peakG.toFixed(2) + ' g', 210, 295, 24, t.accent2, { font: 'bold', spacing: 0.3 });
-                const b = store.best[showKey];
-                if (last.newBest[showKey]) cv.text('New best', 48, 340, 24, GO, { font: 'bold', spacing: 0.3 });
+                const b = bests()[showKey];
+                if (flatOn()) {
+                    const sl = r.noSlope ? (settle ? 'Slope: stand still' : 'No slope: shown as measured') : 'Flat road (slope ' + (last.slope > 0 ? '+' : '') + last.slope.toFixed(1) + ' %)';
+                    cv.text(sl, 470, 121, 20, t.dim, { align: 'right', font: 'bold' });
+                }
+                if (isNewBest(last, showKey)) cv.text('New best', 48, 340, 24, GO, { font: 'bold', spacing: 0.3 });
                 else if (b) cv.text('+' + D(r.m - b.m).toFixed(1) + ' ' + dU() + ' vs best ' + D(b.m).toFixed(1), 48, 340, 22, t.dim, { font: 'bold' });
                 const other = tests().find((x) => x.key !== showKey && last.result[x.key]);
-                if (other) cv.text(other.label + ':  ' + D(last.result[other.key].m).toFixed(1) + ' ' + dU() + '  ·  ' + last.result[other.key].s.toFixed(2) + ' s', 48, 380, 22, t.text);
+                const o = other && shown(last, other.key);
+                if (o) cv.text(other.label + ':  ' + D(o.m).toFixed(1) + ' ' + dU() + '  ·  ' + o.s.toFixed(2) + ' s', 48, 380, 22, t.text);
             } else if (run) {
                 cv.text(G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + (mph() ? ' mph' : ' km/h') + '  ·  ' + G.fmt(-d.gLong, 2) + ' g', 48, 295, 30, t.text, { font: 'bold' });
             }
@@ -217,14 +277,14 @@ mgu.run({
                 cv.text(n < 3 ? 'need 3 stops' : fade > 0.08 ? 'Fading  +' + (fade * 100).toFixed(0) + '%' : fade > 0.04 ? 'Warm  +' + (fade * 100).toFixed(0) + '%' : 'Consistent', 1186, 393 + df, 26, n < 3 ? t.dim : fc, { font: 'bold', spacing: 0.3 });
             } else cv.text('no stops yet', 1186, 242, 24, t.dim);
             tests().forEach((x, i) => {
-                const b = store.best[x.key];
+                const b = bests()[x.key];
                 cv.text('Best ' + x.label, 1186, 444 + df + i * 34, 22, t.dim, { font: 'bold' });
                 cv.text(b ? D(b.m).toFixed(1) + ' ' + dU() : '--', 1552, 444 + df + i * 34, 24, b ? t.accent2 : t.dim, { align: 'right', font: 'num' });
             });
         }
 
         function drawHistory(cv, t) {
-            const p = G.panel(cv, t, 24, 44, 1552, 468, 'All stops');
+            const p = G.panel(cv, t, 24, 44, 1552, 468, flatOn() ? 'All stops (flat road)' : 'All stops');
             G.button(cv, t, 1576 - 20 - 200, 56, 200, 40, clearArmed ? 'Yes, clear' : 'Clear log', act, { key: 'clear', color: clearArmed ? t.crit : null, busy: !store.runs.length });
             const ts = tests();
             const cols = [48, 330, 640, 950, 1180, 1400];
@@ -236,8 +296,8 @@ mgu.run({
                 const y = 174 + i * 41;
                 cv.text(when(r.at), cols[0], y, 24, t.text);
                 [ts[1], ts[0]].forEach((x, j) => {
-                    const v = r.result[x.key];
-                    cv.text(v ? D(v.m).toFixed(1) + ' ' + dU() + '  ·  ' + v.s.toFixed(2) + ' s' : '--', cols[1 + j], y, 24, v ? (r.newBest[x.key] ? GO : t.text) : t.dim, { font: v ? 'bold' : 'label' });
+                    const v = shown(r, x.key);
+                    cv.text(v ? D(v.m).toFixed(1) + ' ' + dU() + '  ·  ' + v.s.toFixed(2) + ' s' + (v.noSlope ? ' *' : '') : '--', cols[1 + j], y, 24, v ? (isNewBest(r, x.key) ? GO : v.noSlope ? t.dim : t.text) : t.dim, { font: v ? 'bold' : 'label' });
                 });
                 cv.text(r.peakG.toFixed(2) + ' g', cols[3], y, 24, t.accent2, { font: 'bold' });
                 cv.text(Math.round(V(r.vStart)) + (mph() ? ' mph' : ' km/h'), cols[4], y, 24, t.dim);
@@ -269,7 +329,7 @@ mgu.run({
             if (page === 0) { run = null; last = null; state = 'arm'; return render(); }
             if (!clearArmed) { clearArmed = setTimeout(() => { clearArmed = null; actionLabel(); }, 5000); return actionLabel(); }
             clearTimeout(clearArmed); clearArmed = null;
-            store.best = {}; store.runs = []; save(); actionLabel();
+            store.best = {}; store.bestFlat = {}; store.runs = []; save(); actionLabel();
             return render();
         }
         ui.onClick('BTN_ACTION', act);
