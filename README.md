@@ -227,7 +227,7 @@ cold). A **DEMO** badge shows when the data isn't from the car.
 
 ## 2. What you need
 
-> Not comfortable with root access, SSH and building? [idriveapps.com](https://idriveapps.com/) is a service that installs the apps for you.
+> Not comfortable with root access, SSH and building? Get [iDrive 7 apps installed for you](https://idriveapps.com/): custom apps for BMW iDrive 7, by iDriveApps.
 
 **In the car**
 
