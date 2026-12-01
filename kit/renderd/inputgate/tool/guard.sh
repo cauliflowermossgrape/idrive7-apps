@@ -3,7 +3,7 @@
 # idrive7-apps' kit/renderd/inputgate/tool (as the Store's preload tools; the same as deploy/mgu-app-install.sh inputgate).
 # The HMI: Hmi8 (hmi8.service) on iDrive 8, HmiMain3D (hmi.service) on iDrive 7.
 if [ ! -e /usr/bin/HmiMain3D ] && [ -e /usr/bin/Hmi8 ]; then UNIT=hmi8.service; PROC=Hmi8; else UNIT=hmi.service; PROC=HmiMain3D; fi
-D=/var/opt/mgu-inputgate; SO=$D/current/mgu-inputgate.so; RUN=/run/mgu-inputgate.env; N=$D/strikes; MAX=2
+D=/var/opt/mgu-inputgate; SO=$D/current/mgu-inputgate.so; RUN=/run/mgu-inputgate.env; PID=/run/mgu-inputgate.pid; N=$D/strikes; MAX=2
 n=$(cat "$N" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0;; esac
 # a version installed since the count was kept starts it again
 v=$(readlink "$D/current" 2>/dev/null)
@@ -40,7 +40,14 @@ boot)
     echo "LD_PRELOAD=${other:+$other }$SO" > "$RUN"
     ;;
 check)   # (mgu-inputgate-check.service, after the HMI) the process has run with the library long enough
-    sleep 120
+    # the first process seen with the library, for the stop: one that crashed and came back is another
+    rm -f "$PID"; t=0
+    while [ $t -lt 120 ]; do
+        p=$(pidof $PROC 2>/dev/null | cut -d' ' -f1)
+        if [ -n "$p" ] && grep -q "mgu-inputgate.so" "/proc/$p/maps" 2>/dev/null; then echo "$p" > "$PID"; break; fi
+        sleep 5; t=$((t + 5))
+    done
+    [ $t -lt 120 ] && sleep $((120 - t))
     p=$(pidof $PROC 2>/dev/null | cut -d' ' -f1)
     if [ -n "$p" ] && grep -q "mgu-inputgate.so" "/proc/$p/maps" 2>/dev/null && systemctl is-active -q $UNIT; then
         up=$(cut -d. -f1 /proc/uptime); st=$(cut -d')' -f2 "/proc/$p/stat" | awk '{print $20}')
@@ -48,6 +55,12 @@ check)   # (mgu-inputgate-check.service, after the HMI) the process has run with
     fi
     # never exit: the head unit's lifecycle reboots the unit when a service stops
     while :; do sleep 86400; done
+    ;;
+stop)   # (mgu-inputgate-check.service stopped, at a normal shutdown, before the HMI) that process still runs with the library
+    p=$(cat "$PID" 2>/dev/null)
+    if [ -n "$p" ] && grep -q "mgu-inputgate.so" "/proc/$p/maps" 2>/dev/null && systemctl is-active -q $UNIT; then
+        echo 0 > "$N"; sync; echo "mgu-inputgate: $PROC ran with it until the shutdown"
+    fi
     ;;
 esac
 exit 0
