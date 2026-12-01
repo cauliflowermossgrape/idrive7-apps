@@ -467,7 +467,12 @@ mgu.run({
                 const h = {};
                 all[i].filter((f) => pick(i + ' ' + f)).forEach((f) => { h[f] = (v) => sigFeed(i, f, v, false); });
                 if (!Object.keys(h).length) return null;
-                return ctx.signals.watch(i, '1', h, log, SIG.POLL[i] ? { pollMs: SIG.POLL[i] } : undefined).then((x) => { into.push(x); return x; });
+                return ctx.signals.watch(i, '1', h, log, SIG.POLL[i] ? { pollMs: SIG.POLL[i] } : undefined).then((x) => {
+                    // let go while this watch was still being set up: it goes too
+                    if (into.gone) Promise.resolve(x.shutdown && x.shutdown()).catch(() => {});
+                    else into.push(x);
+                    return x;
+                });
             }).filter(Boolean));
         }
         function sigStart(full) {
@@ -502,6 +507,7 @@ mgu.run({
                 else if (Date.now() - extraHiddenT > EXTRA_KEEP_MS) {
                     const gone = sigExtra;
                     sigExtra = null; extraHiddenT = 0;
+                    gone.gone = true;
                     gone.forEach((y) => Promise.resolve(y.shutdown && y.shutdown()).catch(() => {}));
                     // their last values are old once let go: none shown until new ones come
                     Object.keys(sigLast).forEach((k) => { if (!tripFields[k] && k.indexOf('de.bmw.infotainment.vehicle.Vehicle statusNewCurrentUnitsStatusExt') !== 0) delete sigLast[k]; });
