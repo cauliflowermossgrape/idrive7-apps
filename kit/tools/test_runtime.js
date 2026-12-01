@@ -385,6 +385,28 @@ test('no controller gate: the car\'s FrontCCU messages drive the screen, north a
     } finally { t.end(); }
 });
 
+test('the gate\'s controller: the car\'s FrontCCU messages in between lose no knob step', async () => {
+    const t = await setup();
+    try {
+        let fn = null;
+        t.d.frontCcu({ watch: (iface, inst, h) => { fn = h.statusRotaryEncoderState; return Promise.resolve({}); } });
+        t.d.gpu.info.controller = false; t.d.ctlTries = 3;
+        t.c.send(X_STATE, u32(1, 0, 1));
+        assert(await waitFor(() => fn, 1000), 'watched');
+        t.d.gpu.info.controller = true;
+        const steps = [];
+        t.d._ring = () => [{ k: 'a' }, { k: 'b' }, { k: 'c' }, { k: 'd' }];
+        t.d._focus = (p) => { t.d.focusKey = p && p.k; steps.push(p && p.k); };
+        t.d._repaint = () => {};
+        t.d.focusKey = 'a';
+        for (const k of [10, 11, 12]) {
+            t.d._ccu({ frontRotaryEncoderOperation: k, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 });
+            fn({ frontRotaryEncoderOperation: k, frontRotaryEncoderPushButton: 'KEINE_BETAETIGUNG', frontRotaryEncoderDeflection: 'MITTELSTELLUNG' });
+        }
+        assert.deepStrictEqual(steps, ['b', 'c'], 'each step after the first moves the focus');
+    } finally { t.end(); }
+});
+
 test('iDrive 8 (the Store\'s renderer offers no controller there): never connected again for it', async () => {
     const t = await setup();
     try {

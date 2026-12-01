@@ -115,7 +115,8 @@ class Display {
         this.place = null;
         this.frames = 0; this.jsMs = 0; this.statT = Date.now();
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
-        this.ccuLast = null;                         // last controller state (knob counter, press, push)
+        this.ccuLast = null;                         // last controller state (knob counter, press, push), the renderer's
+        this.ccuCarLast = null;                      // the same from the car's own messages (FrontCCU)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
@@ -247,10 +248,10 @@ class Display {
         this.ccuSignals.watch('de.bmw.infotainment.controlelements.FrontCCU', '1', {
             statusRotaryEncoderState: (v) => {
                 const gg = this.gpu;
-                if (!v || !gg || (gg.info && gg.info.controller) || this.onCcu || !this.own() || !this._shown()) { this.ccuLast = null; return; }
+                if (!v || !gg || (gg.info && gg.info.controller) || this.onCcu || !this.own() || !this._shown()) { this.ccuCarLast = null; return; }
                 const df = num(v.frontRotaryEncoderDeflection, CCU_TILT);
                 this._ccu({ frontRotaryEncoderOperation: v.frontRotaryEncoderOperation, frontRotaryEncoderPushButton: num(v.frontRotaryEncoderPushButton, CCU_PRESS),
-                    frontRotaryEncoderDeflection: TILT[df] === 'N' || TILT[df] === 'W' ? 0 : df });
+                    frontRotaryEncoderDeflection: TILT[df] === 'N' || TILT[df] === 'W' ? 0 : df }, 'car');
             },
         }, this.log).then((s) => this.log.info('display: the car\'s controller messages ' + (s && s.error ? 'unavailable: ' + s.error : 'in use (no controller gate)')),
             (e) => this.log.warn('display: the car\'s controller messages: ' + (e && e.message)));
@@ -374,10 +375,11 @@ class Display {
     }
 
     /** The controller (held by the kit): knob, press and push, from the renderer. */
-    _ccu(v) {
+    _ccu(v, from) {
         const k = Number(v.frontRotaryEncoderOperation), pb = Number(v.frontRotaryEncoderPushButton), df = Number(v.frontRotaryEncoderDeflection);
-        const L = this.ccuLast;
-        this.ccuLast = { k, pb, df };
+        // each source its own last state: the car's messages (from 'car') keep coming while the renderer's are used
+        const last = from === 'car' ? 'ccuCarLast' : 'ccuLast', L = this[last];
+        this[last] = { k, pb, df };
         if (pb === 15 && df === 15) return;              // no controller behind it
         let d = L ? ((k - L.k + 32768) & 0xffff) - 32768 : 0;
         if (Math.abs(d) > 64) d = 0;                     // a counter reset
