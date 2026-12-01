@@ -350,7 +350,9 @@ module.exports = function live(ctx, sh) {
         // a car without the current identifier: only every 30 s. One that has answered keeps being asked
         // (no high-voltage battery: nothing to ask; the tries cost the 12 V reads seconds every 30 s)
         if (sh.kind && sh.kind() !== 'phev' && sh.kind() !== 'bev') return;
-        if (!diag.available || !inUse() || (!iOk && iFail >= 3 && Date.now() - iTry < 30000)) return;
+        // also while another app asks for the power (Cluster functions' kW) and the car is not locked and left: parked or
+        // stopped at lights the car is not "in use", and its kW went blank after 5 s
+        if (!diag.available || !(inUse() || (!L.left && !!wanted().power)) || (!iOk && iFail >= 3 && Date.now() - iTry < 30000)) return;
         const queued = Date.now();
         await exclusive(async () => {
             const w = Date.now() - queued;
