@@ -89,6 +89,10 @@ const FULL = {
     src: { x: 12, y: 38, w: 1576, h: 482 },
 };
 const LAYOUTS = ['full', 'standard'];
+// FrontCCU by name (the SDK's) or number: the push button pressed, and the tilts (display.js TILT's numbers)
+const CCU_PRESS = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2 };
+const CCU_TILT = { MITTELSTELLUNG: 0, NORD_KURZ_GEDRUECKT: 1, NORD_LANG_GEDRUECKT: 2, OST_KURZ_GEDRUECKT: 4, OST_LANG_GEDRUECKT: 5,
+    SUED_KURZ_GEDRUECKT: 7, SUED_LANG_GEDRUECKT: 8, WEST_KURZ_GEDRUECKT: 10, WEST_LANG_GEDRUECKT: 11 };
 const CTL_RETRIES = 3, CTL_RETRY_MS = 30000;   // connecting again for the controller (_ctlRetry)
 
 // the HMI's page animation when a screen opens (the picture shows after it)
@@ -111,7 +115,8 @@ class Display {
         this.place = null;
         this.frames = 0; this.jsMs = 0; this.statT = Date.now();
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
-        this.ccuLast = null;                         // last controller state (knob counter, press, push)
+        this.ccuLast = null;                         // last controller state (knob counter, press, push), the renderer's
+        this.ccuCarLast = null;                      // the same from the car's own messages (FrontCCU)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
@@ -177,7 +182,7 @@ class Display {
         // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false)
         const native = this.screen.chrome !== false && process.env.MGU_RENDERD_PROTO !== 'upstream';
         const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native }, file ? { file } : {}));
-        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); this._reclaim(); });
+        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); this._reclaim(); this._frontCcuWanted(); });
         gpu.on('tick', () => { if (this.gpu === gpu) { this.tickT = Date.now(); this.tickHandlers.forEach((fn) => fn()); } });
         gpu.on('close', () => { if (this.gpu === gpu) { clearTimeout(this.frontTimer); this.blocked = false; this._lost(); } });
         gpu.on('stats', (s) => { this.gpuStats = s; });
@@ -189,6 +194,7 @@ class Display {
             clearTimeout(this.frontTimer);
             if (st.front) {
                 this._ctlRetry(gpu);
+                this._frontCcuWanted();
                 this._reclaim();
                 if (this.blocked) { this.blocked = false; this.log.info('display: renderer has the app in front again'); this.lastWords = null; this._syncVisible(); this._grab(); this._hmiBar(); }
                 return;
@@ -225,6 +231,30 @@ class Display {
         if (!gpu.native || !gpu.info || gpu.info.controller || !this.ownable() || (this.ctlTries || 0) >= CTL_RETRIES || now - (this.ctlTryT || 0) < CTL_RETRY_MS) return;
         this.ctlTries = (this.ctlTries || 0) + 1; this.ctlTryT = now;
         if (gpu.reconnect()) this.log.info('display: in front without the controller, connecting to the renderer again (' + this.ctlTries + '/' + CTL_RETRIES + ')');
+    }
+
+    /**
+     * The car's own controller messages (FrontCCU), for a screen the kit runs while the renderer has no controller
+     * to give (no controller gate in the HMI): the knob and press, and the tilts east and south. The HMI gets them
+     * too and takes north (its menu) and west (BACK) itself, so those are left to it. Watched from the first time
+     * they are needed.
+     */
+    frontCcu(signals) { this.ccuSignals = signals; }
+    _frontCcuWanted() {
+        const g = this.gpu;
+        if (!this.ccuSignals || this.ccuWatch || !g || !g.native || !g.info || g.info.controller || this.onCcu || !this.own()) return;
+        this.ccuWatch = true;
+        const num = (v, names) => (typeof v === 'number' ? v : names[v] !== undefined ? names[v] : 15);
+        this.ccuSignals.watch('de.bmw.infotainment.controlelements.FrontCCU', '1', {
+            statusRotaryEncoderState: (v) => {
+                const gg = this.gpu;
+                if (!v || !gg || (gg.info && gg.info.controller) || this.onCcu || !this.own() || !this._shown()) { this.ccuCarLast = null; return; }
+                const df = num(v.frontRotaryEncoderDeflection, CCU_TILT);
+                this._ccu({ frontRotaryEncoderOperation: v.frontRotaryEncoderOperation, frontRotaryEncoderPushButton: num(v.frontRotaryEncoderPushButton, CCU_PRESS),
+                    frontRotaryEncoderDeflection: TILT[df] === 'N' || TILT[df] === 'W' ? 0 : df }, 'car');
+            },
+        }, this.log).then((s) => this.log.info('display: the car\'s controller messages ' + (s && s.error ? 'unavailable: ' + s.error : 'in use (no controller gate)')),
+            (e) => this.log.warn('display: the car\'s controller messages: ' + (e && e.message)));
     }
 
     /** the iDrive controller to this app alone while on (GPU renderer + mgu-inputgate.so needed) */
@@ -345,10 +375,11 @@ class Display {
     }
 
     /** The controller (held by the kit): knob, press and push, from the renderer. */
-    _ccu(v) {
+    _ccu(v, from) {
         const k = Number(v.frontRotaryEncoderOperation), pb = Number(v.frontRotaryEncoderPushButton), df = Number(v.frontRotaryEncoderDeflection);
-        const L = this.ccuLast;
-        this.ccuLast = { k, pb, df };
+        // each source its own last state: the car's messages (from 'car') keep coming while the renderer's are used
+        const last = from === 'car' ? 'ccuCarLast' : 'ccuLast', L = this[last];
+        this[last] = { k, pb, df };
         if (pb === 15 && df === 15) return;              // no controller behind it
         let d = L ? ((k - L.k + 32768) & 0xffff) - 32768 : 0;
         if (Math.abs(d) > 64) d = 0;                     // a counter reset

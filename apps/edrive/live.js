@@ -350,7 +350,9 @@ module.exports = function live(ctx, sh) {
         // a car without the current identifier: only every 30 s. One that has answered keeps being asked
         // (no high-voltage battery: nothing to ask; the tries cost the 12 V reads seconds every 30 s)
         if (sh.kind && sh.kind() !== 'phev' && sh.kind() !== 'bev') return;
-        if (!diag.available || !inUse() || (!iOk && iFail >= 3 && Date.now() - iTry < 30000)) return;
+        // also while another app asks for the power (Cluster functions' kW) and the car is not locked and left: parked or
+        // stopped at lights the car is not "in use", and its kW went blank after 5 s
+        if (!diag.available || !(inUse() || (!L.left && !!wanted().power)) || (!iOk && iFail >= 3 && Date.now() - iTry < 30000)) return;
         const queued = Date.now();
         await exclusive(async () => {
             const w = Date.now() - queued;
@@ -390,7 +392,10 @@ module.exports = function live(ctx, sh) {
                 const volts = live.vT && now - live.vT < 60000 ? live.v : L.lscVT && now - L.lscVT < 60000 ? L.lscV : estV();
                 // the battery measured it while its request was out: the middle of the read, not its end (a read takes
                 // half a second and more)
-                if (G.isNum(volts) && G.isNum(a)) onPower(volts * a / 1000 * (cfg.powerSign < 0 ? -1 : 1), now, (iTry + now) / 2);
+                if (!G.isNum(volts) || !G.isNum(a)) return;
+                const kw = volts * a / 1000 * (cfg.powerSign < 0 ? -1 : 1);
+                if (!kwPlausible(kw, limitsNow(now), volts, 250)) { if (Date.now() - pLogT > 30000) { pLogT = Date.now(); log.warn('power (' + cfg.fast.hvI[pick.hvI].did + ') ' + Math.round(kw) + ' kW past the battery limits: left out'); } return; }
+                onPower(kw, now, (iTry + now) / 2);
             } catch (e) { log.warn('power: ' + e); }
         }, true, 'power');
     }
@@ -700,8 +705,10 @@ module.exports = function live(ctx, sh) {
         const slowOk = (k) => live.slowT[k] && now - live.slowT[k] < SLOW_KEEP;
         const staleAfter = Math.max(30, settings.get('slowPoll') * 4) * 1000;
         const stale = {}; SLOW.forEach((k) => { stale[k] = !!live.slowT[k] && now - live.slowT[k] > staleAfter ? now - live.slowT[k] : 0; });
-        const read = live.kwT && now - live.kwT < KW_KEEP ? live.kw : null, fk = fastOn() ? fast.now(now) : null;
+        const read = live.kwT && now - live.kwT < KW_KEEP ? live.kw : null;
         const vRead = fresh(live.vT, 60) ? live.v : fresh(L.lscVT, 60) ? L.lscV : null, vEst = vRead === null ? estV() : null;
+        const fk0 = fastOn() ? fast.now(now) : null;
+        const fk = G.isNum(fk0) && kwPlausible(fk0, limitsNow(now), vRead !== null ? vRead : vEst, null) ? fk0 : null;
         return {
             demo: false, kw: G.isNum(fk) ? fk : read, kwAge: G.isNum(fk) ? 0 : live.kwT ? now - live.kwT : null, kwRead: read, kwFast: G.isNum(fk), stale,
             v: vRead !== null ? vRead : vEst, vEst: vEst !== null, a: fresh(live.kwT, 10) ? live.a : null,
@@ -712,6 +719,15 @@ module.exports = function live(ctx, sh) {
             acKw: L.acKw, seats: L.seats, wheel: L.wheel,
         };
     }
+    /** Whether a kW fits what the battery can give or take: its current limits x the pack voltage (a fifth more, and
+     *  5 kW), else `cap`, else half again the most this drive's readings saw (at least 60 kW). A needle held after the
+     *  readings stopped, or a misread current, could otherwise show a regen the car never made. */
+    function kwPlausible(kw, lim, v, cap) {
+        const by = (a, peak) => lim && G.isNum(lim[a]) && G.isNum(v) ? lim[a] * v / 1000 * 1.2 + 5
+            : G.isNum(cap) ? cap : Math.max(60, peak * 1.5);
+        return kw <= by('dischargeA', trip.peakOut) && -kw <= by('chargeA', trip.peakIn);
+    }
+    const limitsNow = (now) => live.slowT.limits && now - live.slowT.limits < SLOW_KEEP ? live.limits : null;
     /** Cell temperatures: the battery unit's (cell core), else the car's own. */
     const cellTemps = (d) => (d.cellT && G.isNum(d.cellT.avg) ? Object.assign({ src: 'cell core (battery unit)' }, d.cellT)
         : d.carT && G.isNum(d.carT.avg) ? Object.assign({ src: 'the car\'s battery temperature' }, d.carT) : null);

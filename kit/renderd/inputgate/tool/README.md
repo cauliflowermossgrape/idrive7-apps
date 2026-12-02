@@ -5,7 +5,8 @@ It is the Store's own preload layout (a boot guard before the HMI, a check after
 `/run/mgu-inputgate.env`), packed here because the Store's preload entry names one HMI unit and process:
 
 - `guard.sh` picks the HMI when it runs: `Hmi8` / `hmi8.service` on iDrive 8, `HmiMain3D` / `hmi.service` on iDrive 7.
-  Two starts without the HMI coming up healthy with the gate and it is left out (`/var/opt/mgu-inputgate/strikes`).
+  Two starts without the HMI coming up healthy with the gate and it is left out (`/var/opt/mgu-inputgate/strikes`). A start
+  is healthy when the HMI ran 60 s with it, or when the head unit shut down normally with that HMI still running it.
 - The units order themselves against both HMI services; the drop-in goes to both (the one for the HMI the unit
   does not have is never read).
 - Same unit and drop-in names as the Store's preload package (1.0.0), and `restart` / `recmgr` empty: an update writes
