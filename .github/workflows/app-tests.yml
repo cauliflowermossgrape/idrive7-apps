@@ -62,6 +62,7 @@ jobs:
       - run: node kit/tools/test_widget_fixes.js
       - run: node kit/tools/test_warmup.js
       - run: node kit/tools/test_draggy.js
+      - run: node kit/tools/test_dyno.js
       - run: node kit/tools/test_brake_test.js
       - run: node kit/tools/test_gforce.js
       - run: node kit/tools/test_gforce_recorder.js
