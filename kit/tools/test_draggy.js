@@ -330,13 +330,14 @@ Module._load = load;
     const vals = { speedUnit: 'kmh', distance: 'qm', rollout: false, speedRate: 10, demo: 'off', theme: 'm_tricolour', slopeLimit: 'off',
         custom: false, customFrom: 0, customTo: 150, highSpeed: false };
     let onTab = null, onSetting = null, driving = false;
+    let pageShown = true;      // the MAIN page on screen (ui.isVisible)
     const clicks = {};
     const tasu = { calls: [], answers: [], kPa: 100, onFrame: null };
     const appSpec = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/draggy/app.json'), 'utf8'));
     const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
     const one = { factor: 1, offset: 0 };
     const ctx = {
-        ui: { image: async () => {}, text() {}, onClick(id, fn) { clicks[id] = fn; } },
+        ui: { image: async () => {}, text() {}, onClick(id, fn) { clicks[id] = fn; }, isVisible: (n) => n === 'MAIN' && pageShown },
         settings: { get: (k) => vals[k], onChange(f) { onSetting = f; } },
         log: { info() {}, warn() {}, error() {} },
         spec: { config: { scaling: { speed: one, accel: one, rpm: one }, baro: appSpec.config.baro, baroEcu: appSpec.config.baroEcu } },
@@ -604,6 +605,15 @@ Module._load = load;
         const st = await screen();
         assert(!st.some((x) => / °C$| hPa$/.test(x)), 'air shown with the setting off: ' + st.filter((x) => /°C|hPa/.test(x)).join(' | '));
         vals.air = 'show';
+    });
+    await check('app: no pressure request while the page is hidden; one within seconds once it shows again', async () => {
+        pageShown = false;
+        const n0 = tasu.calls.length;
+        await wait(12 * 60000);
+        assert.strictEqual(tasu.calls.length, n0, 'asked while hidden at ' + (tasu.calls[n0] || {}).t + ' ms');
+        pageShown = true;
+        await wait(6000);
+        assert.strictEqual(tasu.calls.length, n0 + 1, 'not asked once shown again: ' + (tasu.calls.length - n0) + ' requests');
     });
     // a launch past 200: its 100-200 is a standing split and a rolling window, the same time, one best time
     vals.rollout = true; onSetting('rollout');
