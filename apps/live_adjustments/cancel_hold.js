@@ -14,7 +14,9 @@
  *   - BDC_G11: 0xD081 LENKRAD_MFL, 14 one-byte fields, none documented as Cancel.
  * D081 is tried first, E4B4 when it is refused. This module polls every 250 ms through the kit's
  * ReadOnlyDiag, which can only send reads (no session, no write can leave through it), and only
- * while the setting is on and xDrive (experimental) is on.
+ * while the setting is on, xDrive (experimental) is on, the ignition is on and the car is
+ * stationary (the gate's own speed check): the switch cannot fire anywhere else, and with the
+ * ignition off nothing is sent, so the car's network is never kept awake by it.
  *
  * On E4B4 the Cancel byte is known. On D081 (or if E4B4's byte is not the one on a wheel) the key
  * is LEARNED once: Settings -> "xDrive: Cancel hold 4 s" -> Learn, then hold Cancel ~3 s and
@@ -58,13 +60,16 @@ function parseSignature(s) {
 const formatSignature = (sig) => sig.map((p) => p[0] + '=' + hx(p[1])).join(',');
 
 class CancelHold {
-    /** opts: { fire: () => Promise, armed: () => bool (xDrive control on), now?, link? (ReadOnlyDiag-like), setTimer? } */
+    /** opts: { fire: () => Promise, armed: () => bool (xDrive control on), window: () => bool (ignition on and
+     *  stationary), now?, link? (ReadOnlyDiag-like), setTimer? } */
     constructor(ctx, opts) {
         this.ctx = ctx;
         this.log = ctx.log;
         this.settings = ctx.settings;
         this.fire = opts.fire;
         this.armed = opts.armed || (() => true);
+        this.window = opts.window || (() => true);
+        this.paused = false;            // the setting is on but the ignition is off or the car moves
         this.now = opts.now || (() => Date.now());
         this.link = opts.link || null;
         this.setTimer = opts.setTimer || ((fn, ms) => { const t = setInterval(fn, ms); if (t.unref) t.unref(); return t; });
@@ -91,8 +96,19 @@ class CancelHold {
         if (st && st.did === this.did) return st.sig;
         return KNOWN[this.did] || null;
     }
-    /** Poll only when it can matter: learning, or the gesture on with xDrive control on. */
-    active() { return this.mode === 'learn' || (this.mode === 'on' && this.armed()); }
+    /** Poll only when it can matter: learning, or the gesture on with xDrive control on; and only with the
+     *  ignition on and the car stationary. */
+    active() {
+        const wanted = this.mode === 'learn' || (this.mode === 'on' && this.armed());
+        const open = wanted && !!this.window();
+        if (wanted && !open !== this.paused) {
+            this.paused = !open;
+            this.log.info('wheel: ' + (this.paused ? 'paused (ignition off or moving)' : 'polling the BDC'));
+            if (this.paused) { this.downAt = 0; this.learn = null; }
+        }
+        if (!wanted) this.paused = false;
+        return open;
+    }
 
     start() {
         if (this.settings && this.settings.onChange) {
@@ -210,6 +226,7 @@ class CancelHold {
         let text;
         if (this.supported === false) text = this.note;
         else if (this.mode === 'off') text = 'Cancel gesture off (Settings)';
+        else if (this.paused) text = 'Cancel hold waits for: ignition on, car stationary';
         else if (this.mode === 'learn') text = this.note || 'Learn: hold Cancel about 3 s, then release';
         else if (this.supported === null) text = 'Looking for the steering-wheel buttons in the BDC...';
         else if (!sig) text = 'Cancel not learned yet · Settings > xDrive: Cancel hold 4 s > Learn';

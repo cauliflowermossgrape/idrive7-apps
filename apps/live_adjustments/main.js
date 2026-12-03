@@ -96,10 +96,12 @@ mgu.run({
                 repaint();
             });
         }
-        // the cruise Cancel key held 4 s: xDrive off / back on (its setting, xDrive on, never under Stop all)
+        // the cruise Cancel key held 4 s: xDrive off / back on (its setting, xDrive on, never under Stop all);
+        // the BDC is read only with the ignition on and the car stationary
         const hold = new CancelHold(ctx, {
             fire: () => (panicked ? null : xdrive.triggerToggle().then(repaint)),
             armed: () => xdrive.enabled,
+            window: () => xdrive.wheelWindow(),
         });
         const press = (mode) => () => { if (panicked && mode !== 'OEM') return null; const p = auto.press(mode); repaint(); return p.then(repaint).catch((e) => log.error('action', e)); };
         // a tune action: repaint at once (shows "Sending…"), then again with the DME's answer

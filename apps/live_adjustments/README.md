@@ -174,7 +174,8 @@ Code: `cancel_hold.js`.
   Cancel key, is byte 6: `00` / `01`), `0xD081` `LENKRAD_MFL` on BDC_G11. `D081` is asked first,
   `E4B4` when it is refused. A G01 X3 M40i answered `22 D0 81` with `7F 22 31` and works on `E4B4`.
 - Polled every 250 ms through the kit's `ReadOnlyDiag` (reads only), starting 3 s after the app is up,
-  only while the setting and xDrive are on. A hold shorter than 4 s does nothing; LIM is not used
+  only while the setting and xDrive are on, the ignition is on and the car is stationary (the gate's
+  speed check): nothing is read while driving or with the ignition off. A hold shorter than 4 s does nothing; LIM is not used
   (it switches the speed limiter on).
 - *Learn*: hold Cancel ~3 s and release; the bytes that changed and went back become the key (for
   `D081`, where no field is documented as Cancel, or a wheel whose `E4B4` byte differs). Every change

@@ -407,6 +407,15 @@ class XDriveControl {
     /** The engine runs, or the car is drive-ready (the DSC reports the mode then). */
     engineRunning() { const d = this._live(); return !d.demo && ((d.rpm !== null && d.rpm > ENGINE_ON_RPM) || this.driveReady() === true); }
 
+    /** The ignition on (state 7 or READY, or the engine running without the state) and the car stationary:
+     *  the only time the steering-wheel hold may read the BDC. Unknown counts as no. */
+    wheelWindow() {
+        const d = this._live();
+        if (d.demo || d.speed === null || d.speed >= 0.5) return false;
+        if (d.condition !== null) return d.condition === IGNITION || d.condition === READY || d.condition === READY_START;
+        return d.rpm !== null && d.rpm > ENGINE_ON_RPM;
+    }
+
     /** The conditions the DSC wants, as far as the head unit can see them. ok: true / false / null (cannot tell). */
     checks() {
         const d = this._live();

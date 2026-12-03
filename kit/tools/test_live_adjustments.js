@@ -162,15 +162,15 @@ function pinChecks() {
 async function cancelHoldChecks() {
     const { CancelHold } = require('../../apps/live_adjustments/cancel_hold');
     const rig = (values) => {
-        let clock = 0, fired = 0, armed = true;
+        let clock = 0, fired = 0, armed = true, open = true;
         const listeners = [], vals = Object.assign({}, values), calls = [];
         const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; listeners.forEach((fn) => fn(k, v)); }, onChange: (fn) => listeners.push(fn) };
         const link = { available: true, read: async (addr, did) => { calls.push([addr, did]); return null; } };
         const quiet = { info() {}, warn() {}, error() {} };
-        const h = new CancelHold({ log: quiet, settings }, { fire: () => { fired++; }, armed: () => armed, now: () => clock, link, setTimer: () => null });
+        const h = new CancelHold({ log: quiet, settings }, { fire: () => { fired++; }, armed: () => armed, window: () => open, now: () => clock, link, setTimer: () => null });
         h.start();
         const feed = async (bytes, ms) => { clock += ms === undefined ? 250 : ms; h.onReply(bytes); await Promise.resolve(); await Promise.resolve(); };
-        return { h, vals, calls, feed, fired: () => fired, setArmed: (a) => { armed = a; } };
+        return { h, vals, calls, feed, fired: () => fired, setArmed: (a) => { armed = a; }, setOpen: (o) => { open = o; } };
     };
     const E4B4 = (changes) => { const b = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFD, 0xFD, 0xFD, 0, 0, 0]; Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62, 0xE4, 0xB4].concat(b); };
     const D081 = (changes) => { const b = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62, 0xD0, 0x81].concat(b); };
@@ -200,6 +200,20 @@ async function cancelHoldChecks() {
     assert.strictEqual(r.fired(), 1, 'LIM fired');
     r.h.onReply(null);
     assert.strictEqual(r.h.supported, true, 'a missed reply changed the state');
+
+    // ignition off or moving: not read, a hold in progress is dropped; back on: read again
+    await r.feed(E4B4());
+    for (let i = 0; i < 8; i++) await r.feed(E4B4({ 5: 1 }));               // 2 s held...
+    r.setOpen(false); r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'ignition off / moving: the BDC was read');
+    assert(/ignition on, car stationary/.test(r.h.view().text), r.h.view().text);
+    r.setOpen(true); await r.h.poll();
+    assert.deepStrictEqual(r.calls[r.calls.length - 1], [0x40, 0xE4B4], 'stationary again: not read');
+    for (let i = 0; i < 9; i++) await r.feed(E4B4({ 5: 1 }));               // ...2.25 s more: not 4 s in one go
+    assert.strictEqual(r.fired(), 1, 'a hold split by a pause fired');
+    r.setOpen(false); r.h.settings.set('xdriveWheel', 'learn'); r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'learning with the ignition off: the BDC was read');
+    r.h.settings.set('xdriveWheel', 'on'); r.setOpen(true);
 
     // xDrive (experimental) off: not read
     r.setArmed(false); r.calls.length = 0; await r.h.poll();
@@ -430,6 +444,12 @@ async function xdriveChecks() {
         t.d.engine = true;
         await t.x.requestOff(); await t.x.requestOff();
         assert.deepStrictEqual(writes(t.d), ['dsc 2e db e1 00'], 'g01 stationary in D must send');
+    }
+    // the steering-wheel hold reads the BDC only with the ignition on and the car stationary
+    for (const [live, want] of [[{ rpm: 700, condition: 10 }, true], [{ rpm: 0, condition: 7 }, true], [{ rpm: 0, condition: 5 }, false],
+        [{ rpm: 0, condition: 2 }, false], [{ rpm: 700, condition: 10, speed: 1 }, false], [{ rpm: 0, condition: 7, speed: null }, false]]) {
+        const t = await mk('on', 'g01', live);
+        assert.strictEqual(t.x.wheelWindow(), want, 'wheelWindow ' + JSON.stringify(live));
     }
     for (const live of [{ speed: 4 }, { stage: 'R' }, { stage: 'D', speed: 1 }, { condition: 5, rpm: 0 }]) {
         const t = await mk('on', 'g01', Object.assign({ rpm: 700, condition: 10 }, live));
