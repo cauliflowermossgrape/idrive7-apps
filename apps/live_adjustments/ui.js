@@ -270,6 +270,8 @@ function drawXDrive(cv, G, t, x, act, bottom) {
             + (x.peakRequested != null ? ' · peak requested while moving ' + nm(x.peakRequested) : '')
         : x.supported === true ? 'Front axle torque shows with the engine running' : null;
     if (tq) cv.text(tq, W / 2, ry + 76, 18, x.torque ? t.text : t.dim, { align: 'center', font: 'label' });
+    // the steering-wheel key (cancel_hold.js), when its setting is on
+    if (x.wheel && x.wheel.mode !== 'off') cv.text(x.wheel.text, W / 2, ry + 108, 17, x.wheel.mode === 'learn' ? (t.warn || '#d29922') : t.dim, { align: 'center', font: 'label' });
     noteLine(cv, G, t, x, bottom);
     const offBtn = [x.confirmWhat === 'off' ? 'Confirm xDrive off' : 'xDrive off', act.xdriveOff, x.confirmWhat === 'off'];
     // "xDrive on" only on the DSC variants where 2E DB E1 01 was measured to work (xdrive.js ON_INDEX)
