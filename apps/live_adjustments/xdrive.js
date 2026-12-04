@@ -81,6 +81,9 @@ const DID_VIP_STATUS = [0xDB, 0x44];    // VIP STATUS_LMV_FUNKTION_QDM (read)
 const TESTED_INDEX = ['0F2510', '0F2850'];   // DSC_G20 (ezl0l's G22), DSC_G30N (G01 X3 M40i, see the header)
 const ENGINE_RUNNING_OK = ['0F2850'];   // DSC variants measured to take the DBE1 write with the engine running
 const ON_INDEX = ['0F2850'];            // DSC variants where 2E DB E1 01 was measured to bring xDrive back at once
+// DSC variants that took the DBE1 write stationary in D on the brake (G01 X3 M40i 0F2850, owner's report):
+// there P or D is accepted (R, N are not); "Stationary" stays the gate
+const ANY_SELECTOR_OK = ['0F2850'];
 const DTC_LMV_OFF = '480724';           // the DSC's "LMV function unavailable" entry, stored while xDrive is off
 const LMV_OFF_MASK = 0xC0;              // DB32 requested-torque qualifier: 0x20/0x21 active, 0xE8 switched off
 const DBE1_UNITS = {                    // units at 0x29 that take the DBE1 write, by SGBD index
@@ -404,6 +407,15 @@ class XDriveControl {
     /** The engine runs, or the car is drive-ready (the DSC reports the mode then). */
     engineRunning() { const d = this._live(); return !d.demo && ((d.rpm !== null && d.rpm > ENGINE_ON_RPM) || this.driveReady() === true); }
 
+    /** The ignition on (state 7 or READY, or the engine running without the state) and the car stationary:
+     *  the only time the steering-wheel hold may read the BDC. Unknown counts as no. */
+    wheelWindow() {
+        const d = this._live();
+        if (d.demo || d.speed === null || d.speed >= 0.5) return false;
+        if (d.condition !== null) return d.condition === IGNITION || d.condition === READY || d.condition === READY_START;
+        return d.rpm !== null && d.rpm > ENGINE_ON_RPM;
+    }
+
     /** The conditions the DSC wants, as far as the head unit can see them. ok: true / false / null (cannot tell). */
     checks() {
         const d = this._live();
@@ -441,7 +453,8 @@ class XDriveControl {
             { label: 'Ignition on', ok: d.demo ? false : d.condition === null ? (this.engineMayRun() && this.engineRunning() ? true : null)
                 : d.condition === IGNITION || this.driveReady() === true },
             { label: 'Stationary', ok: d.demo ? false : d.speed === null ? false : d.speed < 0.5 },
-            { label: 'Selector in P', ok: d.demo ? false : d.stage === 'P' ? true : d.stage ? false : null },
+            this.anySelector() ? { label: 'Selector in P or D', ok: d.demo ? false : d.stage === 'P' || d.stage === 'D' ? true : d.stage ? false : null }
+                : { label: 'Selector in P', ok: d.demo ? false : d.stage === 'P' ? true : d.stage ? false : null },
             { label: 'Parking brake on', ok: null },
         ]);
     }
@@ -450,6 +463,8 @@ class XDriveControl {
     vipEngineOff() { return this.path === 'vip' && VIP_ENGINE_OFF.indexOf(this.vipIndex) >= 0; }
     /** The DSC variant was measured to take the DBE1 write with the engine running (G01, 0F2850). */
     engineMayRun() { return this.path === 'dsc' && !!this.index && ENGINE_RUNNING_OK.indexOf(this.index) >= 0; }
+    /** The DSC variant took the write stationary in D (ANY_SELECTOR_OK): P or D there. */
+    anySelector() { return this.path === 'dsc' && !!this.index && ANY_SELECTOR_OK.indexOf(this.index) >= 0; }
     /** The DSC variant was measured to bring xDrive back on 2E DB E1 01: the "xDrive on" button is offered. */
     onAvailable() { return this.path === 'dsc' && !!this.index && ON_INDEX.indexOf(this.index) >= 0; }
 
@@ -476,6 +491,21 @@ class XDriveControl {
             return Promise.resolve();
         }
         return this._request('on');
+    }
+
+    /**
+     * The steering-wheel key (cancel_hold.js): a deliberate hold is the confirm itself. xDrive off when it is
+     * on; back on when this app's off was accepted or the mode reads RWD (only where "xDrive on" is offered).
+     * The same gate as the buttons (blocker(): Stationary, live data, the link, the DSC): never while moving.
+     */
+    async triggerToggle() {
+        const on = this.requested === true || this.view().mode === 'RWD';
+        const why = this.blocker() || (on && !this.onAvailable() ? 'xDrive on is not offered on this DSC · it returns after an ignition cycle' : null);
+        if (why) { this._diagnostic('blocked', { reason: why, via: 'steering_wheel' }); this.note = why; this.noteType = 'warn'; return; }
+        const what = on ? 'on' : 'off';
+        this._diagnostic('steering_wheel_hold', { command: what });
+        await this._request(what);      // the first call arms the confirm
+        return this._request(what);     // the second sends, checking the gate again
     }
 
     async _request(what) {

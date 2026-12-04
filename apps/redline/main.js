@@ -60,6 +60,7 @@ const Hud = require('./hud');
 const HudDraw = require('./hud-draw');
 const GearboxTemp = require('./gearbox');
 const KnockWatch = require('./knock');
+const IatWatch = require('./iat');
 const FuelWatch = require('./fuel');
 const { DmeGear } = require('./dmegear');
 const TwinDme = require('./kit/twin_dme');
@@ -160,6 +161,8 @@ async function runRedline(ctx) {
         const twin = new TwinDme(() => gearbox.diag(), { dataDir: ctx.dataDir, log, vin: true });
         engine.setAuto(twin.redline);
         const knock = new KnockWatch(ctx, () => gearbox.diag(), { twin });
+        // intake air temperature for the Tach page, the same link; read only while that page shows (issue #292)
+        const iat = new IatWatch(ctx, () => gearbox.diag());
         // fuel use from the engine unit, the same link; polled only while the fuel readout is on and the engine runs
         const fuel = new FuelWatch(ctx, () => gearbox.diag(), { diesel: () => engine.profile() === 'diesel', twin });
         // 12 V and hybrid battery from the car (signals, and read-only UDS on the same link); hybrid ones only on a hybrid
@@ -536,6 +539,7 @@ async function runRedline(ctx) {
         const TQ_UNITS = { nm: [1, 'Nm', 100], lbft: [0.737562, 'lb-ft', 100], kgm: [1 / 9.80665, 'kgm', 10, 10] };
         const tqUnit = () => TQ_UNITS[settings.get('hudTorqueUnit')] || TQ_UNITS.nm;
         let page = 0;
+        setInterval(() => { if (page === 0 && ui.isVisible('MAIN') && !car.data().demo) iat.start(); else iat.stop(); }, 1000);
 
         function ledColors(t) {
             const st = settings.get('lights');
@@ -568,13 +572,21 @@ async function runRedline(ctx) {
         // shows (a clock-based phase could land on 'off' frame after frame)
         let blink = false;
 
+        /** where the warm engine's yellow band starts (setting "shiftBand": rpm below the shift point), or null: off */
+        function shiftBandFrom(spRpm) {
+            const b = settings.get('shiftBand');
+            return typeof b === 'number' && b >= 0 ? Math.max(0, spRpm - b) : null;
+        }
+
         function drawTach(cv, t, d, now) {
             const sp = shiftPoint(d.oil, d.gear);
             background(cv, t);
-            // the cold guard on: the track from the lowered shift point to the redline faded yellow, as an M car's (#194)
-            if (sp.cold && sp.rpm < redline()) {
-                band(cv, sp.rpm, redline(), withAlpha(t.warn, 0.28));
-                for (let r = Math.ceil(sp.rpm / 500) * 500; r < redline(); r += 500) gapAt(cv, r, t.bg);
+            // the cold guard on: the track from the lowered shift point to the redline faded yellow, as an M car's (#194);
+            // warm, with the setting "shiftBand": a yellow band from that far below the shift point to the redline (#292)
+            const from = sp.cold ? sp.rpm : shiftBandFrom(sp.rpm);
+            if (from !== null && from < redline()) {
+                band(cv, from, redline(), withAlpha(t.warn, 0.28));
+                for (let r = Math.ceil(from / 500) * 500; r < redline(); r += 500) gapAt(cv, r, t.bg);
             }
             const sx = BAR.x0 + barX(sp.rpm);                                                   // shift point mark
             cv.fillRect(sx + BAR.slant - 2, BAR.y0 - 14, 4, 12, t.warn);
@@ -635,10 +647,12 @@ async function runRedline(ctx) {
             cv.fillRect(40, 298, 300, 1, withAlpha(t.tick, 0.6));
             const warm = settings.get('warmOil'), coldOil = G.isNum(d.oil) && d.oil < warm;
             const oilCol = !G.isNum(d.oil) ? t.dim : d.oil < 60 ? t.cold : coldOil ? YELLOW : d.oil > 130 ? t.crit : t.text;
-            cv.text('Oil', 40, 334, 22, t.dim, { font: 'bold', spacing: 0.3 });
-            cv.text(G.fmt(temp(d.oil), 0) + (G.isNum(d.oil) ? '°' : ''), 40, 376, 40, oilCol, { font: 'bold' });
-            cv.text('Water', 190, 334, 22, t.dim, { font: 'bold', spacing: 0.3 });
-            cv.text(G.fmt(temp(d.coolant), 0) + (G.isNum(d.coolant) ? '°' : ''), 190, 376, 40, t.text, { font: 'bold' });
+            // oil, coolant and the intake air (issue #292: the engine unit's, read while this page shows; demo: one made up)
+            const air = d.demo ? 31 : iat.value();
+            [['Oil', d.oil, oilCol, 40], ['Coolant', d.coolant, t.text, 150], ['IAT', air, t.text, 270]].forEach(([name, c, col, x]) => {
+                cv.text(name, x, 334, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                cv.text(G.fmt(temp(c), 0) + (G.isNum(c) ? '°' : ''), x, 376, 40, G.isNum(c) ? col : t.dim, { font: 'bold' });
+            });
             // cold oil is always shown: with the guard on it also lowers the shift point
             if (coldOil) {
                 cv.roundRect(40, 392, 300, 36, 8, withAlpha(t.cold, 0.2));
@@ -902,7 +916,7 @@ async function runRedline(ctx) {
                 ].concat(tyres.seen() ? [['Tyres', o.tyres, () => P.set('hudShowTyres', !o.tyres)]] : []));
                 switches(cv, t, R2, 'Temps', [
                     ['Oil', o.oil, () => P.set('hudShowOil', !o.oil)],
-                    ['Water', o.coolant, () => P.set('hudShowWater', !o.coolant)],
+                    ['Coolant', o.coolant, () => P.set('hudShowWater', !o.coolant)],
                     ['Gearbox', o.gearbox, () => P.set('hudShowGearbox', !o.gearbox)],
                     ['Outside', o.outside, () => P.set('hudShowOutside', !o.outside)],
                     ['Cold limit', o.limit, () => P.set('hudShowLimit', !o.limit)],

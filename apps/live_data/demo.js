@@ -27,6 +27,10 @@ const LIVE = {
     0x4A36: () => [Date.now() % 7000 < 600 ? 1 : 0],             // knock detected
     0x4436: () => be(wave(9, 3300, 5200), 2),                     // oil pressure, absolute hPa
     0x411A: () => be(71 * 512, 2).concat(be(64 * 512, 2), be(412 * 3600, 4)),     // oil life left (%, %), engine hours on this oil (s)
+    // misfire counters, cylinders 1-6 (no unit: not answered otherwise), one cylinder a little ahead
+    0x4B23: () => be(0, 2), 0x4B24: () => be(1, 2), 0x4B25: () => be(0, 2), 0x4B30: () => be(4, 2), 0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
+    0x5889: () => be(wave(6, 0.97, 1.03) / 0.000244140625, 2),   // lambda, actual and target (x 1/4096)
+    0x5816: () => be(1 / 0.000244140625, 2),
 };
 // OBD service 01 PID -> data bytes
 const OBD = {

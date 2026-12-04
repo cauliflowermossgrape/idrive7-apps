@@ -150,6 +150,24 @@ let p = page('times', demo);
 ok(/RPM drop at each change/.test(p) && /1 > 2/.test(p) && /average/.test(p) && /Counted: upshifts under load \(over 150 Nm/.test(p), 'demo Shift times: the bars, the table, what is counted');
 p = page('pull', demo);
 ok(/Higher line: the car pushes you harder/.test(p) && /gear 6/.test(p) && /117\.2/.test(p), 'demo Pull: one line per gear and the best of each');
+// an 8- or 10-speed's legend stays in its panel, clear of 'Strongest pull'; '1k' and the g unit clear of the axis labels (#300)
+[8, 10].forEach((n) => {
+    const curves = {};
+    for (let g = 1; g <= n; g++) curves[g] = [[1500, 0.05 * g], [3000, 0.07 * g], [5500, 0.09 * g]];
+    const cv = new Recorder(1600, 520), text = cv.text.bind(cv), rect = cv.roundRect.bind(cv), at = [], keys = [];
+    cv.text = function (x, tx, ty, size) { at.push({ s: String(x), x: tx, y: ty, size }); return text.apply(null, arguments); };
+    cv.roundRect = function (x, y, w, h) { if (y === 76 && w === 16) keys.push(x); return rect.apply(null, arguments); };
+    Pages.draw(cv, TH_THEME, 'pull', { minTorque: 150, shifts: [], ratios: {}, curves, perGear: [], kicks: [], gb: null });
+    const legend = at.filter((a) => a.y === 90 && /^(gear )?\d+$/.test(a.s));
+    const right = Math.max.apply(null, legend.map((a) => a.x + cv.textWidth(a.s, a.size)));
+    const title = 24 + 18 + cv.textWidth('How hard the car pulls in each gear', 26, { font: 'bold' });
+    ok(keys.length === n && legend.length === n && right <= 1110 && Math.min.apply(null, keys) > title + 8,
+        n + ' gears: the legend between the title and the panel edge (' + legend.map((a) => a.s).join(',') + ' to ' + Math.round(right) + ')');
+    if (n === 10) ok(legend.every((a) => /^\d+$/.test(a.s)), '10 gears: only the numbers');
+    ok(!at.some((a) => a.s === '1k') && at.some((a) => a.s === '2k'), n + ' gears: no "1k" on the "0.0"');
+    const g = at.find((a) => a.s === 'g'), topLabel = at.filter((a) => /^\d\.\d$/.test(a.s) && a.x < 100).sort((a, b) => a.y - b.y)[0];
+    ok(g && topLabel && g.y < topLabel.y - 16, n + ' gears: the g unit above the top label (' + (g && g.y) + ' / ' + (topLabel && topLabel.y) + ')');
+});
 p = page('kick', demo);
 ok(/drops a gear in \d+ ms on average/.test(p) && /held the gear/.test(p) && /Newest: /.test(p) && /kick/.test(p) && /Revs up/.test(p), 'demo Kickdown: per mode, the newest as a timeline, the table');
 p = page('cold', demo);

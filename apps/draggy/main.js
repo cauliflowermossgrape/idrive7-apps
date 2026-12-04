@@ -299,14 +299,16 @@ mgu.run({
             const a = Weather.air(air.cT > 0 ? air.c : null, fresh(air.pT, 60 * 60000) ? air.kPa : null);
             return a.c === null && a.kPa === null ? null : a;
         };
-        // the pressure from the engine unit (OBD PID 0x33, as Car Vitals): a while after the start, then every 5 min (15 after
-        // 3 failures in a row); never during a run or while the car speeds up (a pull may be about to start a run), and not at
-        // all with the setting off. The link opens on the first read.
+        // the pressure from the engine unit (OBD PID 0x33, as Car Vitals): only while the page is shown (it changes slowly, and
+        // apps ask control units only while seen), at most every 5 min (15 after 3 failures in a row), so opening the page
+        // reads it within seconds when the last answer is older; never during a run or while the car speeds up (a pull may be
+        // about to start a run), and not at all with the setting off. The link opens on the first read.
         const baroCfg = (ctx.spec.config && ctx.spec.config.baro) || [];
         const baroEcu = (ctx.spec.config && ctx.spec.config.baroEcu) || 18;
         let link = null, rd = null, baroBusy = false, baroFails = 0, baroNext = Date.now() + 15000;
         async function readBaro() {
             if (airMode() === 'off' || feedDemo || baroBusy || Date.now() < baroNext || !baroCfg.length) return;
+            if (ui.isVisible && !ui.isVisible('MAIN')) return;
             if (timer.state === 'run' || roll.state === 'run' || (G.isNum(live.g) && live.g > 0.15)) return;
             baroBusy = true;
             try {
