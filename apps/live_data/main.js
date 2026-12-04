@@ -226,15 +226,25 @@ mgu.run({
                 relayout();
             }, () => { cylPending = false; });
         }
-        let slaveWokenT = 0;
+        const wokenT = {};
+        let wasRunning = false;
         setInterval(() => {
             try {
                 if (!useDemo() && link.available) twin.detect().then(twinCheck, () => {});
                 twinCheck();
                 cylCheck();
-                // the second unit without a scan, given up on after misses in a row (asleep while the ignition came
-                // on): asked again every 30 s, as a scan would (the master's own unit is woken by a scan)
-                if (soloSlave && soloSlave.silent && Date.now() - slaveWokenT > 30000) { slaveWokenT = Date.now(); soloSlave.silent = false; link.wake(0x13); changed(); }
+                // a unit given up on after misses in a row (asleep while the ignition came on, or before the engine
+                // started): asked again every 30 s, and at once when the engine starts. Waking only lets it be asked:
+                // the reads themselves still happen only while a page, the widget or the trip computer wants them
+                // (#293: the engine unit stayed "not answering" with the engine running, until a scan)
+                const running = engineOn(), started = running && !wasRunning;
+                wasRunning = running;
+                units.concat([soloDme, soloSlave]).forEach((u) => {
+                    if (!u || u.demo || !u.silent || (!started && Date.now() - (wokenT[u.addr] || 0) < 30000)) return;
+                    if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started)' : '(then every 30 s while it doesn\'t answer)'));
+                    wokenT[u.addr] = Date.now(); u.silent = false; link.wake(u.addr);
+                    changed();
+                });
             } catch (e) { log.warn('engine units: ' + e); }
         }, 5000);
         /** the second engine unit (0x13) of a twin-unit engine, scanned or not; null on any other car and on demo data */

@@ -623,6 +623,10 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(!/\{[^}]*\bDiag\b[^}]*\}\s*=\s*require\('\.\/kit\/diag'\)/.test(appSrc), 'the app does not import Diag');
     assert.ok(!/require\('\.\/kit\/dids'\)/.test(appSrc), 'nor the DID reader on a full link');
     assert.ok(/new ReadOnlyDiag\(/.test(appSrc), 'the app uses the read-only link');
+    // #293: a unit given up on (asleep before the engine started) is asked again every 30 s and when the engine starts,
+    // the engine unit included (it used to stay "not answering" until a scan)
+    assert.ok(/units\.concat\(\[soloDme, soloSlave\]\)\.forEach\(\(u\) => \{\s*if \(!u \|\| u\.demo \|\| !u\.silent \|\| \(!started && Date\.now\(\) - \(wokenT\[u\.addr\] \|\| 0\) < 30000\)\) return;/.test(appSrc)
+        && /u\.silent = false; link\.wake\(u\.addr\);/.test(appSrc) && /started = running && !wasRunning/.test(appSrc), 'silent units asked again: every 30 s, and when the engine starts');
 
     console.log('live data tests passed');
 }
