@@ -2,7 +2,7 @@
   "id": "dyno",
   "title": "Virtual Dyno",
   "description": "Power and torque curves from a full-throttle pull, saved and compared",
-  "version": "1.6.15",
+  "version": "1.7.0",
   "vendor": "custom",
   "loggingId": "OA98",
   "iconGlyph": "dyno",
@@ -21,7 +21,25 @@
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusActualValueTorque2": "rs"
+    },
+    "de.bmw.infrastructure.EnvironmentalInformation": {
+      "_optional": "the outside temperature (air density, correction to standard air)",
+      "ExteriorTemperature": "s"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_optional": "the outside air pressure from the engine unit (air density, correction to standard air)",
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": ["sendTasuRequest"],
+      "_broadcasts": ["sendTasuResponse"]
     }
+  },
+  "config": {
+    "comment": "baro: the outside air pressure, kPa, read from the engine unit (baroEcu, decimal: 18 = DME 0x12) as Drag Timer and Car Vitals do, every 5 min at most and never during a pull; candidates in order, the first plausible one wins.",
+    "baroEcu": 18,
+    "baro": [
+      {"did": "F433", "bytes": 1, "at": 0, "factor": 1, "offset": 0, "min": 50, "max": 115, "note": "OBD PID 0x33 barometric pressure, kPa"},
+      {"obd": "33", "bytes": 1, "at": 0, "factor": 1, "offset": 0, "min": 50, "max": 115, "note": "OBD service 01 PID 0x33 (same as F433)"}
+    ]
   },
   "screens": [
     {
@@ -42,6 +60,10 @@
     {"key": "body", "label": "Body shape (air drag)", "type": "choice", "default": "coupe",
      "options": [["coupe", "Coupe / sedan"], ["wagon", "Touring / hatch"], ["suv", "SUV"]]},
     {"key": "loss", "label": "Drivetrain loss", "type": "number", "unit": "%", "default": 15, "steps": [0, 10, 12, 15, 18, 20, 25]},
+    {"key": "calc", "label": "Calculation", "type": "choice", "default": "classic",
+     "options": [["classic", "As before 1.7 (the acceleration sensor alone)"], ["full", "1.7 model, being tried on cars: spinning parts, road slope, the sensor anchored to the wheel speed"]]},
+    {"key": "air", "label": "Correct to standard air", "type": "choice", "default": "off",
+     "options": [["off", "Off (no engine unit requests)"], ["sae", "SAE J1349 (pressure from the engine unit)"], ["din", "DIN 70020"]]},
     {"key": "powerUnit", "label": "Power unit", "type": "choice", "default": "hp",
      "options": [["hp", "hp"], ["ps", "PS"], ["kw", "kW"]]},
     {"key": "torqueUnit", "label": "Torque unit", "type": "choice", "default": "nm",
