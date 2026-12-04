@@ -1,6 +1,6 @@
 'use strict';
 // Redline's intake air temperature for the Tach page (apps/redline/iat.js, issue #292): F40F first, OBD 0F when it
-// is refused, the one that answered asked first after, the value going stale, the back-off when the engine unit
+// is refused, the one that answered asked first after, the value kept 20 s and why a read missed, the back-off when the engine unit
 // gives none, and the Tach page asking only while it shows. A stand-in link with crafted replies. Node 8 compatible.
 const fs = require('fs'), path = require('path');
 const TH = require('./redline_test_harness');
@@ -36,8 +36,18 @@ async function poll(w) { w.busy = false; w._poll(); await sleep(15); }
     ok(s.w.value() === 31, 'F40F: 71 - 40 = 31 °C (' + s.w.value() + ')');
     ok(s.link.asked.join() === 'F40F', 'only F40F asked (' + s.link.asked + ')');
     ok(s.logs.filter((m) => /intake air: read from the engine unit, 31/.test(m)).length === 1, 'logged once (' + s.logs + ')');
-    s.w.t = Date.now() - 7000;
-    ok(s.w.value() === null, 'stale after 6 s');
+    s.w.t = Date.now() - 15000;
+    ok(s.w.value() === 31, 'kept through a few missed reads (15 s)');
+    s.w.t = Date.now() - 21000;
+    ok(s.w.value() === null, 'stale after 20 s');
+
+    // 1b. a read missing after a good one: logged with the reason, once a minute; the value kept
+    let answer = true;
+    s = await make((k) => (answer && k === 'F40F' ? [0x62, 0xF4, 0x0F, 0x47] : null));
+    answer = false;
+    await poll(s.w); await poll(s.w);
+    const missed = s.logs.filter((m) => /intake air: a read missed \(F40F: no reply, OBD 0F: no reply\)/.test(m));
+    ok(missed.length === 1 && s.w.value() === 31, 'a miss logged once with its reasons, the value kept (' + s.logs + ')');
 
     // 2. F40F refused: OBD 01 0F, then that one first
     s = await make((k) => (k === 'F40F' ? REFUSE(0x22) : k === 'OBD F' ? [0x41, 0x0F, 0x28] : null));

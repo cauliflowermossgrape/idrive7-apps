@@ -7,7 +7,7 @@ CRUISE and the gearbox's own shifts (D / S) as AUTO, left out of the score. A co
 the oil is warm, and fades the rev bar yellow from it to the redline; *Yellow shift band on the rev bar* keeps such a
 band with the engine warm too, from the shift point (or 500 / 1000 / 1500 rpm before it) to the redline, as an M car's
 (off by default). The intake air temperature is the engine unit's (read-only UDS `22 F40F`, or OBD `01 0F`), asked
-every 2 s while the Tach page shows. The main README's app table describes the screen itself.
+every 2 s while the Tach page shows; the last reading stays up to 20 s when a read misses. The main README's app table describes the screen itself.
 
 This file is mostly about the **experimental** parts added on top. Each one is marked
 *(experimental)* in Settings:
