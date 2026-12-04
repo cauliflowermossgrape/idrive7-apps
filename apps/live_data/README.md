@@ -8,7 +8,7 @@ coded, reset or actuated.
 
 | Tab | What it shows |
 |---|---|
-| **Gauges** | Screens of your own: dials, sport-display bars and big numbers (with the last 5 minutes as a trace and their min / max). Tap or press a gauge to choose its value: a group, then the value, with what each one reads now. The layout and the removal of a screen are in the same sheet. A new install starts with two screens: *Engine* (engine speed, oil, coolant, boost) and *Trip* (fuel consumption, and this trip's consumption, distance and cost). Up to 6; the next one starts on the page after the last. |
+| **Gauges** | Screens of your own: dials, sport-display bars and big numbers (with the last 5 minutes as a trace and their min / max). Tap or press a gauge to choose its value: a group, then the value, with what each one reads now. The layout and the removal of a screen are in the same sheet. A new install starts with two screens: *Engine* (engine speed, oil, coolant, boost) and *Trip* (fuel consumption, and this trip's consumption, distance and cost). Up to 6; the next one starts on the page after the last. *Misfires, all cylinders* (Engine unit: Ignition and knock) shows every cylinder's misfire counter side by side on one gauge, the total big, a cylinder well ahead of the others in yellow. Values show in the units Settings names (km or miles, psi, lb-ft, hp, gallons, AFR ...); the scales follow. |
 | **Trips** | The trip computer: this trip (or the last), the last 5 trips, today, the last 7 and 30 days and everything recorded: distance, fuel, consumption, cost, time, average and top speed, tank and odometer. A trip runs from the engine start until the engine has been off for 10 minutes, and it is counted in the background, also while the app is closed. The fuel price (1.80 a litre to start with, in Settings' currency, EUR by default) is set on the Totals page. |
 | **Signals** | What the car sends the head unit on its own over SOME/IP (`signals.js`), with no request to any unit: engine speed, torque and power, the sport display's power / torque / boost, pedal, temperatures, fuel in the tank and range, odometer, the board computer's averages, speed, gear, driving mode, accelerations, yaw / roll / pitch rates, steering angle, outside temperature, battery, tyre pressures and temperatures. |
 | **Engine: Energy** | The DME's 12 V battery and charging values; when the scan identifies supported units, the BATT48 battery's voltage, current, SOC, SOH and temperature, and the PCU48 converter's 12 V / 48 V voltage, current, power and energy-flow mode. Only values in view are read. A missing unit or unsupported layout is not evidence that the car lacks a 48 V system. |
@@ -71,6 +71,11 @@ The standard identification and OBD-II values (`std.js`) are public standards an
 | Trip computer | on | counts every drive in the background |
 | Currency | EUR | of the fuel price |
 | Temperature unit | Celsius | every temperature, its gauge scale included, in °C or °F |
+| Pressure unit | bar | boost, oil, fuel and tyre pressures (and the ambient pressure) in bar, psi or kPa |
+| Torque unit, Power unit | Nm, kW | lb-ft; hp or PS |
+| Distance and speed | km, km/h | or miles and mph |
+| Fuel volume | litres | or US / UK gallons; with miles too, consumption in mpg (US or UK) instead of l/100 km |
+| Lambda shown as | lambda | or AFR, the air-fuel ratio (lambda x 14.7, x 14.5 on a diesel) |
 | Show sources and unverified values | off | the identifier or signal each value comes from, car signals whose scaling isn't known yet (raw numbers), the units' refusals |
 | Signal Hunter tab (developer) | off | with *Advanced settings* on; then its label, window length (10 / 20 / 30 s), play speed (0.25x / 1x) and whether noisy values show |
 
