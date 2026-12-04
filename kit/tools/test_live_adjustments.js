@@ -5,6 +5,8 @@
 //   node kit/tools/test_live_adjustments.js
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { TuneControl } = require('../../apps/live_adjustments/tune');
 const { XDriveControl } = require('../../apps/live_adjustments/xdrive');
 
@@ -154,6 +156,90 @@ function pinChecks() {
     set('mapPin', false);
     assert.strictEqual(vals.mapPin, false, 'open: not off at once');
     assert.deepStrictEqual(vals.mapPinCode, {});
+}
+
+/** cancel_hold.js: the cruise Cancel key held 4 s, seen in the BDC's key status (read only), toggles xDrive. */
+async function cancelHoldChecks() {
+    const { CancelHold } = require('../../apps/live_adjustments/cancel_hold');
+    const rig = (values) => {
+        let clock = 0, fired = 0, armed = true, open = true;
+        const listeners = [], vals = Object.assign({}, values), calls = [];
+        const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; listeners.forEach((fn) => fn(k, v)); }, onChange: (fn) => listeners.push(fn) };
+        const link = { available: true, read: async (addr, did) => { calls.push([addr, did]); return null; } };
+        const quiet = { info() {}, warn() {}, error() {} };
+        const h = new CancelHold({ log: quiet, settings }, { fire: () => { fired++; }, armed: () => armed, window: () => open, now: () => clock, link, setTimer: () => null });
+        h.start();
+        const feed = async (bytes, ms) => { clock += ms === undefined ? 250 : ms; h.onReply(bytes); await Promise.resolve(); await Promise.resolve(); };
+        return { h, vals, calls, feed, fired: () => fired, setArmed: (a) => { armed = a; }, setOpen: (o) => { open = o; } };
+    };
+    const E4B4 = (changes) => { const b = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFD, 0xFD, 0xFD, 0, 0, 0]; Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62, 0xE4, 0xB4].concat(b); };
+    const D081 = (changes) => { const b = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62, 0xD0, 0x81].concat(b); };
+
+    // Off (default): the BDC is not read at all
+    let r = rig({});
+    await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'setting off: the BDC was read');
+
+    // BDC_G05: D081 refused -> E4B4; Cancel (STAT_FGR_OFF, byte 5) held 4 s fires once, no learning
+    r = rig({ xdriveWheel: 'on' });
+    await r.h.poll();
+    assert(r.calls.every((c) => c[0] === 0x40), 'only the BDC is asked');
+    r.h.onReply([0x7F, 0x22, 0x31]);
+    r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls[r.calls.length - 1], [0x40, 0xE4B4], 'E4B4 after D081 was refused');
+    await r.feed(E4B4());                                                    // idle
+    for (let i = 0; i < 12; i++) await r.feed(E4B4({ 5: 1 }));              // 3 s
+    await r.feed(E4B4());
+    assert.strictEqual(r.fired(), 0, 'a 3 s hold fired');
+    for (let i = 0; i < 18; i++) await r.feed(E4B4({ 5: 1 }));              // 4.25 s
+    assert.strictEqual(r.fired(), 1, 'a 4 s hold did not fire');
+    for (let i = 0; i < 30; i++) await r.feed(E4B4({ 5: 1 }));
+    assert.strictEqual(r.fired(), 1, 'one fire per hold');
+    await r.feed(E4B4());
+    for (let i = 0; i < 20; i++) await r.feed(E4B4({ 15: 1 }));             // LIM: the limiter, not used
+    assert.strictEqual(r.fired(), 1, 'LIM fired');
+    r.h.onReply(null);
+    assert.strictEqual(r.h.supported, true, 'a missed reply changed the state');
+
+    // ignition off or moving: not read, a hold in progress is dropped; back on: read again
+    await r.feed(E4B4());
+    for (let i = 0; i < 8; i++) await r.feed(E4B4({ 5: 1 }));               // 2 s held...
+    r.setOpen(false); r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'ignition off / moving: the BDC was read');
+    assert(/ignition on, car stationary/.test(r.h.view().text), r.h.view().text);
+    r.setOpen(true); await r.h.poll();
+    assert.deepStrictEqual(r.calls[r.calls.length - 1], [0x40, 0xE4B4], 'stationary again: not read');
+    for (let i = 0; i < 9; i++) await r.feed(E4B4({ 5: 1 }));               // ...2.25 s more: not 4 s in one go
+    assert.strictEqual(r.fired(), 1, 'a hold split by a pause fired');
+    r.setOpen(false); r.h.settings.set('xdriveWheel', 'learn'); r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'learning with the ignition off: the BDC was read');
+    r.h.settings.set('xdriveWheel', 'on'); r.setOpen(true);
+
+    // xDrive (experimental) off: not read
+    r.setArmed(false); r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'xDrive off: the BDC was read');
+
+    // BDC_G11 (D081): learned once - the field that goes back on release; a latched one is left out
+    r = rig({ xdriveWheel: 'learn' });
+    await r.feed(D081());
+    for (let i = 0; i < 8; i++) await r.feed(D081({ 3: 1, 12: 2 }));
+    await r.feed(D081({ 12: 2 }));
+    assert.strictEqual(r.vals.xdriveWheelKey, 'D081:3=01');
+    assert.strictEqual(r.vals.xdriveWheel, 'on', 'learning switches the hold on');
+
+    // a BDC that refuses both: says so and stops asking; a settings change looks again
+    r = rig({ xdriveWheel: 'on' });
+    r.h.onReply([0x7F, 0x22, 0x31]); r.h.onReply([0x7F, 0x22, 0x31]);
+    assert.strictEqual(r.h.supported, false);
+    assert(/does not report/.test(r.h.view().text), r.h.view().text);
+    r.calls.length = 0; await r.h.poll();
+    assert.deepStrictEqual(r.calls, [], 'refused: asked again');
+    r.h.settings.set('xdriveWheel', 'learn');
+    assert.strictEqual(r.h.supported, null, 'a settings change did not look again');
+
+    // read only: the module talks to the car through the kit's ReadOnlyDiag only
+    const src = fs.readFileSync(path.join(__dirname, '../../apps/live_adjustments/cancel_hold.js'), 'utf8');
+    assert(/require\('\.\/kit\/readonly-diag'\)/.test(src) && !/require\('\.\/(kit\/diag|diaglink|controller)'\)/.test(src), 'cancel_hold.js is not read only');
 }
 
 async function xdriveChecks() {
@@ -352,8 +438,20 @@ async function xdriveChecks() {
     assert.strictEqual(s.x.view().mode, 'RWD');
     assert.strictEqual(s.x.view().modeFrom, 'lmv');
     assert(/transfer case reports it/.test(s.x.note), s.x.note);
-    // ...but not moving, not in D, not with the ignition off
-    for (const live of [{ speed: 4 }, { stage: 'D' }, { condition: 5, rpm: 0 }]) {
+    // ...and stationary in D on the brake (the owner's report): sent; not moving, not in R, not with the ignition off
+    {
+        const t = await mk('on', 'g01', { rpm: 700, condition: 10, stage: 'D' });
+        t.d.engine = true;
+        await t.x.requestOff(); await t.x.requestOff();
+        assert.deepStrictEqual(writes(t.d), ['dsc 2e db e1 00'], 'g01 stationary in D must send');
+    }
+    // the steering-wheel hold reads the BDC only with the ignition on and the car stationary
+    for (const [live, want] of [[{ rpm: 700, condition: 10 }, true], [{ rpm: 0, condition: 7 }, true], [{ rpm: 0, condition: 5 }, false],
+        [{ rpm: 0, condition: 2 }, false], [{ rpm: 700, condition: 10, speed: 1 }, false], [{ rpm: 0, condition: 7, speed: null }, false]]) {
+        const t = await mk('on', 'g01', live);
+        assert.strictEqual(t.x.wheelWindow(), want, 'wheelWindow ' + JSON.stringify(live));
+    }
+    for (const live of [{ speed: 4 }, { stage: 'R' }, { stage: 'D', speed: 1 }, { condition: 5, rpm: 0 }]) {
         const t = await mk('on', 'g01', Object.assign({ rpm: 700, condition: 10 }, live));
         t.d.engine = true;
         await t.x.requestOff(); await t.x.requestOff();
@@ -373,6 +471,17 @@ async function xdriveChecks() {
     assert.strictEqual(s.x.requested, false);
     assert(/480724/.test(s.x.note), s.x.note);
     assert.strictEqual(s.events.filter((e) => e.event === 'command_accepted').pop().physicalEffect, 'verified_by_lmv');
+    // the steering-wheel hold (cancel_hold.js): one hold = the confirm; off when on, back on when off, never moving
+    await s.x.triggerToggle();
+    assert.deepStrictEqual(writes(s.d), ['dsc 2e db e1 00', 'dsc 2e db e1 01', 'dsc 2e db e1 00'], 'hold with xDrive on: off');
+    assert.strictEqual(s.x.view().mode, 'RWD');
+    await s.x.triggerToggle();
+    assert.deepStrictEqual(writes(s.d).slice(2), ['dsc 2e db e1 00', 'dsc 2e db e1 01'], 'hold again: back on');
+    s.car.v.speed = 3;
+    await s.x.triggerToggle();
+    assert.strictEqual(writes(s.d).length, 4, 'a hold while moving sends nothing');
+    assert(/stationary/i.test(s.x.note), s.x.note);
+    s.car.v.speed = 0;
     // the engine off on the G01: DBE1 reads the value there too; the write is taken as before
     s = await mk('on', 'g01', { rpm: 0, condition: 7 });
     clock += 5000; await s.x.tick();
@@ -709,6 +818,7 @@ async function xdriveChecks() {
     assert.strictEqual(s.tune.verified, true);
 
     await xdriveChecks();
+    await cancelHoldChecks();
     pinChecks();
     console.log('Live Adjustments tune checks passed (off / MHD echo / cooling rpm gate / BM3 read-back + ASD / wrong tune / untuned / late link / one request at a time / xDrive / Engine Map PIN).');
 })().catch((e) => { console.error(e); process.exit(1); });

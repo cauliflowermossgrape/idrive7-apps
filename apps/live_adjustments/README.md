@@ -118,8 +118,9 @@ then no tab appears and nothing is sent. Code: `xdrive.js`.
   selector not in R/N/D (it can't read the parking brake). Exception, measured on a G01 X3 M40i
   (DSC_G30N `0F2850`, `ENGINE_RUNNING_OK` in `xdrive.js`): that DSC takes the write with the
   engine **running** (P, parking brake, stationary) - and also in D during an auto start/stop
-  engine stop with the parking brake off, so "stationary in P" stays this app's own gate there;
-  the "Engine off" check is left out on that variant. With the car reporting ignition on
+  engine stop with the parking brake off, and stationary in D on the brake with the engine running
+  (owner's report): there the selector may be P or D (not R / N; `ANY_SELECTOR_OK` in `xdrive.js`),
+  "Stationary" stays the gate, and the "Engine off" check is left out on that variant. With the car reporting ignition on
   (not READY) the engine counts as off whatever the rpm says: on some cars the rpm signal stays
   above 50 for minutes after switching off (issue #28). The button has to be pressed twice
   within 6 s.
@@ -159,6 +160,28 @@ IterioDev confirmed it on a 2023 230i xDrive. G01 X3 M40i LCI 2022 (DSC_G30N `0F
 running, `2E DB E1 01` restores AWD at once, front torque −1.75 Nm after / 433 Nm before, RWD
 persists after an engine start in the same ignition cycle. **Not established:** physical clutch
 state, ABS / stability control in motion, other DSC variants, prolonged use. Use at your own risk.
+
+### xDrive by the steering wheel (experimental)
+
+Setting *xDrive: Cancel hold 4 s* (ships **Off**; only with *xDrive (experimental)* on). Holding the
+cruise control's **Cancel** key for 4 s while stationary switches xDrive off; holding it again
+switches it back on (only where *xDrive on* is offered). It is the same request as the tab's
+buttons - one hold stands for both presses - and the same gate, so nothing is sent while moving.
+Code: `cancel_hold.js`.
+
+- The head unit gets no event for the cruise keys. The BDC (`0x40`) reads them over LIN and
+  reports them by `22`: `0xE4B4` `LENKRAD_MFL_TASTEN` on BDC_G05 (18 bytes; `STAT_FGR_OFF`, the
+  Cancel key, is byte 6: `00` / `01`), `0xD081` `LENKRAD_MFL` on BDC_G11. `D081` is asked first,
+  `E4B4` when it is refused. A G01 X3 M40i answered `22 D0 81` with `7F 22 31` and works on `E4B4`.
+- Polled every 250 ms through the kit's `ReadOnlyDiag` (reads only), starting 3 s after the app is up,
+  only while the setting and xDrive are on, the ignition is on and the car is stationary (the gate's
+  speed check): nothing is read while driving or with the ignition off. A hold shorter than 4 s does nothing; LIM is not used
+  (it switches the speed limiter on).
+- *Learn*: hold Cancel ~3 s and release; the bytes that changed and went back become the key (for
+  `D081`, where no field is documented as Cancel, or a wheel whose `E4B4` byte differs). Every change
+  of the BDC's bytes is logged (`wheel E4B4 ...`).
+- Works while the app runs, also hidden after it was opened once (the head unit starts it on opening).
+- Seen working on one car (G01 X3 M40i, BDC answering `E4B4`); other BDC variants are untested.
 
 ## xDrive diagnostic logging
 
