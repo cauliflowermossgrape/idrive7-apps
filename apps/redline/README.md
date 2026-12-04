@@ -1,10 +1,13 @@
 # Redline
 
 A full-screen rev display in the style of the G20 Live Cockpit (Sport). It shows a wide slanted
-rev bar, digital rpm, a big gear, speed, oil and water temperatures, and 12 shift lights. Upshifts
+rev bar, digital rpm, a big gear, speed, the oil, coolant and intake air temperatures, and 12 shift lights. Upshifts
 made by hand near your shift point are scored against it; everyday shifts well below it show as
 CRUISE and the gearbox's own shifts (D / S) as AUTO, left out of the score. A cold-engine guard holds the shift point down until
-the oil is warm. The main README's app table describes the screen itself.
+the oil is warm, and fades the rev bar yellow from it to the redline; *Yellow shift band on the rev bar* keeps such a
+band with the engine warm too, from the shift point (or 500 / 1000 / 1500 rpm before it) to the redline, as an M car's
+(off by default). The intake air temperature is the engine unit's (read-only UDS `22 F40F`, or OBD `01 0F`), asked
+every 2 s while the Tach page shows; the last reading stays up to 20 s when a read misses. The main README's app table describes the screen itself.
 
 This file is mostly about the **experimental** parts added on top. Each one is marked
 *(experimental)* in Settings:
@@ -161,7 +164,7 @@ missing falls back to Ubuntu.
   - **Gauge:** the shift lights (GT3, left to right, or off) and their colours (M, Race, one
     colour: the centre screen's too), which parts show (rev bar, gear, gear mode) and unlit
     segments (dim or hidden). Every part can be turned off, so the HUD can be, say, the lights alone.
-  - **Readouts:** *Engine*: RPM, Boost, Torque, Power, G-force, Knock, Tyres. *Temps*: Oil, Water,
+  - **Readouts:** *Engine*: RPM, Boost, Torque, Power, G-force, Knock, Tyres. *Temps*: Oil, Coolant,
     Gearbox, Outside, the cold-engine limit, and *Only when cold or hot*. Up to four show, in this
     order; when more are on, the last plain ones give way, so a cold or hot reading keeps its place.
     *Engine / Electric* switches to the electrical readouts: *12 V*: Charge, Voltage (every car);
@@ -808,6 +811,7 @@ Useful lines:
 | File | What |
 |---|---|
 | `main.js` | The app: the screen pages, settings, scoring, and the wiring of everything below |
+| `iat.js` | The intake air temperature for the Tach page, from the engine unit while that page shows |
 | `hud.js` | The HUD layer: connect, pace, smooth the rpm, decide what to show (readouts, grade, peak), send; `shiftCue()` (shared with the screen); the test pattern |
 | `hud-draw.js` | Drawing the HUD image: the six layouts, the palettes, 7-segment digits, lights, bar and bar graph, readouts, grade burst, shake, downshift arrows; the cached static layer |
 | `hud-theme.js` | What the HUD drawing files share: the grade colours, the grade burst's timing, label fitting |

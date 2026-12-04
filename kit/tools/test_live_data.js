@@ -182,6 +182,12 @@ async function main() {
     USEFUL[0x12].forEach((g) => g.items.forEach((it) => {
         assert.ok(!names.has(it.name), 'Useful: ' + it.name + ' listed twice');
         names.add(it.name);
+        // an "all" entry reads the entries before it in its group (every cylinder's misfires)
+        if (it.all) {
+            const before = g.items.slice(0, g.items.indexOf(it)).filter((m) => m.name.indexOf(it.all) === 0);
+            assert.ok(!it.c && !it.minus && before.length >= 6 && before.every((m) => m.cyl), it.name + ': the cylinders\' entries before it (' + before.length + ')');
+            return;
+        }
         const cands = it.minus || it.c;
         assert.ok(cands && cands.length, it.name + ': candidates');
         cands.forEach((c) => {
@@ -414,6 +420,58 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(sc.min < -3 && sc.max >= 41 * 1.2 - 1e-9, 'nothing known: from the values seen ' + JSON.stringify(sc));
     assert.deepStrictEqual([50.7, 1.2, 7300, 13].map(SCR.niceUp), [60, 1.25, 8000, 15], 'round steps');
     assert.strictEqual(SCR.short('Fuel consumption (car signal)'), 'Fuel consumption', 'widget labels without brackets');
+    // the other units Settings names: the scale in the car's unit, its ends round; mpg its own (issue #293)
+    sc = SCR.scale('sig:boost', null, 'psi', null);
+    assert.ok(sc.min === 0 && sc.max === 30, 'boost in psi: 0-2 bar -> 0-30 psi ' + JSON.stringify(sc));
+    sc = SCR.scale('sig:boost', null, 'psi', { lo: 0, hi: 35 });
+    assert.ok(sc.max >= 35 && sc.max % 5 === 0, 'psi: grows as the bar scale does (35 psi seen) ' + JSON.stringify(sc));
+    assert.strictEqual(SCR.scale('sig:pFL', null, 'psi', null).min, 20, 'tyres in psi: from 1.5 bar = 21.8 psi, rounded down');
+    assert.ok(SCR.scale('sig:torque', null, 'lb-ft', null).max === 450 && SCR.scale('sig:power', null, 'hp', null).max === 450, 'lb-ft and hp from the Nm / kW scales');
+    assert.strictEqual(SCR.scale('sig:speed', null, 'mph', null).max, 180, 'mph: 260 km/h = 162 mph, rounded up');
+    assert.strictEqual(SCR.scale('sig:tcAvg', null, 'mpg', { lo: 20, hi: 31 }).max, 60, 'mpg: its own scale, not the l/100 km one turned over');
+    {
+        const UNITS = require(path.join(ROOT, 'apps', 'live_data', 'units'));
+        const set = (o) => UNITS.units((k) => o[k], () => !!o.diesel);
+        const metric = set({});
+        assert.deepStrictEqual(metric.shown({ n: 1.23, u: 'bar', d: 2 }), { n: 1.23, u: 'bar', d: 2 }, 'nothing set: the car\'s units');
+        const us = set({ pressureUnit: 'psi', torqueUnit: 'lbft', powerUnit: 'hp', distUnit: 'mi', volumeUnit: 'gal', tempUnit: 'f', lambdaAs: 'afr' });
+        const near = (v, n, u, d, what) => assert.ok(Math.abs(v.n - n) < 0.01 && v.u === u && v.d === d, what + ': ' + JSON.stringify(v));
+        near(us.shown({ n: 1, u: 'bar', d: 2 }), 14.50, 'psi', 1, 'boost 1 bar');
+        near(us.shown({ n: 1013, u: 'hPa', d: 0 }), 14.69, 'psi', 2, 'ambient 1013 hPa');
+        near(us.shown({ n: 500, u: 'Nm', d: 0 }), 368.78, 'lb-ft', 0, 'torque 500 Nm');
+        near(us.shown({ n: 285, u: 'kW', d: 0 }), 382.19, 'hp', 0, 'power 285 kW');
+        near(us.shown({ n: 100, u: 'km/h', d: 0 }), 62.14, 'mph', 0, 'speed 100 km/h');
+        near(us.shown({ n: 100, u: 'km', d: 1 }), 62.14, 'mi', 1, 'distance 100 km');
+        near(us.shown({ n: 60, u: 'l', d: 0 }), 15.85, 'gal', 1, 'tank 60 l');
+        near(us.shown({ n: 10, u: 'l/100 km', d: 1 }), 23.52, 'mpg', 1, '10 l/100 km');
+        near(us.shown({ n: 0, u: 'l/100 km', d: 1 }), 99.9, 'mpg', 1, 'no fuel: 99.9 mpg, as the car shows');
+        near(us.shown({ n: 90, u: '°C', d: 0 }), 194, '°F', 0, 'coolant 90 °C');
+        near(us.shown({ n: 1, u: '', d: 3 }, { lambda: true }), 14.7, 'AFR', 2, 'lambda 1 on a petrol engine');
+        near(set({ lambdaAs: 'afr', diesel: true }).shown({ n: 1, u: '', d: 3 }, { lambda: true }), 14.5, 'AFR', 2, 'lambda 1 on a diesel');
+        assert.strictEqual(us.shown({ n: 0.5, u: '', d: 3 }).u, '', 'a value without a unit that isn\'t lambda stays');
+        assert.strictEqual(set({ distUnit: 'mi' }).shown({ n: 10, u: 'l/100 km', d: 1 }).u, 'l/100 km', 'miles with litres: still l/100 km');
+        near(set({ distUnit: 'mi', volumeUnit: 'galuk' }).shown({ n: 10, u: 'l/100 km', d: 1 }), 28.25, 'mpg', 1, 'UK gallons: UK mpg');
+        near(set({ pressureUnit: 'kpa' }).shown({ n: 1.23, u: 'bar', d: 2 }), 123, 'kPa', 0, 'kPa');
+        near(set({ powerUnit: 'ps' }).shown({ n: 285, u: 'kW', d: 0 }), 387.49, 'PS', 0, 'PS');
+        assert.ok(us.shown({ n: 3, u: 'mph', d: 0 }).u === 'mph' && us.shown({ n: 30, u: 'mpg US', d: 1 }).u === 'mpg US', 'the car\'s own display units stay');
+        assert.ok(us.unit('bar') === 'psi' && us.unit('l/100 km') === 'mpg' && us.unit('rpm') === 'rpm', 'unit names');
+        const keys = aspecU().settings.map((x) => x.key);
+        UNITS.KEYS.forEach((k) => assert.ok(keys.indexOf(k) >= 0, 'a setting for ' + k));
+        UNITS.KEYS.filter((k) => k !== 'tempUnit').forEach((k) => {
+            const st = aspecU().settings.find((x) => x.key === k);
+            assert.ok(st.default === st.options[0][0] && st.options.slice(1).every((o) => UNITS.RULES[k] ? UNITS.RULES[k][o[0]] : k === 'lambdaAs'), k + ': the car\'s unit by default, each other one converted');
+        });
+    }
+    // every cylinder's misfires on one gauge: the total and a cell per cylinder, in every layout and the widget
+    const cylSlot = { name: 'Misfires, all cylinders', text: '7', n: 7, u: '', d: 0, cyls: [0, 1, 0, 6, 0, null], names: [1, 2, 3, 4, 5, 6], sc: SCR.scale('x', null, '', { lo: 0, hi: 7 }) };
+    SCR.LAYOUTS.forEach((l) => [false, true].forEach((small) => {
+        const rec = new (require(path.join(kit, 'record')).Recorder)(small ? 384 : 1600, small ? 256 : 520), texts = [], text = rec.text.bind(rec);
+        rec.text = (str, ...a) => { texts.push(String(str)); return text(str, ...a); };
+        SCR.draw(rec, require(path.join(kit, 'themes')).theme('m_tricolour'), require(path.join(kit, 'gauges')), l, [cylSlot, cylSlot, cylSlot, cylSlot, cylSlot, cylSlot],
+            small ? { x: 35, y: 26, w: 314, h: 204 } : { x: 24, y: 52, w: 1552, h: 460 }, small, -1, require(path.join(kit, 'text-layout')).fitText);
+        const w = texts.join(' ');
+        assert.ok(/\b6\b/.test(w) && /-/.test(w) && (small || /\b7\b/.test(w)), l.id + (small ? ' widget' : '') + ': the cylinders\' counts' + (small ? '' : ' and the total') + ' (' + w.slice(0, 120) + ')');
+    }));
     // every layout draws, full screen and as the widget, with a number, a text, no data and an empty gauge
     const { Recorder } = require(path.join(kit, 'record'));
     const G = require(path.join(kit, 'gauges')), { theme } = require(path.join(kit, 'themes')), { fitText } = require(path.join(kit, 'text-layout'));
@@ -441,6 +499,7 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     const wfit = aspec.settings.find((s) => s.key === 'widgetFit');
     assert.ok(wfit && wfit.options.every((o) => SCR.FIT[o[0]]) && SCR.FIT[wfit.default], 'widget: picture size setting');
 
+    function aspecU() { return JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'live_data', 'app.json'), 'utf8')); }
     /* ---------- a new install: its screens and settings ---------- */
     // (SIG: signals.js, from the car signals' checks above)
     assert.ok(SCR.DEFAULTS.length >= 1 && SCR.DEFAULTS.length <= SCR.MAX_SCREENS, 'default screens');
@@ -564,6 +623,10 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(!/\{[^}]*\bDiag\b[^}]*\}\s*=\s*require\('\.\/kit\/diag'\)/.test(appSrc), 'the app does not import Diag');
     assert.ok(!/require\('\.\/kit\/dids'\)/.test(appSrc), 'nor the DID reader on a full link');
     assert.ok(/new ReadOnlyDiag\(/.test(appSrc), 'the app uses the read-only link');
+    // #293: a unit given up on (asleep before the engine started) is asked again every 30 s and when the engine starts,
+    // the engine unit included (it used to stay "not answering" until a scan)
+    assert.ok(/units\.concat\(\[soloDme, soloSlave\]\)\.forEach\(\(u\) => \{\s*if \(!u \|\| u\.demo \|\| !u\.silent \|\| \(!started && Date\.now\(\) - \(wokenT\[u\.addr\] \|\| 0\) < 30000\)\) return;/.test(appSrc)
+        && /u\.silent = false; link\.wake\(u\.addr\);/.test(appSrc) && /started = running && !wasRunning/.test(appSrc), 'silent units asked again: every 30 s, and when the engine starts');
 
     console.log('live data tests passed');
 }

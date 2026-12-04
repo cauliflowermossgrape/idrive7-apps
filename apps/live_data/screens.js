@@ -11,6 +11,8 @@
  *            the values seen so far
  *   DEFAULTS the screens a new install starts with: made of car signals only, so they work on any car
  */
+const UNITS = require('./units');
+
 const LAYOUTS = [
     { id: 'dial2', name: 'Dial + 2 numbers', slots: ['dial', 'num', 'num'] },
     { id: 'dial3', name: 'Dial + 3 numbers', slots: ['dial', 'num', 'num', 'num'] },
@@ -60,6 +62,7 @@ const BY_USEFUL = {
 const BY_UNIT = {
     '°C': [0, 150], bar: [0, 3, { grow: true }], '%': [0, 100], 'km/h': [0, 260], rpm: RPM, V: [10, 16], l: [0, 60],
     kW: KW, Nm: TQ, 'l/h': [0, 40, { grow: true }], 'l/100 km': [0, 30, { grow: true }], g: [-1.5, 1.5], km: [0, 1000],
+    mpg: [0, 60, { grow: true }],
 };
 /** the smallest 1 / 2 / 2.5 / 5 x 10^n at or above v */
 function niceCeil(v) {
@@ -88,8 +91,20 @@ function scale(key, useful, unit, seen) {
             div: c.div, red: c.red !== undefined ? F(c.red) : undefined,
         };
     }
+    // another unit Settings converts to (psi, lb-ft, hp, mph, gal ...): the scale in the car's unit, its ends rounded
+    // out to round numbers; mpg runs the other way round from l/100 km: its own scale, or from the values seen
+    const conv = UNITS.back(unit);
+    if (conv && !conv.inverse && conv.base !== unit) {
+        const to = (x) => x * conv.k + conv.o, from = (x) => (x - conv.o) / conv.k;
+        const c = scale(key, useful, conv.base, seen ? { lo: from(seen.lo), hi: from(seen.hi) } : null);
+        const step = niceCeil((to(c.max) - to(c.min)) / 10), lo = Math.floor(to(c.min) / step + 1e-9) * step, hi = Math.ceil(to(c.max) / step - 1e-9) * step;
+        return {
+            min: lo, max: hi, zones: c.zones.map((z) => ({ from: to(z.from), to: z.to === c.max ? hi : to(z.to), color: z.color })),
+            div: c.div, red: c.red !== undefined ? to(c.red) : undefined,
+        };
+    }
     const sig = /^sig:/.test(key || '') ? key.slice(4) : null;
-    const s = (sig && BY_SIGNAL[sig]) || (useful && BY_USEFUL[useful]) || BY_UNIT[unit] || null;
+    const s = conv && conv.inverse ? BY_UNIT[unit] || null : (sig && BY_SIGNAL[sig]) || (useful && BY_USEFUL[useful]) || BY_UNIT[unit] || null;
     let min, max;
     const o = (s && s[2]) || {};
     if (s) {
@@ -153,13 +168,30 @@ function draw(cv, t, G, L, slots, box, small, hl, fit) {
     boxes(L, box.x, box.y, box.w, box.h, small).forEach((b, i) => {
         const s = slots[i] || { empty: true };
         // a text (gear 'D4', 'standing' ...) shows as a number would, whatever the gauge
-        const kind = s.empty ? 'empty' : !isNum(s.n) && s.text && !s.dim ? 'num' : L.slots[i];
+        // every cylinder's misfires: their cells, whatever the gauge
+        const kind = s.empty ? 'empty' : s.cyls && isNum(s.n) ? 'cyls' : !isNum(s.n) && s.text && !s.dim ? 'num' : L.slots[i];
         (small ? SMALL : FULL)[kind](cv, t, G, s, b, fit, i);
         if (i === hl) cv.strokeRoundRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 8, 3, t.sel || t.accent);
     });
 }
 
 const valueOf = (s) => (isNum(s.n) ? s.n : null);
+/** a cylinder well ahead of the others: 5 or more, and at least 3 times the cylinders' median */
+function standsOut(c, cyls) {
+    const v = cyls.filter(isNum).sort((a, b) => a - b), med = v.length ? v[Math.floor((v.length - 1) / 2)] : 0;
+    return isNum(c) && c >= 5 && c >= 3 * med;
+}
+/** a cell per cylinder in (x, y, w, h): its number over its count (names: the cylinders' numbers; small: the count only) */
+function cylCells(cv, t, G, s, x, y, w, h, small) {
+    const n = s.cyls.length, gap = small ? 4 : 8, cw = (w - gap * (n - 1)) / n;
+    s.cyls.forEach((c, i) => {
+        const cx = x + i * (cw + gap), hit = standsOut(c, s.cyls), name = String((s.names && s.names[i]) || i + 1);
+        cv.roundRect(cx, y, cw, h, small ? 5 : 8, G.withAlpha(hit ? t.warn : t.track, hit ? 0.25 : 0.9));
+        const cz = Math.max(12, Math.round(Math.min(small ? 26 : 56, cw * 0.42, h * (small ? 0.62 : 0.42))));
+        if (!small) cv.text((cw > 84 ? 'Cyl ' : '') + name, cx + cw / 2, y + Math.min(30, h * 0.36), Math.min(22, Math.max(14, Math.round(cw * 0.26))), t.dim, { align: 'center', font: 'bold' });
+        cv.text(isNum(c) ? String(c) : '-', cx + cw / 2, small ? y + h / 2 + cz * 0.36 : y + h - Math.max(6, h * 0.14), cz, !isNum(c) ? t.dim : hit ? t.warn : t.text, { align: 'center', font: 'num' });
+    });
+}
 const FULL = {
     empty(cv, t, G, s, b, fit, i) {
         G.panel(cv, t, b.x, b.y, b.w, b.h, 'Gauge ' + (i + 1));
@@ -180,6 +212,14 @@ const FULL = {
             step: step / 2, scale: { every: step, div: s.sc.div, decimals: s.sc.div ? 0 : step % 1 ? 1 : 0 }, peak: s.peak,
             ramp: 'hot', limit: s.sc.red !== undefined ? s.sc.red : s.sc.max,
         });
+    },
+    // the total big, a cell per cylinder below it
+    cyls(cv, t, G, s, b, fit) {
+        G.panel(cv, t, b.x, b.y, b.w, b.h, fit(cv, s.name, 26, b.w - 36, { font: 'bold' }));
+        const ch = Math.max(44, Math.min(150, b.h * 0.42)), big = Math.max(34, Math.min(110, b.h - ch - 90));
+        const tw = cv.text(numText(s), b.x + 18, b.y + 52 + big * 0.8, big, s.n === 0 ? t.text : s.cyls.some((c) => standsOut(c, s.cyls)) ? t.warn : t.text, { font: 'num' });
+        if (b.w - tw > 180) cv.text('total', b.x + 30 + tw, b.y + 52 + big * 0.8, 24, t.dim);
+        cylCells(cv, t, G, s, b.x + 18, b.y + b.h - 16 - ch, b.w - 36, ch, false);
     },
     num(cv, t, G, s, b, fit) {
         const name = fit(cv, s.name, 26, b.w - 36, { font: 'bold' });
@@ -222,6 +262,11 @@ function bigNumber(cv, t, s, x, y, w, size, fit, align) {
 }
 const SMALL = {
     empty() {},
+    cyls(cv, t, G, s, b, fit) {
+        label(cv, t, G, s.name, b.x, b.y + 16, b.w, fit);
+        const h = Math.max(22, Math.min(64, b.h - 28));
+        cylCells(cv, t, G, s, b.x, b.y + 24 + Math.max(0, (b.h - 28 - h) / 2), b.w, h, true);
+    },
     dial(cv, t, G, s, b, fit) {
         const r = Math.min(b.w / 2 - 4, b.h / 2 - 6), cx = b.x + b.w / 2, cy = b.y + b.h / 2 - 2;
         G.radial(cv, t, cx, cy, r, {

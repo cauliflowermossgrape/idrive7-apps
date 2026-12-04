@@ -73,15 +73,39 @@ function shiftsPage(cv, t, s) {
 }
 
 /* ---------- Pull ---------- */
+/**
+ * The gear colours between the title's end (x0) and the panel's right edge (x1), right-aligned: 'gear 1' ...,
+ * or only the numbers when that doesn't fit (an 8- or 9-speed gearbox: #300), smaller still if need be.
+ */
+function pullLegend(cv, t, gl, x0, x1) {
+    if (!gl.length) return;
+    const fit = (name, size) => {
+        const ws = gl.map((g) => 22 + cv.textWidth(name(g), size) + 16);
+        return { ws, total: ws.reduce((a, b) => a + b, 0) - 16 };
+    };
+    let name = (g) => 'gear ' + g, size = 16, f = fit(name, size);
+    if (f.total > x1 - x0) { name = (g) => String(g); f = fit(name, size); }
+    if (f.total > x1 - x0) { size = 14; f = fit(name, size); }
+    let x = Math.max(x0, x1 - f.total);
+    gl.forEach((g, i) => {
+        cv.roundRect(x, 76, 16, 16, 4, gc(g));
+        cv.text(name(g), x + 22, 90, size, t.text);
+        x += f.ws[i];
+    });
+}
+
 function pullPage(cv, t, s) {
     const cur = s.curves, gl = Object.keys(cur).map(Number).filter((g) => cur[g].length > 1).sort((a, b) => a - b);
-    G.panel(cv, t, 24, 44, 1100, 468, 'How hard the car pulls in each gear');
+    const TITLE = 'How hard the car pulls in each gear';
+    G.panel(cv, t, 24, 44, 1100, 468, TITLE);
     let top = 0.2; gl.forEach((g) => cur[g].forEach((p) => { top = Math.max(top, p[1]); }));
     top = Math.ceil(top * 10 + 0.5) / 10;
-    G.chart(cv, t, 40, 100, 1068, 350, { padTop: 26, xMin: 1000, xMax: 7500, xStep: 1000, xFmt: (v) => v / 1000 + 'k', xUnit: 'rpm', yMin: 0, yMax: top, yStep: top > 0.6 ? 0.2 : 0.1,
-        yFmt: (v) => v.toFixed(1), yUnit: 'g', series: gl.map((g) => ({ pts: cur[g], color: gc(g), width: 3 })),
+    // (no '1k' under the axis: it would sit on the '0.0'; the g unit above the axis, clear of the top label: #300)
+    const c = G.chart(cv, t, 40, 100, 1068, 350, { padTop: 26, xMin: 1000, xMax: 7500, xStep: 1000, xFmt: (v) => (v > 1000 ? v / 1000 + 'k' : ''), xUnit: 'rpm', yMin: 0, yMax: top, yStep: top > 0.6 ? 0.2 : 0.1,
+        yFmt: (v) => v.toFixed(1), series: gl.map((g) => ({ pts: cur[g], color: gc(g), width: 3 })),
         empty: 'Pull through the gears under load: one line per gear appears' });
-    gl.forEach((g, i) => { cv.roundRect(560 + i * 90, 76, 16, 16, 4, gc(g)); cv.text('gear ' + g, 582 + i * 90, 90, 16, t.text); });
+    cv.text('g', c.px - 8, c.py - 16, 14, t.dim, { align: 'right', font: 'bold' });
+    pullLegend(cv, t, gl, 24 + 18 + cv.textWidth(TITLE, 26, { font: 'bold' }) + 28, 1108);
     cv.text('Higher line: the car pushes you harder. A gear\'s line ends where the gearbox shifted up.', 48, 494, 17, t.dim);
 
     G.panel(cv, t, 1140, 44, 436, 468, 'Strongest pull');

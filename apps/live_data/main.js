@@ -63,6 +63,7 @@ const { ECU } = require('./kit/ecus');
 const pack = require('./kit/pack');
 const STD = require('./std');
 const USEFUL = require('./useful');
+const UNITS = require('./units');
 const SIG = require('./signals');
 const SCR = require('./screens');
 const TRIPS = require('./trips');
@@ -126,12 +127,19 @@ mgu.run({
         link.init().catch((e) => log.warn('diagnostic link: ' + e));
         const useDemo = () => settings.get('demo') === 'on' || (settings.get('demo') === 'auto' && !link.available);
         const details = () => !!settings.get('details');
-        // temperatures are read and kept in °C; shown in °F when Settings says so
-        const fahrenheit = () => settings.get('tempUnit') === 'f';
-        const shownUnit = (u) => (u === '°C' && fahrenheit() ? '°F' : u);
-        const shownTemp = (v) => (v && typeof v.n === 'number' && v.u === '°C' && fahrenheit() ? Object.assign({}, v, { n: v.n * 1.8 + 32, u: '°F' }) : v);
-        const formatShown = (x, f) => (x && !x.why && typeof x.value === 'number' && f && f.u === '°C' && fahrenheit()
-            ? format(Object.assign({}, x, { value: x.value * 1.8 + 32, text: undefined }), Object.assign({}, f, { u: '°F' })) : format(x, f));
+        // values are read and kept in the car's units (°C, bar, Nm, kW, km, l ...) and shown in the ones Settings names
+        // (units.js); AFR from lambda by the fuel: a diesel's engine unit is a DDE
+        const U = UNITS.units((k) => settings.get(k), () => { const e = engineUnit(); return !!(e && /^DDE/i.test(e.sgbd || '')); });
+        const shownUnit = (u) => U.unit(u);
+        /** a value { n, u } in the shown unit, d its decimals there (d: the item's, in the car's unit); it: its entry (lambda) */
+        const inUnits = (v, it, d) => (v && typeof v.n === 'number' && !v.raw && !v.bad ? U.shown(Object.assign({}, v, { d: v.d != null ? v.d : d }), it) : v);
+        const formatShown = (x, f) => {
+            if (!x || x.why || typeof x.value !== 'number' || !f) return format(x, f);
+            const v = U.shown({ n: x.value, u: f.u });
+            return v.u === f.u ? format(x, f) : format(Object.assign({}, x, { value: v.n, text: undefined }), Object.assign({}, f, { u: v.u }));
+        };
+        /** a number with its unit as text, in the shown unit: 12.3 km -> "7.6 mi" */
+        const unitText = (n, u, d) => { const v = U.shown({ n, u, d }); return v.n.toFixed(v.d) + (v.u ? ' ' + v.u : ''); };
 
         /* ---------- state ---------- */
         const UNITS_FILE = path.join(ctx.dataDir, 'units.json');
@@ -218,15 +226,25 @@ mgu.run({
                 relayout();
             }, () => { cylPending = false; });
         }
-        let slaveWokenT = 0;
+        const wokenT = {};
+        let wasRunning = false;
         setInterval(() => {
             try {
                 if (!useDemo() && link.available) twin.detect().then(twinCheck, () => {});
                 twinCheck();
                 cylCheck();
-                // the second unit without a scan, given up on after misses in a row (asleep while the ignition came
-                // on): asked again every 30 s, as a scan would (the master's own unit is woken by a scan)
-                if (soloSlave && soloSlave.silent && Date.now() - slaveWokenT > 30000) { slaveWokenT = Date.now(); soloSlave.silent = false; link.wake(0x13); changed(); }
+                // a unit given up on after misses in a row (asleep while the ignition came on, or before the engine
+                // started): asked again every 30 s, and at once when the engine starts. Waking only lets it be asked:
+                // the reads themselves still happen only while a page, the widget or the trip computer wants them
+                // (#293: the engine unit stayed "not answering" with the engine running, until a scan)
+                const running = engineOn(), started = running && !wasRunning;
+                wasRunning = running;
+                units.concat([soloDme, soloSlave]).forEach((u) => {
+                    if (!u || u.demo || !u.silent || (!started && Date.now() - (wokenT[u.addr] || 0) < 30000)) return;
+                    if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started)' : '(then every 30 s while it doesn\'t answer)'));
+                    wokenT[u.addr] = Date.now(); u.silent = false; link.wake(u.addr);
+                    changed();
+                });
             } catch (e) { log.warn('engine units: ' + e); }
         }, 5000);
         /** the second engine unit (0x13) of a twin-unit engine, scanned or not; null on any other car and on demo data */
@@ -300,13 +318,21 @@ mgu.run({
             const index = {};
             rowsOf(u, true).forEach((row) => { index[row.key + '/' + row.field] = row; });
             const find = (c) => index[c.indexOf('/') > 0 ? c : c + '/0'];
-            u.useful = groups.map((g) => ({
-                group: g.group,
-                items: g.items.filter(fits).map((item) => {
+            u.useful = groups.map((g) => {
+                const items = g.items.filter(fits).map((item) => {
+                    if (item.all) return { item, cands: [], parts: null, members: [] };
                     const cands = (item.c || []).map(find).filter(Boolean), parts = item.minus ? item.minus.map(find) : null;
                     return (parts ? parts.every(Boolean) : cands.length) ? { item, cands, parts } : null;
-                }).filter(Boolean),
-            })).filter((g) => g.items.length);
+                }).filter(Boolean);
+                // an "all" entry (every cylinder's misfires): the entries before it whose name starts with its prefix,
+                // read as its parts; one with fewer than two of them is left out
+                items.forEach((ur) => {
+                    if (!ur.members) return;
+                    ur.members = items.filter((m) => !m.members && !m.parts && m.item.name.indexOf(ur.item.all) === 0);
+                    ur.parts = ur.members.map((m) => m.cands[0]);
+                });
+                return { group: g.group, items: items.filter((ur) => !ur.members || ur.members.length >= 2) };
+            }).filter((g) => g.items.length);
             return u.useful;
         }
         // could the unit have it? (not refused as missing, OBD PID supported or not known yet)
@@ -338,6 +364,12 @@ mgu.run({
         const usefulRows = (u, ur) => (ur.parts ? ur.parts : [active(u, ur)]).filter(Boolean);
         /** a Useful entry's value: what usefulOne gives (for a "minus" entry the difference of its two) */
         function usefulRaw(u, ur) {
+            // every cylinder's: the total as its number, each cylinder's count in cyls (null: none yet)
+            if (ur.members) {
+                const vs = ur.members.map((m) => usefulRaw(u, m)), cyls = vs.map((v) => (typeof v.n === 'number' ? v.n : null));
+                if (cyls.every((c) => c === null)) return vs[0] || { s: 'absent' };
+                return { n: cyls.reduce((a, c) => a + (c || 0), 0), u: '', cyls, names: ur.members.map((m) => m.item.cyl || '?') };
+            }
             if (ur.parts) {
                 const a = usefulOne(u, ur, ur.parts[0]), b = usefulOne(u, ur, ur.parts[1]);
                 return typeof a.n === 'number' && typeof b.n === 'number' ? { n: a.n - b.n, u: a.u } : typeof a.n === 'number' ? b : a;
@@ -347,9 +379,10 @@ mgu.run({
         const refusal = (r) => (details() ? 'refused: ' + (NRC[r.nrc] || 'NRC ' + hex(r.nrc)) : 'not available');
         /** what a Useful entry shows: { text, dim, warn } */
         function usefulValue(u, ur) {
-            const it = ur.item, v = shownTemp(usefulRaw(u, ur));
+            const it = ur.item, v = inUnits(usefulRaw(u, ur), it, it.d == null ? 2 : it.d);
+            if (v.cyls) return { text: v.n + ' total  ·  ' + v.cyls.map((c) => (c === null ? '-' : c)).join('  ') };
             if (typeof v.n === 'number') {
-                const s = v.n.toFixed(it.d == null ? 2 : it.d);
+                const s = v.n.toFixed(v.d == null ? 2 : v.d);
                 return { text: (/^-0(\.0+)?$/.test(s) ? s.slice(1) : s) + (v.u ? ' ' + v.u : '') };       // no "-0.00"
             }
             if (v.text !== undefined) return { text: v.text };
@@ -361,7 +394,7 @@ mgu.run({
             return { text: '...', dim: true };
         }
         /** where a Useful entry's value comes from: its identifier ('4402', '4205 - 4201') */
-        const usefulSource = (u, ur) => (ur.parts ? ur.item.minus.join(' - ') : ((a) => (a ? a.key + (a.field ? '/' + a.field : '') : ''))(active(u, ur)));
+        const usefulSource = (u, ur) => (ur.members ? ur.parts.map((r) => r.key).join(' ') : ur.parts ? ur.item.minus.join(' - ') : ((a) => (a ? a.key + (a.field ? '/' + a.field : '') : ''))(active(u, ur)));
 
         /** a unit's page: the rows the Show setting lets through */
         function view(u) {
@@ -541,12 +574,12 @@ mgu.run({
         }
         /** what a signal shows: { text, dim } */
         function sigText(it) {
-            const v = shownTemp(sigValue(it));
+            const v = inUnits(sigValue(it), it, it.d == null ? 1 : it.d);
             if (!v) return { text: sigSubs || sigDemo() ? 'no data' : '...', dim: true };
             if (v.bad) return { text: 'no data', dim: true };
             if (v.text !== undefined) return { text: v.text, dim: !!v.dim };
             if (v.raw) return { text: v.x ? '0x' + hex(v.n, 4) : String(v.n) };
-            const s = v.n.toFixed(it.d == null ? 1 : it.d);
+            const s = v.n.toFixed(v.d == null ? 1 : v.d);
             return { text: (/^-0(\.0+)?$/.test(s) ? s.slice(1) : s) + (v.u ? ' ' + v.u : '') };
         }
         const sigSource = (it) => (it.tc ? 'trip computer' : it.calc || it.flow ? 'calculated' : SIG.short(it.i) + '.' + it.f) + (it.q ? '  ·  scale?' : it.raw ? '  ·  raw' : '');
@@ -766,16 +799,16 @@ mgu.run({
         /** a value's number for a gauge: { n, u, d } or null (nothing now, or not a number) */
         function itemNum(x) {
             if (x.isSig) {
-                const v = x.sig && shownTemp(sigValue(x.sig));
-                return v && typeof v.n === 'number' && !v.raw && !v.bad ? { n: v.n, u: v.u || '', d: x.sig.d == null ? 1 : x.sig.d } : null;
+                const v = x.sig && inUnits(sigValue(x.sig), x.sig, x.sig.d == null ? 1 : x.sig.d);
+                return v && typeof v.n === 'number' && !v.raw && !v.bad ? { n: v.n, u: v.u || '', d: v.d == null ? 1 : v.d } : null;
             }
             if (!x.unit) return null;
             if (x.useful) {
-                const v = shownTemp(usefulRaw(x.unit, x.useful));
-                return typeof v.n === 'number' ? { n: v.n, u: v.u || '', d: x.useful.item.d == null ? 2 : x.useful.item.d } : null;
+                const it = x.useful.item, v = inUnits(usefulRaw(x.unit, x.useful), it, it.d == null ? 2 : it.d);
+                return typeof v.n === 'number' ? { n: v.n, u: v.u || '', d: v.d == null ? 2 : v.d, cyls: v.cyls, names: v.names } : null;
             }
             const vals = x.row && state(x.unit.res[x.row.key]) === 'ok' ? valuesOf(x.unit, x.row) : null, y = vals && vals[x.row.field];
-            return y && !y.why && typeof y.value === 'number' ? shownTemp({ n: y.value, u: x.row.e.f[x.row.field].u || '', d: Number.isInteger(y.value) ? 0 : 2 }) : null;
+            return y && !y.why && typeof y.value === 'number' ? inUnits({ n: y.value, u: x.row.e.f[x.row.field].u || '', d: Number.isInteger(y.value) ? 0 : 2 }) : null;
         }
         /** a catalog / standard value's text: { text, dim, warn } */
         function baseValue(u, row) {
@@ -873,6 +906,7 @@ mgu.run({
             if (!tr) traces.set(slot.k, (tr = { t: 0, pts: [] }));
             if (now - tr.t >= TRACE_MS) { tr.t = now; tr.pts.push(n); if (tr.pts.length > TRACE_N) tr.pts.shift(); }
             s.u = ascii(num.u);
+            if (num.cyls) Object.assign(s, { cyls: num.cyls, names: num.names });
             return Object.assign(s, { n: G.hold('scr|' + slot.k, n, 200), d: num.d, peak: p.v, hist: tr.pts, sc: SCR.scale(slot.k, useful, s.u, r) });
         }
         /** gauge i of screen sc shows choice c ([key, fav] or null: none) */
@@ -1468,6 +1502,12 @@ mgu.run({
             const by = (y === undefined ? 52 : y) + 10;
             list.forEach((b) => { bx += G.button(cv, t, bx, by, 0, 38, b.label, b.run, b) + 12; });
         }
+        /** a trip computer readout ({ value, unit, decimals } in the car's units) in the shown unit */
+        const readoutIn = (c) => {
+            if (typeof c.value !== 'number') return c.unit ? Object.assign({}, c, { unit: shownUnit(c.unit) }) : c;
+            const v = U.shown({ n: c.value, u: c.unit, d: c.decimals });
+            return Object.assign({}, c, { value: v.n, unit: v.u, decimals: v.d });
+        };
         function drawTrips(cv, t, pg) {
             const now = Date.now(), cur = tc.cur, last = tc.trips[tc.trips.length - 1], tr = cur || last, cu = currency();
             if (pg.p === 1) { drawTotals(cv, t, now, cu); return; }
@@ -1484,10 +1524,10 @@ mgu.run({
                     { label: 'Cost', value: cost, unit: cost === null ? '' : cu, decimals: 2 },
                     { label: 'Time', text: dur(time), unit: 'h' },
                     { label: 'Average speed', value: time > 60000 ? tr.km / (time / 3600000) : null, unit: 'km/h', decimals: 0 },
-                ].forEach((c, i) => G.readout(cv, t, 48 + i * 254, 108, Object.assign({ size: 54, labelSize: 18 }, c)));
-                const notes = ['standing ' + f2(tr.lIdle) + ' l', 'top speed ' + Math.round(tr.vmax) + ' km/h'];
-                if (tr.odo0 !== null) notes.push('odometer ' + tr.odo0 + ' - ' + tr.odo1 + ' km');
-                if (tr.tank0 !== null) notes.push('tank ' + tr.tank0 + ' - ' + tr.tank1 + ' l');
+                ].map(readoutIn).forEach((c, i) => G.readout(cv, t, 48 + i * 254, 108, Object.assign({ size: 54, labelSize: 18 }, c)));
+                const notes = ['standing ' + unitText(tr.lIdle, 'l', 2), 'top speed ' + unitText(tr.vmax, 'km/h', 0)];
+                if (tr.odo0 !== null) notes.push('odometer ' + unitText(tr.odo0, 'km', 0) + ' - ' + unitText(tr.odo1, 'km', 0));
+                if (tr.tank0 !== null) notes.push('tank ' + unitText(tr.tank0, 'l', 0) + ' - ' + unitText(tr.tank1, 'l', 0));
                 if (details()) {
                     const src = cur ? Object.keys(cur.src) : (tr.src || '').split('+').filter(Boolean);
                     notes.push(src.length ? 'fuel from the ' + src.map((x) => (x === 'signal' ? 'car signal' : x)).join(' and ') : 'no fuel figure yet');
@@ -1512,7 +1552,8 @@ mgu.run({
             const cur = tc.cur, row = (name, x) => {
                 if (!x || !x.n) return [name, '0', '--', '--', '--', '--'];
                 const avg = TRIPS.per100(x.km, x.l);
-                return [name, String(x.n), f1(x.km) + ' km', f2(x.l) + ' l', avg === null ? '--' : f1(avg), x.cost === null ? '--' : f2(x.cost) + ' ' + cu];
+                return [name, String(x.n), unitText(x.km, 'km', 1), unitText(x.l, 'l', 2), avg === null ? '--' : U.shown({ n: avg, u: 'l/100 km', d: 1 }).n.toFixed(1),
+                    x.cost === null ? '--' : f2(x.cost) + ' ' + cu];
             };
             const rows = [
                 row('This trip', cur ? { n: 1, km: cur.km, l: cur.l, cost: tc.cost(cur) } : null),
@@ -1523,7 +1564,7 @@ mgu.run({
                 row('All recorded' + (tc.all.since ? ' (since ' + day(tc.all.since) + ' ' + new Date(tc.all.since).getFullYear() + ')' : ''), tc.total('all', now)),
             ];
             G.table(cv, t, 48, 108, 1504, [{ label: '', w: 470 }, { label: 'Trips', w: 130, align: 'right' }, { label: 'Distance', w: 220, align: 'right' },
-                { label: 'Fuel', w: 200, align: 'right' }, { label: 'l/100 km', w: 200, align: 'right' }, { label: 'Cost', w: 284, align: 'right' }], rows, { rowH: 36, size: 24 });
+                { label: 'Fuel', w: 200, align: 'right' }, { label: shownUnit('l/100 km'), w: 200, align: 'right' }, { label: 'Cost', w: 284, align: 'right' }], rows, { rowH: 36, size: 24 });
             G.panel(cv, t, 24, 364, 1552, 148, 'Fuel price');
             titleButtons(cv, t, 'Fuel price', [{ label: 'Change', run: openPrice, key: 'price' }], 364);
             G.readout(cv, t, 48, 414, { text: tc.price ? tc.price.toFixed(2) : 'not set', unit: tc.price ? cu + ' a litre' : '', size: 56 });
@@ -1696,7 +1737,7 @@ mgu.run({
         if (ui.isVisible('MAIN')) maybeAuto();
         settings.onChange((key) => {
             // the ranges, peaks and traces so far are in the unit shown before
-            if (key === 'tempUnit') { ranges.clear(); peaks.clear(); traces.clear(); }
+            if (UNITS.KEYS.indexOf(key) >= 0) { ranges.clear(); peaks.clear(); traces.clear(); }
             if (key === 'hunter' || key === 'advanced') { pagesCache = null; hunterSync(); }
             relayout();
         });
