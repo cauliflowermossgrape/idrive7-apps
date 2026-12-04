@@ -63,7 +63,11 @@ mgu.run({
 
         /* ---------- the outside air: temperature (sent on change), pressure from the engine unit ---------- */
         const air = { c: null, kPa: null, pT: 0 };
-        const airMode = () => (CORR[settings.get('air')] ? settings.get('air') : settings.get('air') === 'off' ? 'off' : 'sae');
+        const airMode = () => (CORR[settings.get('air')] ? settings.get('air') : 'off');
+        const full = () => settings.get('calc') === 'full';
+        let shown = false;          // the Dyno screen is on: the only time the engine unit is asked for the pressure
+        if (ui.onVisible) ui.onVisible((name, v) => { if (name === 'MAIN') shown = !!v; });
+        if (ui.isVisible && ui.isVisible('MAIN')) shown = true;
         ctx.signals.watch('de.bmw.infrastructure.EnvironmentalInformation', '1', {
             // 0.5 deg C per bit from -40, 255 = no value (as Drag Timer, Car Vitals)
             ExteriorTemperature: (v) => { const raw = v && v.temperatureExterior; if (typeof raw === 'number' && raw !== 255) air.c = raw * 0.5 - 40; },
@@ -73,8 +77,9 @@ mgu.run({
         const baroCfg = (ctx.spec.config && ctx.spec.config.baro) || [], baroEcu = (ctx.spec.config && ctx.spec.config.baroEcu) || 18;
         let link = null, rd = null, baroBusy = false, baroFails = 0, baroNext = Date.now() + 15000;
         async function readBaro() {
-            // not with the setting off, not in the demo, never during a pull or while the car speeds up (one may start)
-            if (airMode() === 'off' || car.data().demo || baroBusy || Date.now() < baroNext || !baroCfg.length) return;
+            // not with the setting off, not in the demo, only while the Dyno screen shows (it changes slowly; control unit
+            // reads are kept to visible pages), never during a pull or while the car speeds up (one may start)
+            if (airMode() === 'off' || !shown || car.data().demo || baroBusy || Date.now() < baroNext || !baroCfg.length) return;
             if (pull || (G.isNum(car.data().gLong) && car.data().gLong > 0.08)) return;
             baroBusy = true;
             try {
@@ -92,8 +97,9 @@ mgu.run({
             const cf = mode === 'sae' ? Phys.sae(a.c, a.kPa) : mode === 'din' ? Phys.din(a.c, a.kPa) : null;
             return {
                 m: settings.get('weight'), loss: settings.get('loss'), cda: CDA[settings.get('body')] || 0.65, crr: CRR,
-                rho: Phys.airDensity(a.c, a.kPa), accel: settings.get('accel') === 'sensor' ? 'sensor' : 'wheel',
-                inertia: settings.get('inertia') === 'off' ? null : Phys.inertia(engine.profile()), cf, air: a, mode,
+                // Calculation: 'full' (1.7's model) or 'classic' (the sensor alone, no spinning parts, as before)
+                rho: Phys.airDensity(a.c, a.kPa), accel: full() ? 'fused' : 'sensor', calc: full() ? 'full' : 'classic',
+                inertia: full() ? Phys.inertia(engine.profile()) : null, cf, air: a, mode,
             };
         }
 
@@ -101,7 +107,7 @@ mgu.run({
         let pull = null;            // { segs: [{k, pts: []}], start, pre }
         const recent = [];          // the last seconds' samples: the cruise before a pull (its road slope), the live power
         let live = { power: null, state: 'idle' };
-        let lastRun = null, lastT = 0, cleared = false;     // cleared: Reset on the Peak panel, until the next pull
+        let lastRun = null, cleared = false;     // cleared: Reset on the Peak panel, until the next pull
 
         function finishPull() {
             const p = pull; pull = null;
@@ -127,13 +133,12 @@ mgu.run({
             return Object.assign(r, {
                 at: start, weight: o.m, loss: o.loss, v0: pts[0].v, v1: pts[pts.length - 1].v,
                 // how: 2 = this model (wheel speed or sensor, spinning parts, slope, air); runs before it have none
-                method: 2, accel: o.accel, inertia: !!o.inertia, corr: o.cf ? o.mode : null, airC: o.air.c, airKPa: o.air.kPa,
+                method: 2, calc: o.calc, accel: r.accel, inertia: !!o.inertia, corr: o.cf ? o.mode : null, airC: o.air.c, airKPa: o.air.kPa,
             });
         }
 
+        // every arrival is a sample (speed 10 times a second, the sensor and rpm 50): the model fits the speed at each one
         car.onSample((d, t) => {
-            if (t - lastT < 20) return;
-            lastT = t;
             if (!G.isNum(d.rpm) || !G.isNum(d.speed) || !G.isNum(d.gLong)) return;
             const s = { t, rpm: d.rpm, v: d.speed, g: d.gLong, ecu: G.isNum(d.torque) ? d.torque : null };
             recent.push(s);
@@ -255,7 +260,7 @@ mgu.run({
                 // how it was measured: the correction to standard air, the road, what the engine unit's torque implies
                 if (cur && cur.method === 2) {
                     const how = [cur.corr ? cur.corr.toUpperCase() + ' x' + cur.cf.toFixed(3) : 'uncorrected',
-                        cur.accel === 'sensor' ? 'sensor' : cur.slopeKnown ? 'slope ' + (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) + '%' : 'flat (slope ?)',
+                        cur.accel === 'sensor' ? 'as before 1.7' : cur.slopeKnown ? 'slope ' + (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) + '%' : 'flat (slope ?)',
                         G.isNum(cur.ecuLoss) ? 'ECU: ' + Math.round(cur.ecuLoss) + '% loss' : null].filter(Boolean).join(' · ');
                     cv.text(how, 1192, 458 + ex, 18, t.dim, { literal: true });
                 }
@@ -287,7 +292,7 @@ mgu.run({
                 cv.text(G.fmt(tq(r.peakT), tUnit()[2]) + ' ' + tU() + ' @ ' + r.peakTrpm, cols[2], y, 24, t.accent2, { font: 'bold' });
                 cv.text(Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h', cols[3], y, 24, t.text);
                 cv.text(r.weight + ' kg · ' + r.loss + '%  ·  wheels ' + Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU()
-                    + (r.method === 2 ? (r.corr ? '  ·  ' + r.corr.toUpperCase() : '') : '  ·  old method'), cols[4], y, 22, t.dim);
+                    + (r.method === 2 && r.calc === 'full' ? '  ·  1.7 model' : '') + (r.method === 2 && r.corr ? '  ·  ' + r.corr.toUpperCase() : ''), cols[4], y, 22, t.dim);
                 if (isBase) cv.text('Baseline', cols[5], y, 22, t.text, { font: 'bold', spacing: 0.3 });
             });
         }
