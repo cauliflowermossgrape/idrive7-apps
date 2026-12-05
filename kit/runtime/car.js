@@ -13,6 +13,7 @@
  * list the interfaces (see SIGNALS below for the exact entries).
  * Demo: setting "demo" = auto (until the car answers) / on / off.
  * data().stage = the selector position 'P' / 'R' / 'N' / 'D' (gearbox signal), else undefined.
+ * 'clusterGear' (with 'gear'): the gear the cluster shows as well, a manual's only one (#301); data().gearFrom 'cluster'.
  * data().condition = BMW's vehicle state number ('condition' group; 10 = drive-ready), else undefined;
  * data().conditionKnown = false while the last state sent isn't one of those (e.g. 15, no value).
  */
@@ -37,9 +38,7 @@ const stageOf = (x) => STAGES[x];
 // 5 = WOHNEN (living, no ignition), 7 = PRUEFEN_ANALYSE_DIAGNOSE (ignition on), 8 = drive
 // readiness starting, 10 = FAHREN (drive-ready / READY, also with the engine off on a hybrid),
 // 12 = drive readiness ending; 15 = no value.
-const CONDITIONS = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5,
-    PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
-const conditionOf = (x) => { const n = typeof x === 'number' ? x : CONDITIONS[x]; return n >= 1 && n <= 12 ? n : undefined; };
+const { conditionOf } = require('./condition');
 /**
  * DataPowerTrain2.statusGearSelectionDrive: P / R / N and the engaged gear in one enum, names or
  * wire numbers (N = 1, R = 2, P = 3, NP = 4, _1 = 5 ... _9 = 13) -> { stage, gear } or undefined.
@@ -55,6 +54,25 @@ function selectionOf(x) {
     return undefined;                                               // initialising / invalid
 }
 
+/**
+ * The gear the cluster shows (de.bmw.powertrain.Powertrain dataDisplayGearboxSecure; the head unit's catalog names its
+ * parts dummy1..8): dummy1 the gear (_1_P_GANG .. _9_P__GANG = 1..9, 0 blank, 15 no value), dummy4 the position
+ * (P = 1, R = 2, N = 3, D = 4, 0 off, 7 no value). A manual's gear comes only from here (no gearbox unit, the engine
+ * unit sends it for the cluster, issue #301); BMW's own car-data app reads it too. -> { stage, gear } or undefined.
+ */
+const DISPLAY_POS = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+function displayGearOf(v) {
+    if (!v || typeof v !== 'object') return undefined;
+    const g = v.dummy1 !== undefined ? v.dummy1 : v.displayGear, pos = DISPLAY_POS[v.dummy4 !== undefined ? v.dummy4 : v.displayPositionGearbox];
+    const m = /^_(\d)_P_+GANG$/.exec(String(g));
+    const n = typeof g === 'number' ? (g >= 1 && g <= 9 ? g : undefined) : m ? Number(m[1]) : undefined;
+    if (pos === 'R') return { stage: 'R', gear: -1 };
+    if (pos === 'P' || pos === 'N') return { stage: pos, gear: 0 };
+    if (n !== undefined) return { stage: pos, gear: n };
+    return undefined;
+}
+const DISPLAY_GEAR = ['de.bmw.powertrain.Powertrain', 'dataDisplayGearboxSecure'];
+
 // app.json "signals" entries per group (copy into the app)
 const SIGNALS = {
     rpm: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2'],
@@ -64,6 +82,7 @@ const SIGNALS = {
     gear: ['de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', 'DataPowerTrain2'],
     torque: ['de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2'],
     condition: ['de.bmw.infrastructure.VehicleCondition', 'VehicleCondition'],
+    clusterGear: DISPLAY_GEAR,
 };
 
 /* No engine runs below this. A hybrid's engine stopping leaves its last value of the run-down as
@@ -152,17 +171,34 @@ class Car {
                 if (sel.stage !== undefined) put('stage', sel.stage);
                 put('gear', sel.gear); this.selOwns = true;
             });
+            // the cluster's own gear (a manual's only one), for apps that ask for it (group 'clusterGear', app.json signals
+            // SIGNALS.clusterGear, "_optional"; not for one with its own Powertrain watch: one watch per interface):
+            // after the gearbox's own fields, before the engine unit's read (gearSource) and the guess
+            if (groups.includes('clusterGear')) {
+                const dispSeen = [];
+                add(DISPLAY_GEAR[0], DISPLAY_GEAR[1], (v) => {
+                    const x = displayGearOf(v);
+                    const key = v && JSON.stringify([v.dummy1, v.dummy4]);
+                    if (dispSeen.length < 16 && dispSeen.indexOf(key) < 0) { dispSeen.push(key); this.log.info('cluster gear: ' + key + ' -> ' + (x ? (x.stage || '') + x.gear : 'none')); }
+                    this.display = x; if (x) this.lastCar = Date.now();
+                });
+            }
         }
         // (conditionKnown: false while the car's last state was one this table doesn't know, "no value" 15 among them;
         // condition then keeps the last known one. Each new raw state logged once, so a log shows what a car sends.)
         const condSeen = [];
-        if (groups.includes('condition')) add('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', (v) => {
+        // (both copies: some cars send only the one without a CRC)
+        const onCondition = (v) => {
             const raw = v && v.statusConditionVehicle, n = conditionOf(raw);
             if (raw === undefined || raw === null) return;
             if (condSeen.length < 16 && condSeen.indexOf(String(raw)) < 0) { condSeen.push(String(raw)); this.log.info('vehicle state: ' + JSON.stringify(raw) + (n === undefined ? ' (not known)' : '')); }
             this.live.conditionKnown = n !== undefined;
             put('condition', n);
-        });
+        };
+        if (groups.includes('condition')) {
+            add('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', onCondition);
+            add('de.bmw.infrastructure.VehicleCondition', 'vehicleConditionNoCrc', onCondition);
+        }
         // negative torque (engine braking while the rpm falls) counts as 0
         if (groups.includes('torque')) add('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); });
         Object.keys(extra || {}).forEach((iface) => Object.keys(extra[iface]).forEach((f) => add(iface, f, extra[iface][f])));
@@ -225,8 +261,10 @@ class Car {
         const d = Object.assign({}, src, { demo: this.demoActive });
         if (d.gear === undefined && !this.demoActive) {
             // a gear from elsewhere (the app's gearSource(), e.g. the engine unit's own on a manual, #209), else the guess
-            const g = typeof this.gearSource === 'function' ? this.gearSource() : null;
-            if (typeof g === 'number' && g >= 1) { d.gear = g; d.gearFrom = 'engine'; } else { d.gear = this.guessed; d.gearGuessed = true; }
+            const x = this.display;
+            const g = x ? null : typeof this.gearSource === 'function' ? this.gearSource() : null;
+            if (x) { d.gear = x.gear; d.gearFrom = 'cluster'; if (d.stage === undefined && x.stage) d.stage = x.stage; }
+            else if (typeof g === 'number' && g >= 1) { d.gear = g; d.gearFrom = 'engine'; } else { d.gear = this.guessed; d.gearGuessed = true; }
         }
         return d;
     }
@@ -246,5 +284,7 @@ Car.SIGNALS = SIGNALS;
 Car.GearGuess = GearGuess;
 Car.selectionOf = selectionOf;
 Car.gearOf = gearOf;
+Car.displayGearOf = displayGearOf;
+Car.DISPLAY_GEAR = DISPLAY_GEAR;
 Car.conditionOf = conditionOf;
 module.exports = Car;

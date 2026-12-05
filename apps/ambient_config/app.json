@@ -2,7 +2,7 @@
   "id": "ambient_config",
   "title": "Ambient config",
   "description": "Any colour on the ambient light, animations, and a look for each driving mode",
-  "version": "2.8.11",
+  "version": "2.8.13",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -260,6 +260,14 @@
       "type": "bool",
       "default": false,
       "hidden": true
+    },
+    {
+      "key": "strobeLeverPulls",
+      "label": "Quick flasher pulls that start the strobe",
+      "type": "choice",
+      "default": "3",
+      "hidden": true,
+      "options": [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]
     },
     {
       "key": "strobeRate",

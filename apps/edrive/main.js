@@ -62,7 +62,8 @@ const { RangeModel, curve, powerCheck, powerTrusted } = require('./range');
 const startLive = require('./live');
 const startBattery12 = require('./battery12');
 const { linkQueue } = require('./linkqueue');
-const Car = require('./kit/car');
+const { watchCondition, isParked } = require('./kit/condition');
+const { BatteryControl } = require('./batterycontrol');
 
 const W = 1600, H = 520;
 const GO = '#2fd27a';
@@ -158,6 +159,10 @@ class Demo {
 const SHARED = '/tmp/mgu-edrive.json', WANTED = '/tmp/mgu-edrive-wanted.json', BG_READ_MS = 10000, BG_WANTED_MS = 5000;
 function background(bg) {
     const { settings, log } = bg;
+    // Battery Control at every start (setting bcAtStart, off by default; batterycontrol.js): runs on whether or not the
+    // app is opened, and on a car whose battery reads are off here
+    const bc = new BatteryControl({ signals: bg.signals, log, settings }).start();
+    watchCondition(bg.signals, log, (n) => bc.state(n));
     const cfg = Object.assign({ ecu: 7, soc: [] }, (bg.spec.config && bg.spec.config.battery) || {});
     let st = {};
     try { st = JSON.parse(fs.readFileSync(path.join(bg.dataDir, 'battery.json'), 'utf8')) || {}; } catch (e) { /* first run */ }
@@ -169,9 +174,8 @@ function background(bg) {
     const reader = new DidReader(diag, { ecu: cfg.ecu });
     Object.assign(reader.pick, st.pick || {});
     let left = false, busy = false, said = false, stopped = false;
-    Promise.resolve(bg.signals.watch('de.bmw.infrastructure.VehicleCondition', '1', {
-        VehicleCondition: (v) => { const n = Car.conditionOf(v && v.statusConditionVehicle); if (n !== undefined) left = n <= 3; },
-    }, log)).catch(() => { /* read anyway */ });
+    // (both copies of the car's state: some cars send only the one without a CRC)
+    watchCondition(bg.signals, log, (n) => { left = isParked(n); });
     const wanted = () => {
         try { const w = JSON.parse(fs.readFileSync(WANTED, 'utf8')); return Date.now() - w.t < BG_WANTED_MS && !!(w.soc || w.power); } catch (e) { return false; }
     };
@@ -422,14 +426,14 @@ mgu.run({
         if (!bgLink) diag.init();
 
         // the car locked and left (its own state: parked or standby, nobody in it): nothing is read, so it can sleep
-        ctx.signals.watch('de.bmw.infrastructure.VehicleCondition', '1', {
-            VehicleCondition: (v) => {
-                const n = Car.conditionOf(v && v.statusConditionVehicle);
-                if (n === undefined || live.left === (n <= 3)) return;
-                live.left = n <= 3;
-                log.info(live.left ? 'the car is locked and left: no reads, so it can sleep' : 'the car is in use again');
-            },
-        }, log).catch((e) => log.warn('vehicle state: ' + (e && e.message || e)));
+        // (both copies of the car's state: some cars send only the one without a CRC, and with only the other watched
+        // the reads never stopped: a parked car's sleep errors in the body module)
+        watchCondition(ctx.signals, log, (n) => {
+            live.cond = n;
+            if (live.left === isParked(n)) return;
+            live.left = isParked(n);
+            log.info(live.left ? 'the car is locked and left: no reads, so it can sleep' : 'the car is in use again');
+        });
         ctx.signals.watch('de.bmw.infrastructure.EnvironmentalInformation', '1', {
             ExteriorTemperature: (v) => { const a = sc('ambient', v.temperatureExterior); if (a !== null) live.ambient = a; },
         }, log).then((s) => log.info('ambient ' + (s.error ? 'error: ' + s.error : 'subscribed')));
@@ -776,8 +780,9 @@ mgu.run({
             busy = true;
             const t0 = Date.now();
             try {
-                // no hybrid system: parked (not driven, the page not used lately) nothing is read, so the car can sleep
-                if (diag.available && (forceSoh || !live.left) && (kind() !== 'none' || b12.allowed(forceSoh))) {
+                // no high-voltage battery (none, or a 48 V mild hybrid's): parked (not driven, the page not used lately)
+                // nothing is read, so the car can sleep; a 48 V car's battery and converter wait with the 12 V's
+                if (diag.available && (forceSoh || !live.left) && (hasHv() || b12.allowed(forceSoh))) {
                     // the high-voltage battery's charge first, the 12 V after it: the pages wait for the charge, and 12 V
                     // candidates that don't answer each wait out their timeout (on a fully electric car, before the first
                     // charge). Without a hybrid system only re-check the battery unit every 5 minutes (and not while the

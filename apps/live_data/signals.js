@@ -61,6 +61,15 @@ function gearbox(v) {
     if (!stage) return { bad: true };
     return { text: stage + (stage === 'D' && gear ? gear : '') };
 }
+/** the gear the cluster shows (Powertrain.dataDisplayGearboxSecure, as kit/runtime/car.js displayGearOf): dummy1 the gear
+ * (_1_P_GANG .. = 1..9), dummy4 the position (P = 1, R = 2, N = 3, D = 4). A manual's only gear (issue #301). */
+function displayGear(v) {
+    const pos = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' }[v.dummy4], g = v.dummy1;
+    const m = /^_(\d)_P_+GANG$/.exec(String(g)), n = typeof g === 'number' ? (g >= 1 && g <= 9 ? g : null) : m ? Number(m[1]) : null;
+    if (pos && pos !== 'D') return { text: pos };
+    if (n) return { text: (pos || '') + n };
+    return { bad: true };
+}
 const unitOf = (x, map) => map[x] || '';
 const CONS = { VERBRAUCH_IN_L_S_100KM: 'l/100km', VERBRAUCH_IN_MPG_UK: 'mpg', VERBRAUCH_IN_MPG_US: 'mpg US', VERBRAUCH_IN_KM_S_L: 'km/l', 1: 'l/100km', 2: 'mpg', 3: 'mpg US', 4: 'km/l' };
 const SPEEDS = { KM_S_H__KM: 'km/h', MPH__MLS: 'mph', 1: 'km/h', 2: 'mph' };
@@ -114,7 +123,7 @@ const GROUPS = [
     ] },
     { group: 'Driving', items: [
         { id: 'speed', name: 'Speed', i: V2, f: 'statusCarSpeed2', m: 'speedVehicleCentreOfGravity', k: 0.015625, u: 'km/h', d: 0, bad: [65535] },
-        { id: 'gear', name: 'Gear', i: VI, f: 'DataPowerTrain2', fn: selection, alt: [{ i: VI, f: 'statusGearboxDrive', fn: gearbox }] },
+        { id: 'gear', name: 'Gear', i: VI, f: 'DataPowerTrain2', fn: selection, alt: [{ i: VI, f: 'statusGearboxDrive', fn: gearbox }, { i: PT, f: 'dataDisplayGearboxSecure', fn: displayGear }] },
         { id: 'mode', name: 'Driving mode', i: FES, f: 'statusFESVehicleDynamicSwitchHMI', m: 'actualValueModeDrivingExperience', e: { SPORT_DYNAMIC: 'Sport', SPORT_EXPERT: 'Sport plus', ECO_PRO_EFFICIENT: 'Eco pro', 1: 'Sport', 2: 'Sport plus', 3: 'Sport individual', 4: 'Comfort', 5: 'Comfort plus', 6: 'Comfort individual', 7: 'Eco pro', 8: 'Eco pro plus', 9: 'Eco pro individual', 10: 'Adaptive', 0: null, 61: null, 62: null, 63: null } },
         { id: 'gLong', name: 'Acceleration, forward', i: CDS2, f: 'statusLongitudinalAccelerationMassCenter', m: 'longitudinalAccelerationCentreOfGravity', k: 0.002 / G0, o: -65 / G0, u: 'g', d: 2, bad: [65535] },
         { id: 'gLat', name: 'Acceleration, sideways', i: CDS2, f: 'statusLateralAccelerationMassCenter', m: 'lateralAccelerationCentreOfGravity', k: 0.002 / G0, o: -65 / G0, u: 'g', d: 2, bad: [65535] },

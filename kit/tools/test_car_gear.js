@@ -18,14 +18,14 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'car-gear-'));
 const quiet = { info() {}, warn() {}, error() {} };
-function newCar() {
+function newCar(cluster) {
     const h = {};
     const ctx = {
         log: quiet, spec: {}, dataDir: dir,
         settings: { get: (k) => (k === 'demo' ? 'off' : undefined) },
         signals: { watch: (iface, v, fields) => { Object.assign(h, fields); return Promise.resolve({ available: true }); } },
     };
-    return { car: new Car(ctx, ['rpm', 'speed', 'gear'], {}), h };
+    return { car: new Car(ctx, ['rpm', 'speed', 'gear'].concat(cluster ? ['clusterGear'] : []), {}), h };
 }
 const sel = (h, x) => h.DataPowerTrain2({ statusGearSelectionDrive: x });
 const drive = (h, rpm, kmh) => {
@@ -100,6 +100,53 @@ check('reverse on a manual stays R, the source not asked', () => {
     c.car.gearSource = () => 3;
     sel(c.h, 'R');
     assert(c.car.data().gear === -1 && c.car.data().stage === 'R', JSON.stringify(c.car.data()));
+});
+
+// the gear the cluster shows (Powertrain.dataDisplayGearboxSecure, issue #301: a G82 M4 manual, no gear anywhere)
+const DISP = true;   // the 'clusterGear' group (the built app's spec has no signals: asked for by group)
+const disp = (h, gear, pos) => h.dataDisplayGearboxSecure({ cRC_DataDisplayGearbox: 0, aLIV_DataDisplayGearbox: 3, dummy1: gear, dummy4: pos });
+check('cluster gear: the values, names or wire numbers', () => {
+    const f = Car.displayGearOf;
+    assert(f({ dummy1: '_3_P_GANG', dummy4: 'DUNKELSCHALTUNG__AUS' }).gear === 3, '_3_P_GANG');
+    assert(f({ dummy1: '_9_P__GANG', dummy4: 7 }).gear === 9, '_9_P__GANG');
+    assert(f({ dummy1: 5, dummy4: 4 }).gear === 5 && f({ dummy1: 5, dummy4: 4 }).stage === 'D', '5 in D');
+    assert(f({ dummy1: 15, dummy4: 2 }).gear === -1 && f({ dummy1: 15, dummy4: 'R' }).stage === 'R', 'R');
+    assert(f({ dummy1: 0, dummy4: 'N' }).stage === 'N' && f({ dummy1: 'DUNKELSCHALTUNG', dummy4: 1 }).stage === 'P', 'N, P');
+    assert(f({ dummy1: 'SIGNAL_UNGUELTIG', dummy4: 'SIGNAL_UNGUELTIG' }) === undefined && f({ dummy1: 0, dummy4: 0 }) === undefined && f(null) === undefined, 'none');
+});
+check('manual: the cluster\'s gear shown, not the guess, the engine unit not asked', () => {
+    const c = newCar(DISP);
+    c.car.gearSource = () => { throw new Error('asked'); };
+    sel(c.h, 'INITIALISIERUNG');
+    for (let n = 1; n <= 6; n++) inGear(c.h, n);
+    inGear(c.h, 2, 5);
+    disp(c.h, '_4_P_GANG', 'DUNKELSCHALTUNG__AUS');
+    const d = c.car.data();
+    assert(d.gear === 4 && d.gearFrom === 'cluster' && !d.gearGuessed && d.stage === undefined, JSON.stringify(d));
+});
+check('manual: the cluster blank (clutch in, neutral): back to the guess / the engine unit', () => {
+    const c = newCar(DISP);
+    c.car.gearSource = () => 2;
+    disp(c.h, '_4_P_GANG', 0);
+    disp(c.h, 'DUNKELSCHALTUNG', 'DUNKELSCHALTUNG__AUS');
+    assert(c.car.data().gear === 2 && c.car.data().gearFrom === 'engine', JSON.stringify(c.car.data()));
+});
+check('automatic: the gearbox\'s own gear first, the cluster\'s not used', () => {
+    const c = newCar(DISP);
+    c.h.statusGearboxDrive({ statusActualGearDrive: 'G6', statusActualStageDrive: 'D' });
+    disp(c.h, '_5_P_GANG', 'D');
+    assert(c.car.data().gear === 6 && !c.car.data().gearFrom, JSON.stringify(c.car.data()));
+});
+check('an app that doesn\'t ask for it: not watched (one watch per interface: Engine Config has its own)', () => {
+    const c = newCar();
+    assert(!c.h.dataDisplayGearboxSecure, 'watched');
+});
+
+check('Redline asks for it, Engine Config (its own Powertrain watch) doesn\'t', () => {
+    const red = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'redline', 'main.js'), 'utf8');
+    const la = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'live_adjustments', 'main.js'), 'utf8');
+    assert(/new Car\(ctx, \[[^\]]*'clusterGear'/.test(red), 'redline');
+    assert(!/'clusterGear'/.test(la), 'live_adjustments');
 });
 
 fs.rmdirSync(dir, { recursive: true });

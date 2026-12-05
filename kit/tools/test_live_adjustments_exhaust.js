@@ -43,8 +43,8 @@ async function t(name, fn) {
 function auto(set, armed) {
     const sent = [], s = Object.assign({ driveLink: 'on', hold: 'on', closeLimit: '4000' }, set || {});
     const ctl = { armedSetting: armed !== false, async setMode(m) { sent.push(m); await sleep(5); return {}; } };
-    const eng = { rpm: 900 };
-    const a = new AutoFlap({ controller: ctl, get: (k) => s[k], set: (k, v) => { s[k] = v; }, rpm: () => eng.rpm, log: quiet, holdMs: 60 });
+    const eng = { rpm: 900, ign: false };
+    const a = new AutoFlap({ controller: ctl, get: (k) => s[k], set: (k, v) => { s[k] = v; }, rpm: () => eng.rpm, ignitionOn: () => eng.ign, log: quiet, holdMs: 60 });
     return { a, sent, s, eng };
 }
 
@@ -116,6 +116,16 @@ async function autoTests() {
     await t('hold: Open repeated, OEM stops it', async () => {
         const x = auto(); await x.a.driveMode(1); await sleep(220); const n = x.sent.length; assert.ok(n >= 3, 'repeats ' + n);
         await x.a.driveMode(4); const m = x.sent.length; await sleep(200); assert.strictEqual(x.sent.length, m); assert.strictEqual(x.sent[m - 1], 'OEM');
+    });
+    await t('hold: nothing re-sent with the engine and ignition off, held with the engine running or the ignition on', async () => {
+        const x = auto(); await x.a.press('OPEN'); x.eng.rpm = null; const n = x.sent.length; await sleep(220);
+        assert.strictEqual(x.sent.length, n, 'no rpm: no repeats');
+        x.eng.rpm = 0; await sleep(150); assert.strictEqual(x.sent.length, n, 'engine stopped: no repeats');
+        x.eng.ign = true; await sleep(150); const k = x.sent.length;
+        assert.ok(k > n && x.sent[k - 1] === 'OPEN', 'ignition on, standing (diagnosis): held');
+        x.eng.ign = false; await sleep(150); const j = x.sent.length; await sleep(150); assert.strictEqual(x.sent.length, j, 'ignition off again: no repeats');
+        x.eng.rpm = 850; await sleep(150); assert.ok(x.sent.length > j && x.sent[x.sent.length - 1] === 'OPEN', 'running again: held again');
+        await x.a.press('OEM');
     });
     await t('Disarmed: no hold repeats', async () => {
         const x = auto({}, false); await x.a.press('OPEN'); await sleep(200); assert.deepStrictEqual(x.sent, ['OPEN']);

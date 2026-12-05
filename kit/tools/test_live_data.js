@@ -353,6 +353,11 @@ async function main() {
     assert.strictEqual(val('gear', { statusGearSelectionDrive: 7 }).text, 'D3');
     assert.strictEqual(val('gear', { statusGearSelectionDrive: 'P' }).text, 'P');
     assert.strictEqual(val('gear', { statusActualStageDrive: 'D', statusActualGearDrive: 'G4' }, 1).text, 'D4', 'gear from the gearbox status');
+    // the gear the cluster shows (issue #301, a G82 manual): the gear alone, or with the position on an automatic
+    assert.strictEqual(val('gear', { dummy1: '_4_P_GANG', dummy4: 'DUNKELSCHALTUNG__AUS' }, 2).text, '4', 'a manual: the cluster gear');
+    assert.strictEqual(val('gear', { dummy1: 3, dummy4: 4 }, 2).text, 'D3', 'an automatic: D3 as the others give it');
+    assert.strictEqual(val('gear', { dummy1: 15, dummy4: 'R' }, 2).text, 'R');
+    assert.ok(val('gear', { dummy1: 'DUNKELSCHALTUNG', dummy4: 0 }, 2).bad, 'blank: no data');
     assert.strictEqual(val('avgCons1', { consumptionAverage1BC1: 98, statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_L_S_100KM' }).u, 'l/100km');
     assert.strictEqual(val('tripTime', { rideDurationHours: 1, rideDurationMinutes: 5 }).text, '1:05 h');
     assert.ok(val('abs', { qualifierFunctionABS: 0x1234 }).raw, 'unknown scaling: raw');
@@ -625,8 +630,8 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(/new ReadOnlyDiag\(/.test(appSrc), 'the app uses the read-only link');
     // #293: a unit given up on (asleep before the engine started) is asked again every 30 s and when the engine starts,
     // the engine unit included (it used to stay "not answering" until a scan)
-    assert.ok(/units\.concat\(\[soloDme, soloSlave\]\)\.forEach\(\(u\) => \{\s*if \(!u \|\| u\.demo \|\| !u\.silent \|\| \(!started && Date\.now\(\) - \(wokenT\[u\.addr\] \|\| 0\) < 30000\)\) return;/.test(appSrc)
-        && /u\.silent = false; link\.wake\(u\.addr\);/.test(appSrc) && /started = running && !wasRunning/.test(appSrc), 'silent units asked again: every 30 s, and when the engine starts');
+    assert.ok(/if \(running\) units\.concat\(\[soloDme, soloSlave\]\)\.forEach\(\(u\) => \{\s*if \(!u \|\| u\.demo \|\| !u\.silent \|\| \(!started && Date\.now\(\) - \(wokenT\[u\.addr\] \|\| 0\) < 30000\)\) return;/.test(appSrc)
+        && /u\.silent = false; link\.wake\(u\.addr\);/.test(appSrc) && /started = running && !wasRunning/.test(appSrc), 'silent units asked again: when the engine starts, then every 30 s while it runs (never with it off)');
 
     console.log('live data tests passed');
 }

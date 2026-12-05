@@ -255,7 +255,7 @@ async function runRedline(ctx) {
         [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers()].forEach((set) => {
             Object.keys(set).forEach((iface) => { merged[iface] = Object.assign(merged[iface] || {}, set[iface]); });
         });
-        car = new Car(ctx, ['rpm', 'speed', 'temps', 'gear', 'condition'], merged);
+        car = new Car(ctx, ['rpm', 'speed', 'temps', 'gear', 'clusterGear', 'condition'], merged);
         // a car that sends no gear (a manual, #209): the engine unit's own, asked only while Redline's page or HUD is
         // in use, the engine running and the car still sending none (an automatic's gearbox gear is never replaced)
         const dmeGear = new DmeGear(ctx, () => gearbox.diag());

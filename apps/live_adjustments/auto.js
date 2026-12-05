@@ -25,6 +25,7 @@
  */
 
 const HYST = 500;
+const HOLD_MIN_RPM = 400;      // the hold re-sends only above this (the engine running)
 // actualValueModeDrivingExperience's plug-in hybrid numbers (PHEV_SPORT_STANDARD 15 ... BOOST 28, as in Ambient config)
 const PHEV_FLAP = { 15: 'OPEN', 16: 'OPEN', 23: 'OPEN', 28: 'OPEN',      // PHEV Sport, Sport Individual, Sport+, Boost
     17: 'OEM', 19: 'OEM',                                                // PHEV Hybrid (Standard), Hybrid Comfort
@@ -65,13 +66,14 @@ function modeName(raw) {
 class AutoFlap {
     /**
      * o.controller  Engine Config's Controller (setMode, armedSetting)
-     * o.get(key)    settings; o.rpm() live engine speed or null; o.log; o.holdMs (15000); o.onChange()
+     * o.get(key)    settings; o.rpm() live engine speed or null; o.ignitionOn() the car's state 7 and up; o.log; o.holdMs (15000); o.onChange()
      */
     constructor(o) {
         this.c = o.controller;
         this.get = o.get;
         this.set = o.set || (() => {});
         this.rpm = o.rpm || (() => null);
+        this.ignitionOn = o.ignitionOn || (() => false);
         this.log = o.log;
         this.holdMs = o.holdMs || 15000;
         this.onChange = o.onChange || (() => {});
@@ -209,7 +211,11 @@ class AutoFlap {
             this._q = this._q.then(async () => {
                 const eff = this.effective();
                 if (eff === 'OEM' || eff !== this.sent || !this.armed || !this.holdOn) return;
-                await this.c.setMode(eff);
+                // only while the engine runs or the ignition is on (diagnosis, standing): otherwise nothing is sent
+                // (requests to a car going to sleep keep it awake: a parked car's sleep errors, the engine unit's
+                // standby current), and the hold carries on when the engine or the ignition is on again
+                const r = this.rpm();
+                if ((r !== null && r > HOLD_MIN_RPM) || this.ignitionOn()) await this.c.setMode(eff);
                 this._schedule();
             }).catch((e) => this.log.error('hold', e)).then(() => this.onChange());
         }, this.holdMs);
