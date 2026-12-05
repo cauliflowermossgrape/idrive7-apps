@@ -63,6 +63,7 @@ const startLive = require('./live');
 const startBattery12 = require('./battery12');
 const { linkQueue } = require('./linkqueue');
 const { watchCondition, isParked } = require('./kit/condition');
+const { BatteryControl } = require('./batterycontrol');
 
 const W = 1600, H = 520;
 const GO = '#2fd27a';
@@ -158,6 +159,10 @@ class Demo {
 const SHARED = '/tmp/mgu-edrive.json', WANTED = '/tmp/mgu-edrive-wanted.json', BG_READ_MS = 10000, BG_WANTED_MS = 5000;
 function background(bg) {
     const { settings, log } = bg;
+    // Battery Control at every start (setting bcAtStart, off by default; batterycontrol.js): runs on whether or not the
+    // app is opened, and on a car whose battery reads are off here
+    const bc = new BatteryControl({ signals: bg.signals, log, settings }).start();
+    watchCondition(bg.signals, log, (n) => bc.state(n));
     const cfg = Object.assign({ ecu: 7, soc: [] }, (bg.spec.config && bg.spec.config.battery) || {});
     let st = {};
     try { st = JSON.parse(fs.readFileSync(path.join(bg.dataDir, 'battery.json'), 'utf8')) || {}; } catch (e) { /* first run */ }

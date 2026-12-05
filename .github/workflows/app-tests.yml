@@ -94,6 +94,7 @@ jobs:
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js
       - run: node kit/tools/test_diag_sleep_guard.js
+      - run: node kit/tools/test_edrive_battery_control.js
       - run: node kit/tools/test_redline_powerbar.js
       - run: node kit/tools/test_redline_powerlog.js
       - run: node kit/tools/test_redline_shareshift.js
@@ -163,6 +164,7 @@ jobs:
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js
       - run: node kit/tools/test_diag_sleep_guard.js
+      - run: node kit/tools/test_edrive_battery_control.js
       - run: node kit/tools/test_redline_powerbar.js
       - run: node kit/tools/test_redline_powerlog.js
       - run: node kit/tools/test_redline_shareshift.js
