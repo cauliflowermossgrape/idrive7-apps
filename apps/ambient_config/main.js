@@ -33,7 +33,7 @@ const { gateChecks, gateWhy } = require('./strobe');
 const { Lamps, stealthWhy, playWhy } = require('./lamps');
 const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
-const { Lever, beamOf } = require('./lever');
+const { Lever, beamOf, pullsOf } = require('./lever');
 const Parked = require('./kit/parked');
 const { t: translate } = require('./kit/i18n');
 const { legendMark } = require('./cabin');
@@ -225,7 +225,7 @@ async function background(bg) {
     // private property) start the strobe as the Strobe page has it, while its Lever start is on (off until switched on),
     // and the lever held while it flashes stops it; the light status read only from then on, 10 times a second (a quick pull
     // is shorter than a slower read)
-    const lever = new Lever();
+    const lever = new Lever({ pulls: settings.get('strobeLeverPulls') });
     let leverWatch = null, leverRun = false;
     const watchLever = () => {
         if (leverWatch || settings.get('strobeLever') !== true) return;
@@ -255,6 +255,7 @@ async function background(bg) {
         if (key === 'strobe') { if (settings.get('strobe') === true) findStrobe(); else strobe.stop(); }
         if (key === 'stealth') { if (settings.get('stealth') === true) findStrobe(); else if (strobe.running === 'stealth') strobe.stop(); }
         if (key === 'strobeLever') watchLever();
+        if (key === 'strobeLeverPulls') lever.pulls = pullsOf(settings.get('strobeLeverPulls'));
     });
     // Stop all: the strobe or light show stops (its own stop gives the lamps back) and the ambient lights hold their
     // writes, as for the Strobe tab, until it ends
@@ -591,6 +592,12 @@ mgu.run({
                     G.button(cv, t, 44 + i * 150, 428, 140, 48, n, () => { settings.set('strobeRate', k); return redraw(); }, { primary: rate === k, key: 'rate-' + k });
                 });
             }
+            // how many quick pulls of the flasher lever start it (issue #304), and how Lever start works
+            const pulls = pullsOf(settings.get('strobeLeverPulls'));
+            cv.text('Lever start: quick flashes', 520, 346, 18, t.dim);
+            G.button(cv, t, 520, 356, 220, 42, pulls + ' flashes', () => { settings.set('strobeLeverPulls', String(pulls >= 5 ? 2 : pulls + 1)); return redraw(); },
+                { key: 'strobe-pulls', busy: !lever });
+            cv.text('Lever start: flash the high beam ' + pulls + ' times quickly while parked to start it. Hold the stalk on to stop it.', 44, 502, 16, t.dim);
             const on = strobe && strobe.running === 'strobe';
             G.button(cv, t, 520, 428, 220, 48, on ? 'Stop' : 'Start strobe', () => {
                 if (on) strobe.stop(); else strobe.start(strobeOptions(settings, strobe)).catch((e) => log.warn('strobe: ' + e));

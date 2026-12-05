@@ -13,6 +13,7 @@
  * list the interfaces (see SIGNALS below for the exact entries).
  * Demo: setting "demo" = auto (until the car answers) / on / off.
  * data().stage = the selector position 'P' / 'R' / 'N' / 'D' (gearbox signal), else undefined.
+ * 'clusterGear' (with 'gear'): the gear the cluster shows as well, a manual's only one (#301); data().gearFrom 'cluster'.
  * data().condition = BMW's vehicle state number ('condition' group; 10 = drive-ready), else undefined;
  * data().conditionKnown = false while the last state sent isn't one of those (e.g. 15, no value).
  */
@@ -53,6 +54,25 @@ function selectionOf(x) {
     return undefined;                                               // initialising / invalid
 }
 
+/**
+ * The gear the cluster shows (de.bmw.powertrain.Powertrain dataDisplayGearboxSecure; the head unit's catalog names its
+ * parts dummy1..8): dummy1 the gear (_1_P_GANG .. _9_P__GANG = 1..9, 0 blank, 15 no value), dummy4 the position
+ * (P = 1, R = 2, N = 3, D = 4, 0 off, 7 no value). A manual's gear comes only from here (no gearbox unit, the engine
+ * unit sends it for the cluster, issue #301); BMW's own car-data app reads it too. -> { stage, gear } or undefined.
+ */
+const DISPLAY_POS = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+function displayGearOf(v) {
+    if (!v || typeof v !== 'object') return undefined;
+    const g = v.dummy1 !== undefined ? v.dummy1 : v.displayGear, pos = DISPLAY_POS[v.dummy4 !== undefined ? v.dummy4 : v.displayPositionGearbox];
+    const m = /^_(\d)_P_+GANG$/.exec(String(g));
+    const n = typeof g === 'number' ? (g >= 1 && g <= 9 ? g : undefined) : m ? Number(m[1]) : undefined;
+    if (pos === 'R') return { stage: 'R', gear: -1 };
+    if (pos === 'P' || pos === 'N') return { stage: pos, gear: 0 };
+    if (n !== undefined) return { stage: pos, gear: n };
+    return undefined;
+}
+const DISPLAY_GEAR = ['de.bmw.powertrain.Powertrain', 'dataDisplayGearboxSecure'];
+
 // app.json "signals" entries per group (copy into the app)
 const SIGNALS = {
     rpm: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2'],
@@ -62,6 +82,7 @@ const SIGNALS = {
     gear: ['de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', 'DataPowerTrain2'],
     torque: ['de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2'],
     condition: ['de.bmw.infrastructure.VehicleCondition', 'VehicleCondition'],
+    clusterGear: DISPLAY_GEAR,
 };
 
 /* No engine runs below this. A hybrid's engine stopping leaves its last value of the run-down as
@@ -150,6 +171,18 @@ class Car {
                 if (sel.stage !== undefined) put('stage', sel.stage);
                 put('gear', sel.gear); this.selOwns = true;
             });
+            // the cluster's own gear (a manual's only one), for apps that ask for it (group 'clusterGear', app.json signals
+            // SIGNALS.clusterGear, "_optional"; not for one with its own Powertrain watch: one watch per interface):
+            // after the gearbox's own fields, before the engine unit's read (gearSource) and the guess
+            if (groups.includes('clusterGear')) {
+                const dispSeen = [];
+                add(DISPLAY_GEAR[0], DISPLAY_GEAR[1], (v) => {
+                    const x = displayGearOf(v);
+                    const key = v && JSON.stringify([v.dummy1, v.dummy4]);
+                    if (dispSeen.length < 16 && dispSeen.indexOf(key) < 0) { dispSeen.push(key); this.log.info('cluster gear: ' + key + ' -> ' + (x ? (x.stage || '') + x.gear : 'none')); }
+                    this.display = x; if (x) this.lastCar = Date.now();
+                });
+            }
         }
         // (conditionKnown: false while the car's last state was one this table doesn't know, "no value" 15 among them;
         // condition then keeps the last known one. Each new raw state logged once, so a log shows what a car sends.)
@@ -228,8 +261,10 @@ class Car {
         const d = Object.assign({}, src, { demo: this.demoActive });
         if (d.gear === undefined && !this.demoActive) {
             // a gear from elsewhere (the app's gearSource(), e.g. the engine unit's own on a manual, #209), else the guess
-            const g = typeof this.gearSource === 'function' ? this.gearSource() : null;
-            if (typeof g === 'number' && g >= 1) { d.gear = g; d.gearFrom = 'engine'; } else { d.gear = this.guessed; d.gearGuessed = true; }
+            const x = this.display;
+            const g = x ? null : typeof this.gearSource === 'function' ? this.gearSource() : null;
+            if (x) { d.gear = x.gear; d.gearFrom = 'cluster'; if (d.stage === undefined && x.stage) d.stage = x.stage; }
+            else if (typeof g === 'number' && g >= 1) { d.gear = g; d.gearFrom = 'engine'; } else { d.gear = this.guessed; d.gearGuessed = true; }
         }
         return d;
     }
@@ -249,5 +284,7 @@ Car.SIGNALS = SIGNALS;
 Car.GearGuess = GearGuess;
 Car.selectionOf = selectionOf;
 Car.gearOf = gearOf;
+Car.displayGearOf = displayGearOf;
+Car.DISPLAY_GEAR = DISPLAY_GEAR;
 Car.conditionOf = conditionOf;
 module.exports = Car;
