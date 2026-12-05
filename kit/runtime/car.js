@@ -37,9 +37,7 @@ const stageOf = (x) => STAGES[x];
 // 5 = WOHNEN (living, no ignition), 7 = PRUEFEN_ANALYSE_DIAGNOSE (ignition on), 8 = drive
 // readiness starting, 10 = FAHREN (drive-ready / READY, also with the engine off on a hybrid),
 // 12 = drive readiness ending; 15 = no value.
-const CONDITIONS = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5,
-    PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
-const conditionOf = (x) => { const n = typeof x === 'number' ? x : CONDITIONS[x]; return n >= 1 && n <= 12 ? n : undefined; };
+const { conditionOf } = require('./condition');
 /**
  * DataPowerTrain2.statusGearSelectionDrive: P / R / N and the engaged gear in one enum, names or
  * wire numbers (N = 1, R = 2, P = 3, NP = 4, _1 = 5 ... _9 = 13) -> { stage, gear } or undefined.
@@ -156,13 +154,18 @@ class Car {
         // (conditionKnown: false while the car's last state was one this table doesn't know, "no value" 15 among them;
         // condition then keeps the last known one. Each new raw state logged once, so a log shows what a car sends.)
         const condSeen = [];
-        if (groups.includes('condition')) add('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', (v) => {
+        // (both copies: some cars send only the one without a CRC)
+        const onCondition = (v) => {
             const raw = v && v.statusConditionVehicle, n = conditionOf(raw);
             if (raw === undefined || raw === null) return;
             if (condSeen.length < 16 && condSeen.indexOf(String(raw)) < 0) { condSeen.push(String(raw)); this.log.info('vehicle state: ' + JSON.stringify(raw) + (n === undefined ? ' (not known)' : '')); }
             this.live.conditionKnown = n !== undefined;
             put('condition', n);
-        });
+        };
+        if (groups.includes('condition')) {
+            add('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', onCondition);
+            add('de.bmw.infrastructure.VehicleCondition', 'vehicleConditionNoCrc', onCondition);
+        }
         // negative torque (engine braking while the rpm falls) counts as 0
         if (groups.includes('torque')) add('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); });
         Object.keys(extra || {}).forEach((iface) => Object.keys(extra[iface]).forEach((f) => add(iface, f, extra[iface][f])));

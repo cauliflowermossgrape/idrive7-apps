@@ -58,6 +58,7 @@ const { Recorder, play } = require('./kit/record');
 const { fitText } = require('./kit/text-layout');
 const { ReadOnlyDiag, MAX_DIDS } = require('./kit/readonly-diag');
 const { hex, NRC } = require('./kit/diag');
+const { watchCondition } = require('./kit/condition');
 const { decode, format, split, SIZE } = require('./kit/sgbd');
 const { ECU } = require('./kit/ecus');
 const pack = require('./kit/pack');
@@ -227,21 +228,25 @@ mgu.run({
             }, () => { cylPending = false; });
         }
         const wokenT = {};
-        let wasRunning = false;
+        let wasRunning = false, carState;
+        // the car's own state (both copies): the ignition on (diagnosis, standing: 7 and up) counts as on below
+        watchCondition(ctx.signals, log, (n) => { carState = n; });
         setInterval(() => {
             try {
                 if (!useDemo() && link.available) twin.detect().then(twinCheck, () => {});
                 twinCheck();
                 cylCheck();
                 // a unit given up on after misses in a row (asleep while the ignition came on, or before the engine
-                // started): asked again every 30 s, and at once when the engine starts. Waking only lets it be asked:
-                // the reads themselves still happen only while a page, the widget or the trip computer wants them
-                // (#293: the engine unit stayed "not answering" with the engine running, until a scan)
-                const running = engineOn(), started = running && !wasRunning;
+                // started): asked again at once when the engine starts or the ignition comes on, then every 30 s while
+                // it runs or the ignition is on (diagnosis, standing). Never with both off: requests to a car that is
+                // going to sleep could keep it awake (a parked car's sleep errors in the body module). Waking only lets
+                // it be asked: the reads themselves still happen only while a page, the widget or the trip computer
+                // wants them (#293: the engine unit stayed "not answering" with the engine running, until a scan)
+                const running = engineOn() || carState >= 7, started = running && !wasRunning;
                 wasRunning = running;
-                units.concat([soloDme, soloSlave]).forEach((u) => {
+                if (running) units.concat([soloDme, soloSlave]).forEach((u) => {
                     if (!u || u.demo || !u.silent || (!started && Date.now() - (wokenT[u.addr] || 0) < 30000)) return;
-                    if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started)' : '(then every 30 s while it doesn\'t answer)'));
+                    if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started or the ignition came on)' : '(then every 30 s while it doesn\'t answer)'));
                     wokenT[u.addr] = Date.now(); u.silent = false; link.wake(u.addr);
                     changed();
                 });

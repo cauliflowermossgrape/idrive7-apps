@@ -17,6 +17,7 @@ for (const f of fs.readdirSync(path.join(root, 'apps/live_adjustments')).filter(
     fs.copyFileSync(path.join(root, 'apps/live_adjustments', f), path.join(src, f));
 }
 fs.copyFileSync(path.join(root, 'kit/runtime/diag.js'), path.join(src, 'kit/diag.js'));
+fs.copyFileSync(path.join(root, 'kit/runtime/condition.js'), path.join(src, 'kit/condition.js'));
 const any = 'module.exports = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => 0) });\n';
 fs.writeFileSync(path.join(src, 'kit/any.js'), any);
 fs.writeFileSync(path.join(src, 'kit/mgu.js'), 'module.exports = { run(app) { module.exports.app = app; } };\n');
