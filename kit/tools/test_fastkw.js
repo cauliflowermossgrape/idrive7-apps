@@ -3,7 +3,7 @@
 // it follows the pedal at once, the AC compressor and the rest of the car's draw included.
 //   node kit/tools/test_fastkw.js
 const path = require('path');
-const { FastKw, MIN_FIT, HOLD_MS } = require(path.join(__dirname, '..', '..', 'apps', 'edrive', 'fastkw'));
+const { FastKw, MIN_FIT, HOLD_MS, SPIKE_KW, CONFIRM_MS } = require(path.join(__dirname, '..', '..', 'apps', 'edrive', 'fastkw'));
 
 let fails = 0, checks = 0;
 const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL ' + msg); } };
@@ -38,7 +38,8 @@ for (let t = 0; t <= 180000; t += 100) {
     }
 }
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-ok(f.fit.n >= MIN_FIT && errFast.length > 800, 'learned (' + f.fit.n + ' readings)');
+// (a sudden change far from the last reading, here driving to recuperating, waits for the next reading: about 1 in 9)
+ok(f.fit.n >= MIN_FIT && errFast.length > 750, 'learned (' + f.fit.n + ' readings), the fast value ' + errFast.length + ' of 900 times');
 ok(Math.abs(f.fit.a - A) < 0.05 && Math.abs(f.fit.b - B) < 0.05 && Math.abs(f.fit.c - C) < 0.5,
     'learned the car: ' + f.fit.a.toFixed(2) + ' / ' + f.fit.b.toFixed(2) + ' / ' + f.fit.c.toFixed(2));
 ok(mean(errFast) < 0.5 && mean(errFast) < mean(errRead) / 5,
@@ -48,7 +49,9 @@ ok(mean(errFast) < 0.5 && mean(errFast) < mean(errRead) / 5,
 const g = new FastKw();
 for (let t = 0; t <= 30000; t += 100) { const [d, r] = needleAt(t); g.needle(d, r, t); if (t % 1000 === 0 && t) g.reading(realAt(t - 250), t); }
 g.needle(90, 0, 30100);
-ok(Math.abs(g.now(30100) - (A * 90 + C)) < 2, 'full pedal: ' + g.now(30100).toFixed(1) + ' kW at once');
+ok(g.now(30100) === null, 'full pedal, far from the last reading: the readings until one comes near');
+g.reading(A * 90 + C, 30600);
+ok(Math.abs(g.now(30600) - (A * 90 + C)) < 2, 'a reading near it: the fast ' + g.now(30600).toFixed(1) + ' kW');
 ok(g.now(30100 + 20000) !== null, 'the needle unchanged for 20 s (sent only as it changes): still the fast value');
 ok(g.now(30100 + HOLD_MS + 1) === null, 'no needle for ' + HOLD_MS / 1000 + ' s: no fast value (the readings shown)');
 
@@ -56,12 +59,15 @@ ok(g.now(30100 + HOLD_MS + 1) === null, 'no needle for ' + HOLD_MS / 1000 + ' s:
 const h = new FastKw();
 let last = null;
 const errCruise = [];
+let lastCruise = null;
 for (let t = 0; t <= 180000; t += 100) {
     const [d, r] = needleAt(t);
     if (!last || last[0] !== d || last[1] !== r) { h.needle(d, r, t); last = [d, r]; }
     h.ac(acAt(t));
-    if (t % 1000 === 0 && t > 0) h.reading(realAt(t - 250), t);
-    if (t > 90000 && (t / 1000) % 20 >= 12) { const v = h.now(t); errCruise.push(v === null ? Infinity : Math.abs(v - realAt(t))); }
+    if (t % 1000 === 0 && t > 0) { lastCruise = realAt(t - 250); h.reading(lastCruise, t); }
+    // what shows from a second into the cruise (the step into it from recuperating waits for a reading): the fast
+    // value, or the last reading
+    if (t > 90000 && (t / 1000) % 20 >= 13) { const v = h.now(t); errCruise.push(Math.abs((v === null ? lastCruise : v) - realAt(t))); }
 }
 ok(mean(errCruise) < 0.5, 'steady cruise with a quiet needle: off by ' + mean(errCruise).toFixed(2) + ' kW');
 // a long drive with no recuperation, the needle sent as it changes, readings each second, then a regen: the fit must
@@ -77,6 +83,17 @@ for (let t = 0; t <= 45 * 60000; t += 100) {
     if (v !== null) worst = Math.max(worst, Math.abs(v - (A * d - B * r + C)));
 }
 ok(worst < 20, '45 minutes without recuperation, then a regen: never further off than 20 kW (' + worst.toFixed(1) + ')');
+// the needle flicks on a light touch of the pedal (100 kW for a moment): not shown; a step that holds is
+const k = new FastKw();
+for (let t = 0; t <= 30000; t += 100) { k.needle(5, 0, t); if (t % 1000 === 0 && t) k.reading(A * 5 + C, t); }
+k.needle(100, 0, 30050);
+ok(k.now(30100) === null && k.now(30900) === null, 'a flick of the needle: the readings, no ' + Math.round(A * 100 + C) + ' kW');
+k.needle(5, 0, 31000);
+ok(Math.abs(k.now(31000) - (A * 5 + C)) < 1, 'the needle back: the fast value again');
+k.needle(100, 0, 32000);
+k.now(32000);
+ok(k.now(32000 + CONFIRM_MS - 1) === null && k.now(32000 + CONFIRM_MS) > 80, 'held ' + CONFIRM_MS + ' ms with no reading near it: shown');
+ok(SPIKE_KW === 25, 'a flick is ' + SPIKE_KW + ' kW off the reading');
 ok(new FastKw().now(0) === null && (() => { const z = new FastKw(); z.theta = [1e9, 0, 0]; z.n = 9; z.needle(50, 0, 0); return z.now(0) === null; })(),
     'a fast value past 400 kW is none (the readings shown)');
 // slow reads (taken 700 ms before they arrive, the time the caller passes): learned against the needle then
