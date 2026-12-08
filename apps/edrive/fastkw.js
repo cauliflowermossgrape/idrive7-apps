@@ -18,6 +18,10 @@
  * steady state (the needle moves in coarse steps) is the offset: the readings' recent gap to the fit, added. Until a
  * few readings have been learned, or with no needle for HOLD_MS, there is no fast value and the readings are shown.
  *
+ * The needle flicks on a light touch of the pedal or the brake (a moment's 100 kW, or 50-70 kW recuperating, then
+ * back), which a straight fit takes as real. A fast value more than SPIKE_KW from the battery's last reading (one from
+ * the last READ_KEEP_MS) is no value until a reading comes near it or it has held CONFIRM_MS: the readings meanwhile.
+ *
  *   const f = new FastKw();
  *   f.needle(drive, recup, t)   f.ac(kw)   f.reading(kw, t, taken)
  *   f.now(t) -> kW | null        f.fit -> { a, b, c, n, err }
@@ -29,6 +33,9 @@ const P_MAX = 50;            // the fit's uncertainty at most this (anti-windup:
 const KW_MAX = 400;          // a fast value past this (either way) is no value: the readings are shown
 const KEEP_MS = 4000;        // needle history kept (to match readings that arrive late; the last one always)
 const OFFSET_K = 0.3;        // the offset follows each reading's gap this much
+const SPIKE_KW = 25;          // a fast value this far from the last reading waits for one near it
+const CONFIRM_MS = 1500;     // ... or for this long
+const READ_KEEP_MS = 15000;  // a reading counts this long (as live.js keeps it shown)
 const MIN_FIT = 4;           // readings learned before a fast value is given
 const FORGET = 0.97;         // each reading weighs this much more than the one before it
 
@@ -45,6 +52,8 @@ class FastKw {
         this.P = [[4, 0, 0], [0, 4, 0], [0, 0, 4]];
         this.n = 0; this.err = null;
         this.off = 0;                        // the readings' recent gap to the fit (kW)
+        this.lastRead = null;                // [t, kW] of the last reading
+        this.jumpAt = 0;                     // since when the fast value has been SPIKE_KW off the last reading
     }
 
     /** The needle: drive and recuperation shares (as the car sends them), at t. */
@@ -67,6 +76,7 @@ class FastKw {
      *  measured it - taken (the middle of its request, when the caller knows it), else LAG_MS before it arrived. */
     reading(kw, t, taken) {
         if (!isNum(kw)) return;
+        this.lastRead = [t, kw];
         // learned only against a needle just sent: one held through a steady cruise or a stop says nothing new, and
         // learning from it again and again would wind the fit up
         const tk = isNum(taken) && taken <= t ? taken : t - this.lag;
@@ -107,7 +117,11 @@ class FastKw {
         const h = this.hist[this.hist.length - 1];
         if (t - h[0] > HOLD_MS) return null;
         const kw = this.theta[0] * h[1] - this.theta[1] * h[2] + this.acKw + this.theta[2] + this.off;
-        return isFinite(kw) && Math.abs(kw) <= KW_MAX ? kw : null;
+        if (!isFinite(kw) || Math.abs(kw) > KW_MAX) return null;
+        const r = this.lastRead;
+        if (!r || t - r[0] > READ_KEEP_MS || Math.abs(kw - r[1]) <= SPIKE_KW) { this.jumpAt = 0; return kw; }
+        if (!this.jumpAt) this.jumpAt = t;
+        return t - this.jumpAt >= CONFIRM_MS ? kw : null;
     }
 
     /** Learning from the start again (the fit went wrong). */
@@ -120,4 +134,4 @@ class FastKw {
     get fit() { return { a: this.theta[0], b: this.theta[1], c: this.theta[2], n: this.n, err: this.err }; }
 }
 
-module.exports = { FastKw, LAG_MS, HOLD_MS, MIN_FIT };
+module.exports = { FastKw, LAG_MS, HOLD_MS, MIN_FIT, SPIKE_KW, CONFIRM_MS };
