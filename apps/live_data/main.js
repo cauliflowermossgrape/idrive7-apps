@@ -480,6 +480,10 @@ mgu.run({
         // a signal shown without details: one whose scaling is known (raw numbers only with the details)
         const sigListed = (it) => details() || !it.raw;
 
+        const GEAR_PROBE = { 'de.bmw.infotainment.displaydata.DisplayDataServer2 functionalLibraryData': 'gear',
+            'de.bmw.infotainment.displaydataserver.DisplayDataServer functionalLibraryData': 'currentGear' };
+        const gearSeen = {};
+        let gearLogs = 0;
         function sigFeed(i, f, v, demo) {
             if (!v || typeof v !== 'object') return;
             const t = Date.now(), key = i + ' ' + f;
@@ -487,6 +491,9 @@ mgu.run({
             else {
                 // the first of each field to the log: what the car really sends (enum names or numbers ...)
                 if (!sigLast[key]) log.info('signal ' + SIG.short(i) + '.' + f + ': ' + JSON.stringify(v).slice(0, 400));
+                // the cluster's display gear (#301): its every new number, which the 400 characters above cut off
+                const gm = GEAR_PROBE[key];
+                if (gm && v[gm] !== gearSeen[key] && gearLogs < 60) { gearSeen[key] = v[gm]; gearLogs++; log.info('display gear: ' + SIG.short(i) + '.' + gm + ' = ' + JSON.stringify(v[gm]) + ' with ' + JSON.stringify({ speed: v.speed, rpm: v.rpm !== undefined ? v.rpm : v.pointerPositionRevolution })); }
                 sigLast[key] = { v, t }; sigAny = true;
             }
             if (f === 'statusInjectionVolume') (demo ? demoFlow : flow).feed(v.injectionVolumeFuelEngine, t);

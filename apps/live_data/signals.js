@@ -29,6 +29,8 @@ const tyreK = () => (units.press === 'PSI' ? 0.1 / 14.5038 : units.press === 'KP
 const KOMBI = 'de.bmw.infotainment.KombiIF', FES = 'de.bmw.infotainment.drivingexcitement.FES', TPMS = 'de.bmw.infotainment.vehicle.TPMS';
 const VI = 'de.bmw.infrastructure.VehicleInformation', ENV = 'de.bmw.infrastructure.EnvironmentalInformation';
 const PEDAL = 'de.bmw.powertrain.AcceleratorPedal', PT = 'de.bmw.powertrain.Powertrain';
+// the cluster's own display data (what it and the head-up display show): its gear, while its encoding is learned (#301)
+const DDS = 'de.bmw.infotainment.displaydataserver.DisplayDataServer', DDS2 = 'de.bmw.infotainment.displaydata.DisplayDataServer2';
 const STEER = 'de.bmw.chassis.SteeringAngle', VM = 'de.bmw.chassis.VehicleModel', DSC = 'de.bmw.chassis.VehicleStabilizationManagement';
 const G0 = 9.80665;
 
@@ -124,6 +126,8 @@ const GROUPS = [
     { group: 'Driving', items: [
         { id: 'speed', name: 'Speed', i: V2, f: 'statusCarSpeed2', m: 'speedVehicleCentreOfGravity', k: 0.015625, u: 'km/h', d: 0, bad: [65535] },
         { id: 'gear', name: 'Gear', i: VI, f: 'DataPowerTrain2', fn: selection, alt: [{ i: VI, f: 'statusGearboxDrive', fn: gearbox }, { i: PT, f: 'dataDisplayGearboxSecure', fn: displayGear }] },
+        // (raw, with details only: not a Gear source until its numbers are known from a car; main.js logs each change)
+        { id: 'gearDisp', name: 'Gear (display data)', i: DDS2, f: 'functionalLibraryData', m: 'gear', raw: true, alt: [{ i: DDS, f: 'functionalLibraryData', m: 'currentGear' }] },
         { id: 'mode', name: 'Driving mode', i: FES, f: 'statusFESVehicleDynamicSwitchHMI', m: 'actualValueModeDrivingExperience', e: { SPORT_DYNAMIC: 'Sport', SPORT_EXPERT: 'Sport plus', ECO_PRO_EFFICIENT: 'Eco pro', 1: 'Sport', 2: 'Sport plus', 3: 'Sport individual', 4: 'Comfort', 5: 'Comfort plus', 6: 'Comfort individual', 7: 'Eco pro', 8: 'Eco pro plus', 9: 'Eco pro individual', 10: 'Adaptive', 0: null, 61: null, 62: null, 63: null } },
         { id: 'gLong', name: 'Acceleration, forward', i: CDS2, f: 'statusLongitudinalAccelerationMassCenter', m: 'longitudinalAccelerationCentreOfGravity', k: 0.002 / G0, o: -65 / G0, u: 'g', d: 2, bad: [65535] },
         { id: 'gLat', name: 'Acceleration, sideways', i: CDS2, f: 'statusLateralAccelerationMassCenter', m: 'lateralAccelerationCentreOfGravity', k: 0.002 / G0, o: -65 / G0, u: 'g', d: 2, bad: [65535] },
