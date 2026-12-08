@@ -114,7 +114,7 @@ const flush = () => new Promise((r) => setImmediate(r));
     // 9. wiring: eDrive's background starts it with the car's state; app.json: the setting off by default, FES with "w"
     const fs = require('fs');
     const main = fs.readFileSync(path.join(ROOT, 'apps', 'edrive', 'main.js'), 'utf8');
-    ok(/const bc = new BatteryControl\(\{ signals: bg\.signals, log, settings \}\)\.start\(\);\s*\n\s*watchCondition\(bg\.signals, log, \(n\) => bc\.state\(n\)\);/.test(main), 'background(): started first, fed the car\'s state');
+    ok(/const bc = new BatteryControl\(\{ signals: bg\.signals, log, settings \}\)\.start\(\);[\s\S]{0,200}watchCondition\(bg\.signals, log, \(n\) => \{ bc\.state\(n\); low\.state\(n\); \}\);/.test(main), 'background(): started first, fed the car\'s state');
     ok(main.indexOf('new BatteryControl') < main.indexOf("if (hy === 'no'"), 'before the background\'s early return');
     const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'edrive', 'app.json'), 'utf8'));
     const st = spec.settings.find((s) => s.key === 'bcAtStart');

@@ -35,7 +35,11 @@ class BatteryControl {
         this.mode = undefined; this.phev = false; this.cond = undefined;
         this.cycle = null;        // { since, tries, lastT, done } for the drive cycle under way
         this.sub = null; this.timer = null;
+        this.listeners = [];      // fn(mode) on each change of the car's driving mode (lowsoc.js)
     }
+
+    /** fn(mode) on every change of the car's driving mode (one FES watch for the app's mode features). */
+    onMode(fn) { this.listeners.push(fn); return this; }
 
     start() {
         if (!this.signals || typeof this.signals.watch !== 'function') return this;
@@ -69,6 +73,7 @@ class BatteryControl {
             if (/^PHEV_/.test(m) && !this.phev) { this.phev = true; if (first) this.log.info('battery control: a plug-in hybrid (driving mode ' + m + ')'); }
             const c = this.cycle;
             if (c && !c.done && c.tries && m === ON) { c.done = true; this.log.info('battery control: on (the car reports it after ' + c.tries + (c.tries === 1 ? ' request)' : ' requests)')); }
+            this.listeners.forEach((fn) => { try { fn(m); } catch (e) { this.log.warn('driving mode: ' + (e && e.message || e)); } });
         }
         this.kick();
     }
@@ -95,11 +100,16 @@ class BatteryControl {
     later() { clearTimeout(this.timer); this.timer = setTimeout(() => this.kick(), TRY_MS); if (this.timer.unref) this.timer.unref(); }
 
     async send() {
+        this.log.info('battery control: switching it on (driving mode ' + this.mode + ', request ' + this.cycle.tries + ')');
+        await this.write(ON);
+    }
+
+    /** The car's driving-mode switch to mode (a PHEV_ name), as its own button does; resolves when the car took the request. */
+    async write(mode) {
         const p = this.sub && this.sub.proxy;
         if (!p || typeof this.signals.set !== 'function') throw new Error('no FES proxy');
-        this.log.info('battery control: switching it on (driving mode ' + this.mode + ', request ' + this.cycle.tries + ')');
         await this.signals.set(p, 'fesVehicleDynamicSwitchHMI', {
-            operationTargetModeDrivingExperience: ON,
+            operationTargetModeDrivingExperience: mode,
             operationSetupStartUpModusDrivingExperience: 'SIGNAL_UNBEFUELLT',
             operationUpdateTargetModusDrivingExperience: 3,
         }, 4000);

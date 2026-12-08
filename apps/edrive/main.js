@@ -64,6 +64,7 @@ const startBattery12 = require('./battery12');
 const { linkQueue } = require('./linkqueue');
 const { watchCondition, isParked } = require('./kit/condition');
 const { BatteryControl } = require('./batterycontrol');
+const { LowSoc } = require('./lowsoc');
 
 const W = 1600, H = 520;
 const GO = '#2fd27a';
@@ -162,7 +163,9 @@ function background(bg) {
     // Battery Control at every start (setting bcAtStart, off by default; batterycontrol.js): runs on whether or not the
     // app is opened, and on a car whose battery reads are off here
     const bc = new BatteryControl({ signals: bg.signals, log, settings }).start();
-    watchCondition(bg.signals, log, (n) => bc.state(n));
+    // Sport at a low charge (setting lowSocMode, off by default; lowsoc.js): the charge read below while it asks
+    const low = new LowSoc({ bc, settings, log });
+    watchCondition(bg.signals, log, (n) => { bc.state(n); low.state(n); });
     const cfg = Object.assign({ ecu: 7, soc: [] }, (bg.spec.config && bg.spec.config.battery) || {});
     let st = {};
     try { st = JSON.parse(fs.readFileSync(path.join(bg.dataDir, 'battery.json'), 'utf8')) || {}; } catch (e) { /* first run */ }
@@ -180,11 +183,14 @@ function background(bg) {
         try { const w = JSON.parse(fs.readFileSync(WANTED, 'utf8')); return Date.now() - w.t < BG_WANTED_MS && !!(w.soc || w.power); } catch (e) { return false; }
     };
     async function read() {
-        if (stopped || busy || left || !diag.available || !wanted()) return;
+        const forLow = low.wantsSoc();
+        if (stopped || busy || left || !diag.available || !(wanted() || forLow)) return;
         busy = true;
         try {
             const soc = await reader.value('soc', cfg.soc);
             if (stopped || !G.isNum(soc)) return;
+            low.soc(soc, Date.now());
+            if (!wanted()) return;
             if (!said) { log.info('background: the charge for other apps (' + G.fmt(soc, 1) + ' %)'); said = true; }
             const out = { t: Date.now(), kw: null, soc, rangeKm: null, kwRead: null, fast: false, limitOut: null, limitIn: null };
             fs.writeFileSync(SHARED + '.tmp', JSON.stringify(out), { mode: 0o644 });
@@ -194,7 +200,7 @@ function background(bg) {
     }
     const timer = setInterval(read, BG_READ_MS);
     diag.on('available', (a) => { if (a) read(); });
-    return { diag, stop() { stopped = true; clearInterval(timer); } };
+    return { diag, low, stop() { stopped = true; clearInterval(timer); } };
 }
 
 mgu.run({
@@ -204,6 +210,8 @@ mgu.run({
         // started with the car first: its link is ours now, its reads stop
         const bgLink = ctx.background && ctx.background.diag;
         if (ctx.background && ctx.background.stop) ctx.background.stop();
+        // Sport at a low charge: the background no longer reads, so the charge read here goes to it
+        const lowSoc = ctx.background && ctx.background.low;
         const cfg = Object.assign({ ecu: 7, soc: [], soh: [], v12: [], chargeMinPct: 3 },
             (ctx.spec.config && ctx.spec.config.battery) || {});
         const S = (ctx.spec.config && ctx.spec.config.scaling) || {};
@@ -245,6 +253,7 @@ mgu.run({
             // fully electric: the battery's own kWh (stored now, usable), the last speed signal (the car awake), the lowest
             // charge since the car stopped (a charge adding little per reading still counts)
             cap: null, capT: 0, stored: null, storedT: 0, speedT: 0, rest: null };
+        if (lowSoc) { const lt = setInterval(() => { if (G.isNum(live.soc) && live.socT) lowSoc.soc(live.soc, live.socT); }, 5000); if (lt.unref) lt.unref(); }
 
         /* ---------- electric driving: what the car really does per % ----------
          * seg = distance since the last charge reading, and whether the engine ran meanwhile.
