@@ -10,7 +10,8 @@
  *   lim: [lo, hi] a value outside is no data; s16: the raw value is a signed 16 bit number;
  *   e: { enum name or number: text } (null = no data; other names are shown in words);
  *   fn(struct) -> { n, u } / { text } / { bad }: the value from the whole struct instead of one member;
- *   alt: [{ i, f, m, fn }] other fields that carry the same value (the newest one is shown);
+ *   alt: [{ i, f, m, fn, fb }] other fields that carry the same value (the newest one is shown); fb: a fallback, shown
+ *   only while the other fields give no readable value (one that comes far more often would always be the newest);
  *   calc(get) -> the value from other values (get(id) = their { n, u } or null);
  *   raw: BMW's scaling isn't known yet: the raw number is shown (x: as hex), the log has it for calibrating;
  *   q: the scaling is a best guess (marked "scale?" on screen) - check it against the engine unit or the
@@ -29,7 +30,7 @@ const tyreK = () => (units.press === 'PSI' ? 0.1 / 14.5038 : units.press === 'KP
 const KOMBI = 'de.bmw.infotainment.KombiIF', FES = 'de.bmw.infotainment.drivingexcitement.FES', TPMS = 'de.bmw.infotainment.vehicle.TPMS';
 const VI = 'de.bmw.infrastructure.VehicleInformation', ENV = 'de.bmw.infrastructure.EnvironmentalInformation';
 const PEDAL = 'de.bmw.powertrain.AcceleratorPedal', PT = 'de.bmw.powertrain.Powertrain';
-// the cluster's own display data (what it and the head-up display show): its gear, while its encoding is learned (#301)
+// the cluster's own display data (what it and the head-up display show): its gear (#301)
 const DDS = 'de.bmw.infotainment.displaydataserver.DisplayDataServer', DDS2 = 'de.bmw.infotainment.displaydata.DisplayDataServer2';
 const STEER = 'de.bmw.chassis.SteeringAngle', VM = 'de.bmw.chassis.VehicleModel', DSC = 'de.bmw.chassis.VehicleStabilizationManagement';
 const G0 = 9.80665;
@@ -70,6 +71,15 @@ function displayGear(v) {
     const m = /^_(\d)_P_+GANG$/.exec(String(g)), n = typeof g === 'number' ? (g >= 1 && g <= 9 ? g : null) : m ? Number(m[1]) : null;
     if (pos && pos !== 'D') return { text: pos };
     if (n) return { text: (pos || '') + n };
+    return { bad: true };
+}
+/** the gear in the cluster's display data (DisplayDataServer currentGear, as kit/runtime/car.js dataGearOf): 3 neutral,
+ * 100 first gear ... 108 ninth; learned from a G8x manual (issue #301), other numbers not known yet */
+function dataGear(v) {
+    let n = v.currentGear;
+    if (typeof n === 'string' && /^\d+$/.test(n)) n = Number(n);
+    if (n === 3) return { text: 'N' };
+    if (typeof n === 'number' && n >= 100 && n <= 108) return { text: String(n - 99) };
     return { bad: true };
 }
 const unitOf = (x, map) => map[x] || '';
@@ -125,8 +135,9 @@ const GROUPS = [
     ] },
     { group: 'Driving', items: [
         { id: 'speed', name: 'Speed', i: V2, f: 'statusCarSpeed2', m: 'speedVehicleCentreOfGravity', k: 0.015625, u: 'km/h', d: 0, bad: [65535] },
-        { id: 'gear', name: 'Gear', i: VI, f: 'DataPowerTrain2', fn: selection, alt: [{ i: VI, f: 'statusGearboxDrive', fn: gearbox }, { i: PT, f: 'dataDisplayGearboxSecure', fn: displayGear }] },
-        // (raw, with details only: not a Gear source until its numbers are known from a car; main.js logs each change)
+        { id: 'gear', name: 'Gear', i: VI, f: 'DataPowerTrain2', fn: selection, alt: [{ i: VI, f: 'statusGearboxDrive', fn: gearbox }, { i: PT, f: 'dataDisplayGearboxSecure', fn: displayGear },
+            { i: DDS, f: 'functionalLibraryData', fn: dataGear, fb: true }] },
+        // (raw, with details only: the numbers as they come; main.js logs each change)
         { id: 'gearDisp', name: 'Gear (display data)', i: DDS2, f: 'functionalLibraryData', m: 'gear', raw: true, alt: [{ i: DDS, f: 'functionalLibraryData', m: 'currentGear' }] },
         { id: 'mode', name: 'Driving mode', i: FES, f: 'statusFESVehicleDynamicSwitchHMI', m: 'actualValueModeDrivingExperience', e: { SPORT_DYNAMIC: 'Sport', SPORT_EXPERT: 'Sport plus', ECO_PRO_EFFICIENT: 'Eco pro', 1: 'Sport', 2: 'Sport plus', 3: 'Sport individual', 4: 'Comfort', 5: 'Comfort plus', 6: 'Comfort individual', 7: 'Eco pro', 8: 'Eco pro plus', 9: 'Eco pro individual', 10: 'Adaptive', 0: null, 61: null, 62: null, 63: null } },
         { id: 'gLong', name: 'Acceleration, forward', i: CDS2, f: 'statusLongitudinalAccelerationMassCenter', m: 'longitudinalAccelerationCentreOfGravity', k: 0.002 / G0, o: -65 / G0, u: 'g', d: 2, bad: [65535] },
@@ -168,7 +179,7 @@ const GROUPS = [
 const ITEMS = {};
 GROUPS.forEach((g) => g.items.forEach((it) => { ITEMS[it.id] = it; }));
 /** where a value comes from: [{ i, f, m, fn }] (the first, then the alternatives) */
-const sourcesOf = (it) => (it.i ? [{ i: it.i, f: it.f, m: it.m, fn: it.fn }].concat((it.alt || []).map((a) => ({ i: a.i, f: a.f, m: a.m || it.m, fn: a.fn || (a.m ? null : it.fn) }))) : []);
+const sourcesOf = (it) => (it.i ? [{ i: it.i, f: it.f, m: it.m, fn: it.fn }].concat((it.alt || []).map((a) => ({ i: a.i, f: a.f, m: a.m || it.m, fn: a.fn || (a.m ? null : it.fn), fb: !!a.fb }))) : []);
 /** every interface and field these values need: { iface: [field] } (what app.json "signals" must list) */
 function fields() {
     const out = {};
@@ -181,6 +192,21 @@ function fields() {
 // the interface's last name, the long ones shortened (the source column on screen)
 const SHORT = { VehicleStabilizationManagement: 'DSC', VehicleInformation: 'VehicleInfo', EnvironmentalInformation: 'Environment' };
 const short = (iface) => { const n = iface.split('.').pop(); return SHORT[n] || n; };
+
+/**
+ * The source a value is shown from: the newest field that came ({ s, x }, store = { 'iface field': { v, t } }), else null.
+ * Fallbacks (fb) only when the newest other one gives no readable value (or none came), then the newest readable fallback.
+ */
+function pick(it, store) {
+    let best = null, fb = null;
+    sourcesOf(it).forEach((s) => {
+        const x = store[s.i + ' ' + s.f];
+        if (!x) return;
+        if (!s.fb) { if (!best || x.t > best.x.t) best = { s, x }; } else if ((!fb || x.t > fb.x.t) && !value(it, s, x.v).bad) fb = { s, x };
+    });
+    if (fb && (!best || value(it, best.s, best.x.v).bad)) return fb;
+    return best || null;
+}
 
 /** one value from the struct of a field: { n, u } / { n, raw, x } / { text } / { bad: true } */
 function value(it, src, v) {
@@ -292,4 +318,4 @@ function demo(s, t, st) {
     ];
 }
 
-module.exports = { GROUPS, ITEMS, POLL, sourcesOf, fields, short, value, words, Flow, demo, units, pressUnitOf };
+module.exports = { GROUPS, ITEMS, POLL, sourcesOf, pick, fields, short, value, words, Flow, demo, units, pressUnitOf };

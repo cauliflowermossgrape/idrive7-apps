@@ -142,6 +142,55 @@ check('an app that doesn\'t ask for it: not watched (one watch per interface: En
     assert(!c.h.dataDisplayGearboxSecure, 'watched');
 });
 
+// the gear in the cluster's display data (DisplayDataServer currentGear), a G82 manual's drive (issue #301)
+function newDataCar() {
+    const h = {};
+    const ctx = {
+        log: quiet, spec: {}, dataDir: null,
+        settings: { get: (k) => (k === 'demo' ? 'off' : undefined) },
+        signals: { watch: (iface, v, fields) => { Object.assign(h, fields); return Promise.resolve({ available: true }); } },
+    };
+    return { car: new Car(ctx, ['rpm', 'speed', 'gear', 'dataGear'], {}), h };
+}
+check('display data: 3 = N, 100 = first gear ... 108 = ninth, others none', () => {
+    const f = Car.dataGearOf;
+    assert(f(3).stage === 'N' && f(3).gear === 0, 'N');
+    assert(f(100).gear === 1 && f(105).gear === 6 && f(108).gear === 9 && f('101').gear === 2, 'gears');
+    assert(f(0) === undefined && f(99) === undefined && f(109) === undefined && f(4) === undefined && f(undefined) === undefined, 'unknown');
+});
+check('display data: a manual\'s gear (no gearbox signal), not marked as a guess', () => {
+    const c = newDataCar();
+    sel(c.h, 'INITIALISIERUNG');
+    c.h.functionalLibraryData({ currentGear: 102, speed: { kmH: 60 }, rpm: 2500 });
+    let d = c.car.data();
+    assert(d.gear === 3 && d.gearFrom === 'cluster' && !d.gearGuessed, JSON.stringify(d));
+    c.h.functionalLibraryData({ currentGear: 3 });
+    d = c.car.data();
+    assert(d.gear === 0 && d.stage === 'N', JSON.stringify(d));
+    c.h.functionalLibraryData({ speed: { kmH: 50 } });
+    assert(c.car.data().stage === 'N', 'a struct without the gear keeps the last');
+    sel(c.h, 'R');
+    d = c.car.data();
+    assert(d.gear === -1 && d.stage === 'R', 'reverse from the gear selection: ' + JSON.stringify(d));
+});
+check('display data: an automatic\'s own gear wins', () => {
+    const c = newDataCar();
+    c.h.statusGearboxDrive({ statusActualGearDrive: 'G4', statusActualStageDrive: 'D' });
+    c.h.functionalLibraryData({ currentGear: 4 });
+    const d = c.car.data();
+    assert(d.gear === 4 && d.stage === 'D' && d.gearFrom === undefined, JSON.stringify(d));
+});
+check('display data: not watched unless asked for', () => {
+    assert(!newCar().h.functionalLibraryData, 'watched');
+});
+check('Redline asks for the display data gear and lists it (optional)', () => {
+    const red = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'redline', 'main.js'), 'utf8');
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'redline', 'app.json'), 'utf8'));
+    assert(/new Car\(ctx, \[[^\]]*'dataGear'/.test(red), 'group');
+    const s = spec.signals[Car.DATA_GEAR[0]];
+    assert(s && s._optional && s[Car.DATA_GEAR[1]], 'app.json signals');
+});
+
 check('Redline asks for it, Engine Config (its own Powertrain watch) doesn\'t', () => {
     const red = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'redline', 'main.js'), 'utf8');
     const la = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'live_adjustments', 'main.js'), 'utf8');

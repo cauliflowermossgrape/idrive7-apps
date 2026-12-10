@@ -2,7 +2,7 @@
   "id": "live_data",
   "title": "Live Data",
   "description": "Read-only live values from the car and its control units, a trip computer with fuel cost, and gauge screens of your own, one of them as the home-screen widget",
-  "version": "1.2.16",
+  "version": "1.2.17",
   "vendor": "custom",
   "loggingId": "OA9D",
   "iconGlyph": "gauge",
@@ -84,7 +84,7 @@
       "statusTyreTemperature": "rs",
       "statusTargetTyrePressure": "rs"
     },
-    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {"_optional": "the cluster's display data: its gear, raw (issue #301)", "functionalLibraryData": "rs"},
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {"_optional": "the cluster's display data: its gear (a G8x manual's, issue #301)", "functionalLibraryData": "rs"},
     "de.bmw.infotainment.displaydata.DisplayDataServer2": {"_optional": "the cluster's display data: its gear, raw (issue #301)", "functionalLibraryData": "rs"},
     "de.bmw.powertrain.Powertrain": {
       "ActualValueRPMWheel": "s", "dataDisplayGearboxSecure": "s"

@@ -14,6 +14,8 @@
  * Demo: setting "demo" = auto (until the car answers) / on / off.
  * data().stage = the selector position 'P' / 'R' / 'N' / 'D' (gearbox signal), else undefined.
  * 'clusterGear' (with 'gear'): the gear the cluster shows as well, a manual's only one (#301); data().gearFrom 'cluster'.
+ * 'dataGear' (with 'gear'): the gear in the cluster's display data (DisplayDataServer), what a G8x manual shows (#301);
+ * data().gearFrom 'cluster' too.
  * data().condition = BMW's vehicle state number ('condition' group; 10 = drive-ready), else undefined;
  * data().conditionKnown = false while the last state sent isn't one of those (e.g. 15, no value).
  */
@@ -73,6 +75,20 @@ function displayGearOf(v) {
 }
 const DISPLAY_GEAR = ['de.bmw.powertrain.Powertrain', 'dataDisplayGearboxSecure'];
 
+/**
+ * The gear in the cluster's display data (DisplayDataServer functionalLibraryData.currentGear, a plain number): 3 neutral,
+ * 100 first gear ... 108 ninth. Learned from a G82 M4 manual's drive (issue #301): each new number came as the lever
+ * moved, its rpm per km/h then between that gear's and the one before, 100 at the lights with the clutch down, 3 rolling
+ * out of gear and parked. Anything else (not seen yet) -> undefined. -> { stage, gear } or undefined.
+ */
+function dataGearOf(n) {
+    if (typeof n === 'string' && /^\d+$/.test(n)) n = Number(n);
+    if (n === 3) return { stage: 'N', gear: 0 };
+    if (typeof n === 'number' && n >= 100 && n <= 108) return { stage: undefined, gear: n - 99 };
+    return undefined;
+}
+const DATA_GEAR = ['de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData'];
+
 // app.json "signals" entries per group (copy into the app)
 const SIGNALS = {
     rpm: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2'],
@@ -83,6 +99,7 @@ const SIGNALS = {
     torque: ['de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2'],
     condition: ['de.bmw.infrastructure.VehicleCondition', 'VehicleCondition'],
     clusterGear: DISPLAY_GEAR,
+    dataGear: DATA_GEAR,
 };
 
 /* No engine runs below this. A hybrid's engine stopping leaves its last value of the run-down as
@@ -183,6 +200,18 @@ class Car {
                     this.display = x; if (x) this.lastCar = Date.now();
                 });
             }
+            // the gear in the cluster's display data (group 'dataGear', app.json SIGNALS.dataGear "_optional"): after the
+            // cluster's own gear field. Its struct comes many times a second (speed, rpm ...): only the gear is kept.
+            if (groups.includes('dataGear')) {
+                const dataSeen = [];
+                add(DATA_GEAR[0], DATA_GEAR[1], (v) => {
+                    const raw = v && v.currentGear;
+                    if (raw === undefined) return;
+                    const x = dataGearOf(raw);
+                    if (dataSeen.length < 16 && dataSeen.indexOf(String(raw)) < 0) { dataSeen.push(String(raw)); this.log.info('display data gear: ' + JSON.stringify(raw) + ' -> ' + (x ? (x.stage || '') + x.gear : 'none')); }
+                    this.dataGear = x;
+                });
+            }
         }
         // (conditionKnown: false while the car's last state was one this table doesn't know, "no value" 15 among them;
         // condition then keeps the last known one. Each new raw state logged once, so a log shows what a car sends.)
@@ -261,7 +290,7 @@ class Car {
         const d = Object.assign({}, src, { demo: this.demoActive });
         if (d.gear === undefined && !this.demoActive) {
             // a gear from elsewhere (the app's gearSource(), e.g. the engine unit's own on a manual, #209), else the guess
-            const x = this.display;
+            const x = this.display || this.dataGear;
             const g = x ? null : typeof this.gearSource === 'function' ? this.gearSource() : null;
             if (x) { d.gear = x.gear; d.gearFrom = 'cluster'; if (d.stage === undefined && x.stage) d.stage = x.stage; }
             else if (typeof g === 'number' && g >= 1) { d.gear = g; d.gearFrom = 'engine'; } else { d.gear = this.guessed; d.gearGuessed = true; }
@@ -286,5 +315,7 @@ Car.selectionOf = selectionOf;
 Car.gearOf = gearOf;
 Car.displayGearOf = displayGearOf;
 Car.DISPLAY_GEAR = DISPLAY_GEAR;
+Car.dataGearOf = dataGearOf;
+Car.DATA_GEAR = DATA_GEAR;
 Car.conditionOf = conditionOf;
 module.exports = Car;

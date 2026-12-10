@@ -2,7 +2,7 @@
   "id": "redline",
   "title": "Redline",
   "description": "Full-screen rev tach with shift lights, gear, shift scoring and cold-engine rev guard; shift times, pull per gear and kickdowns; HUD by @biscotit",
-  "version": "2.1.16",
+  "version": "2.1.17",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -48,6 +48,7 @@
       "vehicleConditionNoCrc": "s"
     },
     "de.bmw.powertrain.Powertrain": {"_optional": "the gear the cluster shows (a manual's only one, issue #301)", "dataDisplayGearboxSecure": "s"},
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {"_optional": "the gear in the cluster's display data (a G8x manual's, issue #301)", "functionalLibraryData": "rs"},
     "de.bmw.infotainment.misc.MDrive": {
       "_optional": "M Setup engine mode for the HUD, and the gearbox programme for shift grades and learning",
       "dataDisplayGearbox": "s",
