@@ -1,11 +1,22 @@
 'use strict';
 // Local display translation only. Never use this on signal names, IDs or stored settings.
 const locale = require('./locale.json');
-const dict = locale.strings || {};
-const language = locale.language || 'en';
-const localizedValues = new Set(Object.values(dict));
+let dict = locale.strings || {};
+let language = locale.language || 'en';
+let localizedValues = new Set(Object.values(dict));
 const cache = new Map();
 function getLanguage() { return language; }
+function setHmiLanguage(value) {
+    if (!locale.hmiStrings) return false;
+    const mapped = locale.hmiLanguages[value];
+    const next = Object.prototype.hasOwnProperty.call(locale.hmiStrings, mapped) ? mapped : 'en';
+    if (next === language) return false;
+    language = next;
+    dict = locale.hmiStrings[next];
+    localizedValues = new Set(Object.values(dict));
+    cache.clear();
+    return true;
+}
 // Plural forms live in the locale catalogs: "fault|faults<TAB>ошибка|ошибки|ошибок".
 // The key is the English text for 1 and for many, exactly as English shows it (both the same
 // when English does not change, e.g. "items|items"). Without a row the English form is returned
@@ -79,4 +90,4 @@ function t(value) {
     cache.set(s, out);
     return out;
 }
-module.exports = { t, plural, PLURAL_RULES, dict, getLanguage };
+module.exports = { t, plural, PLURAL_RULES, get dict() { return dict; }, getLanguage, setHmiLanguage, followsHmi: !!locale.hmiStrings };

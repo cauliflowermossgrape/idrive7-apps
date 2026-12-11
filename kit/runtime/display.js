@@ -949,6 +949,14 @@ class Display {
         r.xf(1, 0, 0).append(c).xf();
     }
 
+    refreshLanguage() {
+        this._btns = null;
+        if (this.screen) {
+            this._scroll();
+            this._repaint();
+        }
+    }
+
     /** A bar button's text changed (ui.text): its width, and so the bar's layout, follow. */
     label(id, text) {
         if (!(this.screen && (this.screen.buttons || []).some((b) => b[0] === id))) return;
