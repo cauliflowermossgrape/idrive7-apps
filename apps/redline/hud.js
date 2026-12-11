@@ -204,12 +204,14 @@ const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.ma
  * under the tach (its rev bar, gear, readouts, grade and arrows are all inside placeOf's rectangle) or BMW's speed.
  * When the tach's Size / Position reach the corner, the next place that's clear is taken: under the tach, right
  * of it, left of it, above it; on the glass first. With nowhere clear, the place that covers least.
+ * Directions left / right and up / down then move it from the place taken, always (#307: on a Z4's smaller HUD glass
+ * the corner is out of sight, and an offset tried only on the corner snapped back under the tach, so Up seemed dead).
  */
 function navPlaceOf(settings) {
     const w = HudNav.NW, h = HudNav.NH, t = placeOf(settings);
     const dx = clamp(Number(settings.get('hudNavX')) || 0, -400, 100), dy = clamp(Number(settings.get('hudNavY')) || 0, -200, 100);
     const at = (x, y) => ({ x: clamp(Math.round(x), 0, SCENE.w - w), y: clamp(Math.round(y), 0, SCENE.h - h), w: w, h: h });
-    const corner = at(SCENE.navRight - w + dx, SCENE.navBottom - h + dy);
+    const corner = at(SCENE.navRight - w, SCENE.navBottom - h);
     const tries = [corner,
         at(corner.x, t.y + t.h + NAV_GAP),                  // under the tach
         at(t.x + t.w + NAV_GAP, corner.y),                  // right of it
@@ -221,7 +223,7 @@ function navPlaceOf(settings) {
     const cost = (r) => (overlapOf(r, t) + overlapOf(r, SCENE.speed)) * 1000 + outside(r);
     let best = tries[0];
     tries.forEach((r) => { if (cost(r) < cost(best)) best = r; });
-    return best;
+    return at(best.x + dx, best.y + dy);
 }
 /** "hudNav": off / route (while a route runs, the default) / near (under 1 km, and lanes). */
 function navModeOf(settings) { const m = settings.get('hudNav'); return m === 'off' || m === 'near' ? m : 'route'; }

@@ -14,6 +14,7 @@ for (const name of ['reader', 'catalog', 'egs']) {
     fs.copyFileSync(path.join(root, 'apps/zf8hp', name + '.js'), path.join(testSource, name + '.js'));
 }
 fs.copyFileSync(path.join(root, 'kit/runtime/diag.js'), path.join(testSource, 'kit/diag.js'));
+fs.copyFileSync(path.join(root, 'kit/runtime/condition.js'), path.join(testSource, 'kit/condition.js'));
 process.on('exit', () => fs.rmSync(testSource, { recursive: true, force: true }));
 const Reader = require(path.join(testSource, 'reader'));
 const fixture = process.argv[2];

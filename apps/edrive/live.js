@@ -204,7 +204,8 @@ module.exports = function live(ctx, sh) {
         return now - lastActiveT < IDLE_AFTER_MOVE;
     };
     // (never while the car is locked and left: main.js, its VehicleCondition)
-    const inUse = () => !L.left && (driving() || Date.now() - lastUserT < IDLE_AFTER_USER);
+    // in use: driven, the ignition on (diagnosis, standing: the car's state 7 and up), or the app used lately
+    const inUse = () => !L.left && (driving() || L.cond >= 7 || Date.now() - lastUserT < IDLE_AFTER_USER);
     const touched = () => { const was = inUse(); lastUserT = Date.now(); if (!was) { log.info('in use again (user)'); schedulePower(); readSlow(); } };
     // a live page drawn after a pause: it was just opened
     const drawn = () => { const opened = Date.now() - lastDrawT > 5000; lastDrawT = Date.now(); if (opened) touched(); };

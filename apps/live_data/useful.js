@@ -7,6 +7,8 @@
  * car answers is shown; units that differ are converted (hPa / kPa / MPa -> bar, ml/s -> l/h ...).
  *   { name, c: [candidates], u: unit to show, d: decimals }
  *   { name, minus: [a, b], u, d }  a - b (each converted to u), e.g. boost = charge pressure - ambient
+ * all: 'name prefix' = every entry of this unit whose name starts with it, as one value (the misfires of all
+ * cylinders on one gauge); lambda: true = a lambda value, shown as AFR when Settings says so (units.js).
  * optional: bad: [raw values that mean "no data"] (a candidate with one is skipped, e.g. FFFF while
  * the engine is off), map: { raw: text }, lin: [a, b] (shown as a + b * value). Temperatures below
  * -45 °C count as no data (an unset sensor reads -48 or -273).
@@ -114,6 +116,8 @@ const DME = [
         { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
     ], cyl('Misfires', ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32'], { d: 0 }),
     cyl('Misfires', ['4B33', '4B34'], { d: 0, only: 'twin' }, 7),
+    // every cylinder's misfires on one gauge, side by side (main.js: the entries above this unit has)
+    [{ name: 'Misfires, all cylinders', all: 'Misfires, cylinder ', d: 0 }],
     cyl('Rough running', ['4A30', '4A31', '4A32', '4A33', '4A34', '4A35'], { d: 1 }),
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },
     { group: 'VANOS and Valvetronic', items: [
@@ -125,8 +129,8 @@ const DME = [
         { name: 'Intake valve lift target', c: ['4603'], u: 'mm', d: 2 },
     ] },
     { group: 'Mixture and injectors', items: [
-        { name: 'Lambda', c: ['5889', '5640', 'OBD 34'], d: 3, bad: [65535] },
-        { name: 'Lambda target', c: ['5816', 'OBD 44'], d: 3, bad: [65535] },
+        { name: 'Lambda', c: ['5889', '5640', 'OBD 34'], d: 3, bad: [65535], lambda: true },
+        { name: 'Lambda target', c: ['5816', 'OBD 44'], d: 3, bad: [65535], lambda: true },
         { name: 'Short term fuel trim', c: ['OBD 06'], u: '%', d: 1 },
         { name: 'Long term fuel trim', c: ['OBD 07'], u: '%', d: 1 },
         { name: 'Mixture adaptation (factor)', c: ['4A9D'], d: 3 },
@@ -181,8 +185,8 @@ function BANK2(perBank) {
             { name: 'Exhaust camshaft target', c: ['452A'], u: '°', d: 1 },
         ] },
         { group: 'Mixture and injectors', items: [
-            { name: 'Lambda', c: ['5889', '5640'], d: 3, bad: [65535] },
-            { name: 'Lambda target', c: ['5816'], d: 3, bad: [65535] },
+            { name: 'Lambda', c: ['5889', '5640'], d: 3, bad: [65535], lambda: true },
+            { name: 'Lambda target', c: ['5816'], d: 3, bad: [65535], lambda: true },
             { name: 'Mixture adaptation (factor)', c: ['4A9D'], d: 3 },
             { name: 'Injector flow adaptation (mean)', c: ['546E'], d: 3 },
         ].concat(cyl('Injector correction', INJ.slice(0, n), { d: 3 }, n + 1)) },

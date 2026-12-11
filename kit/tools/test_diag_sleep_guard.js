@@ -1,0 +1,93 @@
+'use strict';
+// The diagnostic link's sleep guard (kit/runtime/diag.js, kit/runtime/condition.js): nothing is sent once the head
+// unit says nobody is using it, or the car says the customer is not in it (locked and left), for a minute; everything
+// as before with the screen on, someone in the car, the ignition on or the engine running, and when neither is said.
+// A parked car's sleep errors in the body module (801C16, 8040C6) came from apps that kept asking. Node 8 compatible.
+const assert = require('assert');
+const path = require('path');
+const { Diag } = require(path.join(__dirname, '..', 'runtime', 'diag'));
+const C = require(path.join(__dirname, '..', 'runtime', 'condition'));
+
+function fakeSignals() {
+    const s = { calls: 0, watches: {} };
+    s.proxy = async () => ({});
+    s.on = async () => {};
+    s.onAvailable = async (p, fn) => fn(true);
+    s.call = async () => { s.calls++; return 'NO_ERROR'; };
+    s.watch = async (iface, inst, handlers) => { s.watches[iface + '@' + inst] = handlers; return { shutdown() {} }; };
+    s.feed = (iface, inst, field, v) => s.watches[iface + '@' + inst][field](v);
+    s.car = (field, v) => s.feed('de.bmw.infrastructure.VehicleCondition', '1', field, v);
+    s.power = (v) => s.feed('de.bmw.infotainment.lifecycle.lifecycle.Lifecycle', 'Front', 'powerStateDetailed', v);
+    return s;
+}
+const logs = [];
+const log = { info: (m) => logs.push(m), warn: (m) => logs.push('W ' + m), error() {} };
+let checks = 0;
+const ok = (c, m) => { checks++; assert.ok(c, m); };
+
+(async () => {
+    const sig = fakeSignals();
+    const d = await new Diag(sig, log).init();
+    const ask = () => d.physical(0x12, 0x22, [0xF4, 0x0C], 5);
+    const sent = async () => { const n = sig.calls; await ask(); return sig.calls - n; };
+    const age = (k) => { d[k] = Date.now() - 61000; };
+
+    ok(await sent() === 1, 'nothing said: sent as before');
+
+    // the car locked and left: sent for the first minute (an app hands back what it holds), then nothing
+    sig.car('VehicleCondition', { statusConditionVehicle: 'PARKEN_BN_IO' });
+    ok(await sent() === 1, 'parked: still sent within the grace');
+    age('parkedSince');
+    ok(await sent() === 0 && (await ask()) === null, 'parked a minute: not sent, no reply');
+    ok((await d.functional(0x22, [0xF1, 0x50])).size === 0 && sig.calls === 2, 'functional: no replies, nothing sent');
+    ok(logs.filter((m) => /the car is locked and left, nothing sent/.test(m)).length === 1, 'logged once');
+    sig.car('VehicleCondition', { statusConditionVehicle: 'WOHNEN' });
+    ok(await sent() === 1, 'someone in the car again: sent');
+    ok(logs.some((m) => /the car is in use again \(\d+ requests held meanwhile\)/.test(m)), 'the held requests counted in the log');
+
+    // the copy without a CRC alone does it too (some cars send only that one)
+    sig.car('vehicleConditionNoCrc', { statusConditionVehicle: 'STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG' });
+    age('parkedSince');
+    ok(await sent() === 0, 'vehicleConditionNoCrc: parked');
+    sig.car('vehicleConditionNoCrc', { statusConditionVehicle: 'PRUEFEN_ANALYSE_DIAGNOSE' });
+    ok(await sent() === 1, 'the ignition on (diagnosis, standing): sent');
+
+    // never guessed: the partial networks alone don't stop anything
+    sig.car('VehicleCondition', { controlBasePartialNetworks: 'KEINE_KOMMUNIKATION' });
+    d.parkedSince = 0;
+    ok(await sent() === 1 && !d.parkedSince, 'partial networks only: not taken for parked');
+
+    // the head unit off (nobody using it), the car's state not ignition: nothing after the grace; on again: sent
+    sig.car('VehicleCondition', { statusConditionVehicle: 'WOHNEN' });
+    sig.power('COMMUNICATION_MODE_USER_OFF');
+    ok(await sent() === 1, 'head unit off: still sent within the grace');
+    age('offSince');
+    ok(await sent() === 0, 'head unit off a minute (someone in, ignition off): not sent');
+    sig.car('VehicleCondition', { statusConditionVehicle: 'FAHREN' });
+    ok(await sent() === 1, 'the screen off while driving (state 10): sent');
+    sig.car('VehicleCondition', { statusConditionVehicle: 'PRUEFEN_ANALYSE_DIAGNOSE' });
+    ok(await sent() === 1, 'the screen off with the ignition on (state 7): sent');
+    sig.car('VehicleCondition', { statusConditionVehicle: 'WOHNEN' });
+    ok(await sent() === 0, 'ignition off again: not sent');
+    sig.power('FULL_ON_USER_ON');
+    ok(await sent() === 1, 'head unit on: sent');
+    sig.power(255);
+    ok(!d.offSince && await sent() === 1, 'an invalid power mode changes nothing');
+    sig.power({ powerStateDetailed: 'SLEEPDELAY_MODE_USER_OFF' });
+    age('offSince');
+    ok(await sent() === 0, 'sleep delay (as a struct): not sent');
+
+    // the values
+    ok(C.powerOn('ENTERTAINMENT_MODE_USER_ON') === true && C.powerOn(99) === true && C.powerOn('GOODBYE_SCREEN') === true, 'power: on modes');
+    ok(['SLEEP_MODE_ALL_OFF', 'POWERDOWN_MODE_USER_OFF', 'FLASH_MODE_USER_OFF', 'FETRAWE_USER_OFF', 50].every((x) => C.powerOn(x) === false), 'power: off modes');
+    ok(C.powerOn('SIGNAL_INVALID') === undefined && C.powerOn(123) === undefined && C.powerOn(undefined) === undefined, 'power: invalid');
+    ok([1, 2, 3].every(C.isParked) && ![5, 7, 8, 10, 12, undefined].some(C.isParked), 'parked: 1-3 only');
+
+    // a link on signals without watch() (tests, the preview): no guard, sent as before
+    const bare = fakeSignals(); delete bare.watch;
+    const d2 = await new Diag(bare, log).init();
+    await d2.physical(0x12, 0x22, [0xF4, 0x0C], 5);
+    ok(bare.calls === 1, 'no watch(): sent');
+
+    console.log('diag sleep guard: ' + checks + ' checks passed');
+})().catch((e) => { console.log('FAIL ' + (e.stack || e)); process.exit(1); });

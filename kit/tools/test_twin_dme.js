@@ -500,7 +500,12 @@ async function vitalsMisfires(units, files, opts) {
             ui: { onClick() {}, text() {}, image: async () => {} },
             settings: { get: (k) => S[k], onChange() {} },
             log: { info: (m) => logs.push(m), warn: (m) => logs.push('W ' + m), error: (m) => logs.push('E ' + m) }, spec: SPEC, dataDir: dir,
-            signals: { watch: (iface) => Promise.resolve({ iface }) },
+            // the car's state: the ignition on, standing (diagnosis) unless said; the background round needs it or the engine
+            signals: { watch: (iface, inst, h) => {
+                const st = opts.carState === undefined ? 'PRUEFEN_ANALYSE_DIAGNOSE' : opts.carState;
+                if (iface === 'de.bmw.infrastructure.VehicleCondition' && h && h.VehicleCondition && st) h.VehicleCondition({ statusConditionVehicle: st });
+                return Promise.resolve({ iface });
+            } },
             onTab() {}, hideButton() {}, onScroll() {}, onTap() {}, loop(n, fps, fn) { render = fn; },
             theme: () => themes.theme('m_tricolour'),
             canvas: (w, h) => {
@@ -589,6 +594,13 @@ test('M Vitals: a V8 bank 2 boost from the second unit, next to bank 1 on the En
     r = await vitalsMisfires({ 0x12: boostUnit(V8, [200, 220]), 0x13: boostUnit(V8, [180]) }, twinFile,
         { settings: { showBoost: 'off', page: 'engine' }, until, render: true });
     assert.ok(!asked13(r.link).some((k) => /F470/.test(k)), 'hidden: ' + asked13(r.link).join());
+});
+
+test('M Vitals: the ignition off, the engine off (someone in the car): no background round, nothing asked', async () => {
+    const units = { 0x12: misUnit(B58, A(6), [0, 0, 0, 0, 0, 0]) };
+    const r = await vitalsMisfires(units, null, { carState: 'WOHNEN', until: /^never$/ });
+    assert.strictEqual(r.counts, null, 'no misfire round');
+    assert.ok(!r.link.asked.some((k) => /:06 /.test(k)), 'no misfire monitor asked: ' + r.link.asked.slice(0, 8));
 });
 
 test('M Vitals: a B58 (one unit) never asks 0x13', async () => {

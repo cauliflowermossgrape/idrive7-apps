@@ -78,7 +78,8 @@ mgu.run({
             return d.rpm;
         };
         // what the flap should do (the buttons, Drive mode, hold, the rpm guard): every command goes through the controller
-        const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint() });
+        const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint(),
+            ignitionOn: () => { const d = car.data(); return !d.demo && d.condition >= 7; } });
 
         // the four mode presses, each kicks a repaint (used by both the HMI bar and
         // the on-canvas buttons the kit draws when the app owns the screen)

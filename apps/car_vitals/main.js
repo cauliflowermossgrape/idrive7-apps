@@ -28,6 +28,7 @@ const { GearGuess, selectionOf } = require('./kit/car');
 const { Diag } = require('./kit/diag');
 const { DidReader } = require('./kit/dids');
 const TwinDme = require('./kit/twin_dme');
+const { watchCondition } = require('./kit/condition');
 
 const W = 1600, H = 520;
 const PAGES = ['engine', 'thermal', 'fuel', 'chassis'];
@@ -256,6 +257,9 @@ mgu.run({
         const guess = new GearGuess();
         let selOwns = false;     // live.gear / stage came from DataPowerTrain2's gear selection
         let gearLogs = 0, lastModeKey = '';
+        // the background round only with the engine running (rpm seen lately) or the ignition on (the car's state 7+)
+        let rpmT = 0, carState;
+        watchCondition(ctx.signals, log, (n) => { carState = n; });
         const put = (k, v) => {
             if (v === null || v === undefined || !isFinite(v)) return;
             lastCar = Date.now();
@@ -267,6 +271,7 @@ mgu.run({
                 else if (!moved[k] && Math.abs(v - first[k]) >= MOVE[k]) { moved[k] = true; remember([GROUP[k], k]); }
             } else if (GROUP[k]) remember([GROUP[k]]);
             live[k] = v;
+            if (k === 'rpm') rpmT = Date.now();
             if (k === 'boostFes' || k === 'boostDme') { updBoost(); return; }
             raise(peak, k, v);
             if (k === 'rpm' || k === 'torque') {
@@ -655,6 +660,9 @@ mgu.run({
          */
         async function pollFuel() {
             fuelBusy = true; fuelLast = Date.now();
+            // the engine running or the ignition on (diagnosis, standing: the car's state 7 and up), or a page that
+            // shows these values on screen: else nothing is asked (a car going to sleep is kept awake by requests)
+            const engineRuns = G.isNum(live.rpm) && live.rpm > 400 && Date.now() - rpmT < 5000;
             const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
             const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
@@ -671,7 +679,7 @@ mgu.run({
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
             try {
-                if (link.available) {
+                if (link.available && (fast || engineRuns || carState >= 7)) {
                     const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : []);
                     for (const k of keys) {
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
