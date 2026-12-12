@@ -2,9 +2,14 @@
 /**
  * Virtual Dyno - power and torque from a full-throttle pull.
  *
- *   wheel power = m*a*v  +  air drag  +  rolling resistance
+ *   wheel power = (m_eff * a + m * g * slope) * v  +  air drag  +  rolling resistance
  *   crank power = wheel power / (1 - drivetrain loss)
  *   torque      = power / engine angular speed
+ *
+ * physics.js has the model: the acceleration from the wheel speed (centred, so no lag and no body squat), the spinning
+ * parts in m_eff (by the gear's ratio, from rpm / speed), the road's slope from the cruise before the pull, the air's
+ * density from the outside temperature and pressure, and the correction to standard air (SAE J1349 or DIN 70020). The
+ * pressure is read from the engine unit (OBD PID 0x33, as Drag Timer), never during a pull.
  *
  * A pull is recorded automatically: accelerate hard (> 0.12 g) in one gear
  * (rpm/speed ratio steady) across at least 1500 rpm. 3rd gear on a flat road
@@ -19,10 +24,14 @@ const G = require('./kit/gauges');
 const { qrLogSheet } = require('./kit/qrlog');
 const Car = require('./kit/car');
 const Engine = require('./kit/engine');
+const { Diag } = require('./kit/diag');
+const { DidReader } = require('./kit/dids');
+const Phys = require('./physics');
 
 const W = 1600, H = 520;
-const BIN = 100, MIN_SPAN = 1500;
-const CDA = { coupe: 0.62, wagon: 0.72, suv: 0.95 }, RHO = 1.2, CRR = 0.013;
+const MIN_SPAN = 1500;
+const CDA = { coupe: 0.62, wagon: 0.72, suv: 0.95 }, CRR = 0.013;
+const CORR = { sae: 'SAE J1349', din: 'DIN 70020' };
 const GO = '#2fd27a';
 
 mgu.run({
@@ -52,10 +61,53 @@ mgu.run({
         const tq = (nm) => (G.isNum(nm) ? nm * tUnit()[0] : null);
         const tU = () => tUnit()[1];
 
+        /* ---------- the outside air: temperature (sent on change), pressure from the engine unit ---------- */
+        const air = { c: null, kPa: null, pT: 0 };
+        const airMode = () => (CORR[settings.get('air')] ? settings.get('air') : 'off');
+        const full = () => settings.get('calc') === 'full';
+        let shown = false;          // the Dyno screen is on: the only time the engine unit is asked for the pressure
+        if (ui.onVisible) ui.onVisible((name, v) => { if (name === 'MAIN') shown = !!v; });
+        if (ui.isVisible && ui.isVisible('MAIN')) shown = true;
+        ctx.signals.watch('de.bmw.infrastructure.EnvironmentalInformation', '1', {
+            // 0.5 deg C per bit from -40, 255 = no value (as Drag Timer, Car Vitals)
+            ExteriorTemperature: (v) => { const raw = v && v.temperatureExterior; if (typeof raw === 'number' && raw !== 255) air.c = raw * 0.5 - 40; },
+        }, log);
+        /** { c, kPa } now: demo air in the demo; a pressure older than an hour doesn't count */
+        const airNow = () => (car.data().demo ? { c: 18, kPa: 100.2 } : { c: air.c, kPa: air.pT && Date.now() - air.pT < 3600000 ? air.kPa : null });
+        const baroCfg = (ctx.spec.config && ctx.spec.config.baro) || [], baroEcu = (ctx.spec.config && ctx.spec.config.baroEcu) || 18;
+        let link = null, rd = null, baroBusy = false, baroFails = 0, baroNext = Date.now() + 15000;
+        async function readBaro() {
+            // not with the setting off, not in the demo, only while the Dyno screen shows (it changes slowly; control unit
+            // reads are kept to visible pages), never during a pull or while the car speeds up (one may start)
+            if (airMode() === 'off' || !shown || car.data().demo || baroBusy || Date.now() < baroNext || !baroCfg.length) return;
+            if (pull || (G.isNum(car.data().gLong) && car.data().gLong > 0.08)) return;
+            baroBusy = true;
+            try {
+                if (!link) { link = new Diag(ctx.signals, log); link.quiet = true; link.busyLog = false; await link.init(); rd = new DidReader(link, { ecu: baroEcu }); }
+                const b = await rd.value('baro', baroCfg);
+                if (b !== null) { if (air.kPa === null || Math.abs(b - air.kPa) >= 0.5) log.info('outside air pressure ' + b + ' kPa'); air.kPa = b; air.pT = Date.now(); baroFails = 0; baroNext = Date.now() + 5 * 60000; }
+                else { baroFails++; baroNext = Date.now() + (baroFails >= 3 ? 15 : 1) * 60000; }
+            } catch (e) { baroFails++; baroNext = Date.now() + 15 * 60000; log.warn('outside air pressure: ' + e); } finally { baroBusy = false; }
+        }
+        setInterval(() => { readBaro(); }, 5000);
+
+        /** The model's settings now (physics.js opts). */
+        function model() {
+            const a = airNow(), mode = airMode();
+            const cf = mode === 'sae' ? Phys.sae(a.c, a.kPa) : mode === 'din' ? Phys.din(a.c, a.kPa) : null;
+            return {
+                m: settings.get('weight'), loss: settings.get('loss'), cda: CDA[settings.get('body')] || 0.65, crr: CRR,
+                // Calculation: 'full' (1.7's model) or 'classic' (the sensor alone, no spinning parts, as before)
+                rho: Phys.airDensity(a.c, a.kPa), accel: full() ? 'fused' : 'sensor', calc: full() ? 'full' : 'classic',
+                inertia: full() ? Phys.inertia(engine.profile()) : null, cf, air: a, mode,
+            };
+        }
+
         /* ---------- pull detection ---------- */
-        let pull = null;            // { segs: [{k, pts: []}], start }
+        let pull = null;            // { segs: [{k, pts: []}], start, pre }
+        const recent = [];          // the last seconds' samples: the cruise before a pull (its road slope), the live power
         let live = { power: null, state: 'idle' };
-        let lastRun = null, lastT = 0, cleared = false;     // cleared: Reset on the Peak panel, until the next pull
+        let lastRun = null, cleared = false;     // cleared: Reset on the Peak panel, until the next pull
 
         function finishPull() {
             const p = pull; pull = null;
@@ -65,7 +117,8 @@ mgu.run({
                 return { s, span: r.length ? Math.max.apply(null, r) - Math.min.apply(null, r) : 0 };
             }).filter((x) => x.span >= MIN_SPAN && x.s.pts.length > 15).sort((a, b) => a.s.k - b.s.k)[0];   // tallest gear: least wheelspin
             if (!best) { live.state = 'short'; live.until = Date.now() + 4000; return; }
-            const run = analyse(best.s.pts, p.start);
+            const run = analyse(best.s.pts, p.pre, p.start);
+            if (!run) { live.state = 'short'; live.until = Date.now() + 4000; return; }
             const st = store();
             st.runs.unshift(run); st.runs = st.runs.slice(0, 20);
             if (st === saved) save();
@@ -73,50 +126,42 @@ mgu.run({
             log.info('dyno run ' + Math.round(run.peakP / 745.7) + ' hp @' + run.peakPrpm + ', ' + Math.round(run.peakT) + ' Nm @' + run.peakTrpm);
         }
 
-        /** bin samples by rpm, smooth, derive torque. */
-        function analyse(pts, start) {
-            const bins = {};
-            pts.forEach((x) => { const b = Math.round(x.rpm / BIN) * BIN; (bins[b] = bins[b] || []).push(x); });
-            const keys = Object.keys(bins).map(Number).sort((a, b) => a - b);
-            const raw = keys.map((k) => ({
-                rpm: k,
-                p: bins[k].reduce((a, x) => a + x.p, 0) / bins[k].length,
-                ecu: bins[k].some((x) => G.isNum(x.ecu)) ? bins[k].filter((x) => G.isNum(x.ecu)).reduce((a, x) => a + x.ecu, 0) / bins[k].filter((x) => G.isNum(x.ecu)).length : null,
-            }));
-            const curve = raw.map((c, i) => {
-                const win = raw.slice(Math.max(0, i - 2), i + 3);
-                const p = win.reduce((a, x) => a + x.p, 0) / win.length;
-                return { rpm: c.rpm, p: Math.max(0, p), t: Math.max(0, p / (c.rpm * Math.PI / 30)), ecu: c.ecu };
+        /** one gear's samples through the model (physics.js): the curve, its peaks, and how it was measured */
+        function analyse(pts, pre, start) {
+            const o = model(), r = Phys.analyse(pts, pre, o);
+            if (!r) return null;
+            return Object.assign(r, {
+                at: start, weight: o.m, loss: o.loss, v0: pts[0].v, v1: pts[pts.length - 1].v,
+                // how: 2 = this model (wheel speed or sensor, spinning parts, slope, air); runs before it have none
+                method: 2, calc: o.calc, accel: r.accel, inertia: !!o.inertia, corr: o.cf ? o.mode : null, airC: o.air.c, airKPa: o.air.kPa,
             });
-            const pk = curve.reduce((a, c) => (c.p > a.p ? c : a), curve[0]);
-            const tk = curve.reduce((a, c) => (c.t > a.t ? c : a), curve[0]);
-            return {
-                at: start, curve, peakP: pk.p, peakPrpm: pk.rpm, peakT: tk.t, peakTrpm: tk.rpm,
-                weight: settings.get('weight'), loss: settings.get('loss'),
-                v0: pts[0].v, v1: pts[pts.length - 1].v,
-            };
         }
 
+        // every arrival is a sample (speed 10 times a second, the sensor and rpm 50): the model fits the speed at each one
         car.onSample((d, t) => {
-            if (t - lastT < 40) return;
-            lastT = t;
             if (!G.isNum(d.rpm) || !G.isNum(d.speed) || !G.isNum(d.gLong)) return;
-            const v = d.speed / 3.6, a = d.gLong * 9.80665;
-            const m = settings.get('weight'), cda = CDA[settings.get('body')] || 0.65;
-            const wheel = m * a * v + 0.5 * RHO * cda * v * v * v + CRR * m * 9.80665 * v;
-            const crank = wheel / (1 - settings.get('loss') / 100);
+            const s = { t, rpm: d.rpm, v: d.speed, g: d.gLong, ecu: G.isNum(d.torque) ? d.torque : null };
+            recent.push(s);
+            while (recent.length && t - recent[0].t > Phys.PRE_MS + 1000) recent.shift();
             const hard = d.gLong > 0.12 && d.speed > 15 && d.rpm > 1200;
-            live.power = hard ? crank : null;
             if (hard) {
-                if (!pull) { pull = { segs: [], start: Date.now() }; live.state = 'pull'; }
+                // the cruise before: what came before the acceleration began (the last 3 s before this sample)
+                if (!pull) { pull = { segs: [], start: Date.now(), pre: recent.filter((x) => x.t < t - 200 && x.t >= t - Phys.PRE_MS - 200) }; live.state = 'pull'; }
                 const k = d.rpm / d.speed;
                 let seg = pull.segs[pull.segs.length - 1];
                 if (!seg || Math.abs(k - seg.k) / seg.k > 0.04) { seg = { k, pts: [] }; pull.segs.push(seg); }
                 seg.k += (k - seg.k) * 0.1;
-                seg.pts.push({ rpm: d.rpm, p: crank, v: d.speed, ecu: d.torque });
+                seg.pts.push(s);
                 pull.lastHard = t;
-            } else if (pull && t - pull.lastHard > 500) finishPull();
-        }, () => { pull = null; live = { power: null, state: 'idle' }; });
+                // the power now: the speed's slope over the last half second (it trails the curve a little; the curve doesn't)
+                const back = recent.filter((x) => t - x.t <= 500);
+                const a = Phys.regress(back.map((x) => x.t), back.map((x) => x.v / 3.6), t - 250, 250);
+                live.power = Phys.powerAt(s, a, 0, model());
+            } else {
+                live.power = null;
+                if (pull && t - pull.lastHard > 500) finishPull();
+            }
+        }, () => { pull = null; recent.length = 0; live = { power: null, state: 'idle' }; });
 
         /* ---------- drawing ---------- */
         let page = 0;
@@ -212,6 +257,13 @@ mgu.run({
                 bigStat(cv, t, 1192, 299 + Math.round(ex / 2), 'Torque', cur ? tq(cur.peakT) : null, tU(), cur ? '@ ' + cur.peakTrpm + ' RPM' : null, t.accent2,
                     cur && base && cur !== base ? tq(cur.peakT) - tq(base.peakT) : null, tUnit()[2]);
                 // a dyno sheet shows power at the wheels too: the same pull without the drivetrain loss
+                // how it was measured: the correction to standard air, the road, what the engine unit's torque implies
+                if (cur && cur.method === 2) {
+                    const how = [cur.corr ? cur.corr.toUpperCase() + ' x' + cur.cf.toFixed(3) : 'uncorrected',
+                        cur.accel === 'sensor' ? 'as before 1.7' : cur.slopeKnown ? 'slope ' + (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) + '%' : 'flat (slope ?)',
+                        G.isNum(cur.ecuLoss) ? 'ECU: ' + Math.round(cur.ecuLoss) + '% loss' : null].filter(Boolean).join(' · ');
+                    cv.text(how, 1192, 458 + ex, 18, t.dim, { literal: true });
+                }
                 let msg = cur ? 'crank (' + cur.loss + ' % loss)  ·  wheels ' + Math.round(pw(cur.peakP * (1 - cur.loss / 100))) + ' ' + pU() : 'waiting for a pull';
                 let col = t.dim;
                 if (live.state === 'done' && now < live.until) { msg = 'New run recorded'; col = GO; }
@@ -239,7 +291,8 @@ mgu.run({
                 cv.text(Math.round(pw(r.peakP)) + ' ' + pU() + ' @ ' + r.peakPrpm, cols[1], y, 24, t.accent, { font: 'bold' });
                 cv.text(G.fmt(tq(r.peakT), tUnit()[2]) + ' ' + tU() + ' @ ' + r.peakTrpm, cols[2], y, 24, t.accent2, { font: 'bold' });
                 cv.text(Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h', cols[3], y, 24, t.text);
-                cv.text(r.weight + ' kg · ' + r.loss + '%  ·  wheels ' + Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU(), cols[4], y, 22, t.dim);
+                cv.text(r.weight + ' kg · ' + r.loss + '%  ·  wheels ' + Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU()
+                    + (r.method === 2 && r.calc === 'full' ? '  ·  1.7 model' : '') + (r.method === 2 && r.corr ? '  ·  ' + r.corr.toUpperCase() : ''), cols[4], y, 22, t.dim);
                 if (isBase) cv.text('Baseline', cols[5], y, 22, t.text, { font: 'bold', spacing: 0.3 });
             });
         }
