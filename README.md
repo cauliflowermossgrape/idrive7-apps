@@ -332,9 +332,18 @@ node kit/tools/preview.js dist/redline preview wait=10   # English PC preview ->
 
 (On Windows type `python` instead of `python3`.)
 
-English is the default and the only UI language in a default package. Every package is fixed-language:
-there is no **Settings → Language** setting or runtime switch, and `--languages` multilanguage
-subsets are not supported. Use `--language ru` with `build.py` or `make_kit.py` for a Russian build;
+Default packages follow the head unit display language when a matching catalog is bundled.
+The default build bundles English and Simplified Chinese. Other translations are available as
+fixed-language builds with their own fonts. The build discovers shared descriptors in
+`kit/localization/hmi-locales/` with matching catalogs in `kit/runtime/locales/`.
+Each descriptor supplies BMW language names and RHMI locale names. The build checks bundled
+catalogs against the packaged glyph atlases. Install the default package from the MGU Store source once.
+With the car parked, open Brake Test in each language, then change the head unit language while
+the app is running and return to its main page and settings. The app log records the value received
+from `HMIContext.currentDisplayLanguage` and the selected locale. When this interface is unavailable or the host language has no bundled catalog,
+the default package uses English.
+
+Use `--language ru` with `build.py` or `make_kit.py` for a Russian build;
 its version has a language suffix (`dist/<id>@<ver>-ru.<revision>.mgu`). `--language zh-CN` keeps the
 existing fixed Chinese build behavior. Installing another language's package swaps it like an update.
 
@@ -710,7 +719,7 @@ the old copy. The unit runs stock and the custom apps are simply hidden. Run
 
 An app is two files in `apps/<id>/`: `app.json` (what it is) and `main.js` (what it does).
 `build.py` generates the BMW package around them: RHMI layout, entry point, icon, text bundles for
-one fixed UI language and all 33 HMI locale tables, manifest, permissions and runner. Add a catalog as
+UI language resources, manifest, permissions and runner. Add a catalog as
 `kit/runtime/locales/<tag>.json` (an editable `<tag>.tsv` can be synced with
 `python3 kit/tools/sync_locales.py`); fixed-language builds then select it through `--language <tag>`.
 

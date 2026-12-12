@@ -8,6 +8,15 @@ import build
 from localize import unicode_resources, localize_spec, languages, load_locale, zh_credit, credit as translation_credit, credit_name
 
 root = Path(__file__).resolve().parent.parent.parent
+fonts = root / 'kit/runtime/fonts'
+build.check_catalog_glyphs(fonts, {'zh-CN': load_locale('zh-CN')})
+try:
+    build.check_catalog_glyphs(fonts, {'ko': {'Test': '한'}})
+except ValueError as error:
+    assert 'ko' in str(error) and 'U+D55C' in str(error), error
+else:
+    raise AssertionError('the default package must reject a catalog with missing Hangul glyphs')
+
 package_languages = ('en', 'zh-CN', 'ru')
 dynamic_ids = {'SID_CN_DYNAMIC_%04d' % n for n in range(256)}
 expected_hmi_locales = [
