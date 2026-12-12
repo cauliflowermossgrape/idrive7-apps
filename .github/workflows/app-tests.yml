@@ -74,6 +74,7 @@ jobs:
       - run: node kit/tools/test_service_more.js
       - run: node kit/tools/test_car_vitals.js
       - run: node kit/tools/test_blend.js
+      - run: node kit/tools/test_flex_fuel.js
       - run: node kit/tools/test_car_gear.js
       - run: node kit/tools/test_dtc_idle.js
       - run: node kit/tools/test_faults_plausibility.js
