@@ -11,12 +11,15 @@
  *
  * While the strobe flashes, the signal follows its flashes too, so pulls cannot be told from them: the lever held on
  * for HOLD_MS (and for three times the longest the flashes alone kept it on, should they keep it on longer) is the
- * stop. Nothing counts as a pull then, nor for COOL_MS after the strobe ends.
+ * stop. Only a run shorter than LEARN_MS counts as the flashes' own: the strobe's flashes last 80-150 ms, so a longer
+ * run is the lever, a hold the strobe broke off (#317), and raises nothing. Nothing counts as a pull then, nor for
+ * COOL_MS after the strobe ends.
  *
  *   const lv = new Lever({ pulls }); lv.beam(on, t) -> true once for each set of lv.pulls pulls (t: ms); lv.cool(t)
  *   lv.flashing(on, t) -> true once when the lever is held while the strobe flashes; lv.flashEnd(t)
+ *   lv.flashSeen() -> what the reads showed while it flashed (for the log), null when nothing was read
  */
-const ARM_MS = 1000, PULSE_MS = 1500, GAP_MS = 1200, PULLS = 3, COOL_MS = 2000, HOLD_MS = 2000;
+const ARM_MS = 1000, PULSE_MS = 1500, GAP_MS = 1200, PULLS = 3, COOL_MS = 2000, HOLD_MS = 2000, LEARN_MS = 1000;
 
 /* The pulls a set takes: 2 to 5 (a setting's string or a number), else PULLS. */
 const pullsOf = (x) => { const n = Number(x); return n >= 2 && n <= 5 && Math.floor(n) === n ? n : PULLS; };
@@ -54,21 +57,32 @@ class Lever {
     cool(t) { this.coolUntil = t + COOL_MS; this.count = 0; }
 
     flashing(on, t) {
-        if (!this.run) this.run = { from: null, longest: 0, fired: false };
+        if (!this.run) this.run = { from: null, longest: 0, fired: false, reads: 0, ons: 0, onMax: 0 };
         const r = this.run;
+        r.reads++;
         if (on !== true) {
-            if (r.from !== null && !r.fired) r.longest = Math.max(r.longest, t - r.from);
+            if (r.from !== null && !r.fired && t - r.from < LEARN_MS) r.longest = Math.max(r.longest, t - r.from);
             r.from = null; r.fired = false;
             return false;
         }
+        r.ons++;
         if (r.from === null) r.from = t;
-        if (r.fired || t - r.from < Math.max(HOLD_MS, 3 * r.longest)) return false;
+        r.onMax = Math.max(r.onMax, t - r.from);
+        if (r.fired || t - r.from < this.holdMs()) return false;
         r.fired = true;
         return true;
+    }
+
+    /** How long the lever has to be held now to stop the strobe. */
+    holdMs() { return Math.max(HOLD_MS, 3 * (this.run ? this.run.longest : 0)); }
+
+    flashSeen() {
+        const r = this.run;
+        return r && r.reads ? { reads: r.reads, on: r.ons / r.reads, onMax: r.onMax, hold: this.holdMs() } : null;
     }
 
     /** The strobe ended: its flashes are not pulls, and the next set starts after the beam was off ARM_MS. */
     flashEnd(t) { this.run = null; this.onAt = null; this.offAt = null; this.cool(t); }
 }
 
-module.exports = { Lever, beamOf, pullsOf, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS };
+module.exports = { Lever, beamOf, pullsOf, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };
