@@ -77,6 +77,37 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
     age('offSince');
     ok(await sent() === 0, 'sleep delay (as a struct): not sent');
 
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    try {
+        const state = (field, value) => sig.car(field, { statusConditionVehicle: value });
+        state('VehicleCondition', 12);
+        state('vehicleConditionNoCrc', 12);
+        state('VehicleCondition', 15);
+        now += 5000;
+        ok(await sent() === 1, 'the other copy still reports ending drive readiness');
+        state('vehicleConditionNoCrc', 'SIGNAL_UNBEFUELLT');
+        now += 2000;
+        ok(await sent() === 1, 'brief loss of both signals');
+        state('vehicleConditionNoCrc', 15);
+        now += 1100;
+        ok(await sent() === 0, 'repeated unavailable signals cannot extend the ignition exception');
+        state('VehicleCondition', 12);
+        ok(await sent() === 1, 'the same state can return on either copy');
+        state('VehicleCondition', 15);
+        now += 3100;
+        ok(await sent() === 0, 'a single reporting copy can also go unavailable');
+        sig.power('FULL_ON_USER_ON');
+        ok(await sent() === 1, 'an unavailable state alone does not block diagnostics');
+        state('VehicleCondition', 2);
+        now += 5000;
+        ok(await sent() === 1, 'a parked car still has time to hand back control');
+        now += 60000;
+        state('VehicleCondition', 15);
+        ok(await sent() === 0, 'an unavailable signal cannot clear a parked state');
+    } finally { Date.now = clock; }
+
     // the values
     ok(C.powerOn('ENTERTAINMENT_MODE_USER_ON') === true && C.powerOn(99) === true && C.powerOn('GOODBYE_SCREEN') === true, 'power: on modes');
     ok(['SLEEP_MODE_ALL_OFF', 'POWERDOWN_MODE_USER_OFF', 'FLASH_MODE_USER_OFF', 'FETRAWE_USER_OFF', 50].every((x) => C.powerOn(x) === false), 'power: off modes');
