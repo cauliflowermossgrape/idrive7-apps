@@ -52,6 +52,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python3 kit/tools/build.py live_data --preview-only
+      - run: node kit/tools/test_hmi_language.js
       - run: node kit/tools/test_runtime.js
       - run: node kit/tools/test_carclock.js
       - run: node kit/tools/test_dids.js

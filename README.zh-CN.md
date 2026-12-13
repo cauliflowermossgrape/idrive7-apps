@@ -214,7 +214,9 @@ python3 kit/tools/build.py --language zh-CN   # 简体中文 -> dist/<id>@<ver>-
 node kit/tools/preview.js dist/redline preview wait=10   # 在电脑上预览 -> preview/*.png
 ```
 
-Windows 将 `python3` 换成 `python`。默认构建英文；`--language zh-CN` 将所有应用构建为简体中文，语言在构建时固定，不受车机语言设置影响。安装另一语言包相当于更新同一应用，不会另装一套。
+Windows 将 `python3` 换成 `python`。默认构建跟随主机显示语言，包含英文和简体中文，可通过 MGU Store 安装一次后随主机显示语言切换。构建时会校验词库所需字形。繁体中文、西班牙语、韩语和俄语仍可通过各自的固定语言包使用。停车时分别检查所测语言下的启动显示，再在应用运行期间切换主机语言，返回查看主页面、设置和操作文案。应用日志会记录收到的 `HMIContext.currentDisplayLanguage` 与选中的语言。固件缺少这一接口，或包内没有对应语言目录时，使用英文。
+
+`--language zh-CN` 仍会构建固定的简体中文包。安装另一语言包相当于更新同一应用。
 
 Translation by：小白151（[JackieZ123430](https://github.com/JackieZ123430)，[idrive7-apps-cn](https://github.com/JackieZ123430/idrive7-apps-cn)）。本中文指南即 [README.zh-CN.md](README.zh-CN.md)。示例中的版本后缀会随应用版本和语言修订变化。
 

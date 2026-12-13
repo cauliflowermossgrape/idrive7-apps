@@ -24,7 +24,7 @@ const { OnlineApp, logging } = require('oap-sdk');
 const themes = require('./themes');
 const { Display } = require('./display');
 const { HmiText } = require('./hmi-text');
-const { getLanguage } = require('./i18n');
+const { getLanguage, followsHmi } = require('./i18n');
 const { listSheet } = require('./sheet');
 const { qrLogSheet } = require('./qrlog');
 const { SafeBoot, settingNamed } = require('./safeboot');
@@ -307,6 +307,7 @@ class Ui {
         this._focusHandlers = [];
         this.timing = { png: 0, push: 0 };    // ms spent encoding / handing images to the HMI
         this._cnText = new HmiText();
+        this._translatedCells = followsHmi ? new Map() : null;
         // iDrive 8: the HMI installed the app's iDrive 8 description (kit/tools/build.py), known by its hidden
         // label. Its buttons are list rows with other cells (PrimaryText, FrequencyText), it has no drop-downs.
         this.id8 = !!(this.rhmi && this.rhmi.getByName && this.rhmi.getByName('KIT_HMI_ID8'));
@@ -333,13 +334,33 @@ class Ui {
     text(name, text, row, cell) {
         const c = this.comp(name);
         if (c && !row && (!cell || cell === 'Text') && this.display) this.display.label(name, text);   // slim bar mirrors it
-        return c ? this._try('text ' + name, this._cnText.set(c, name, row || 0, this._cell(c, cell || 'Text'), text)) : Promise.resolve();
+        return c ? this._writeText(c, name, row || 0, cell || 'Text', text) : Promise.resolve();
+    }
+    _writeText(component, name, row, cell, value) {
+        const hmiCell = this._cell(component, cell);
+        const write = () => this._cnText.set(component, name, row, hmiCell, value);
+        const label = 'text ' + name + '.' + cell;
+        if (!this._translatedCells) return this._try(label, write());
+        const key = JSON.stringify([name, row, hmiCell]);
+        const entry = this._translatedCells.get(key) || { pending: Promise.resolve() };
+        entry.write = write;
+        this._translatedCells.set(key, entry);
+        return this._queueText(label, entry);
+    }
+    _queueText(label, entry) {
+        // The Unicode bundle write may still be in flight when a newer value or language arrives.
+        entry.pending = entry.pending.catch(() => {}).then(() => entry.write());
+        return this._try(label, entry.pending);
+    }
+    refreshLanguage() {
+        this.display.refreshLanguage();
+        return Promise.all(Array.from(this._translatedCells, ([key, entry]) => this._queueText('translate ' + key, entry)));
     }
     /** Set several cells of one row: ui.cells('LIST', 3, { Text1stCol: 'a', Text2ndCol: 'b' }) */
     cells(name, row, obj) {
         const c = this.comp(name);
         if (!c) return Promise.resolve();
-        return Promise.all(Object.keys(obj).map((k) => this._try('cell ' + name + '.' + k, this._cnText.set(c, name, row, this._cell(c, k), obj[k]))));
+        return Promise.all(Object.keys(obj).map((k) => this._writeText(c, name, row, k, obj[k])));
     }
     /** Selected row of a drop-down menu. */
     selected(name, row) {
@@ -1020,6 +1041,11 @@ async function runInner(impl) {
         .map((s) => ui.comp(s.name)).filter((st) => st && st.updateResources)
         .map((st) => st.updateResources())), 4000);
     await step('settings screen', wireSettings(ctx), 3000);
+    if (followsHmi && !boot.safe) {
+        const { followDisplayLanguage } = require('./hmi-language');
+        Promise.resolve().then(() => followDisplayLanguage(require('oap-sdk').someipBuilders, ui, log))
+            .catch((e) => log.warn('HMI display language unavailable: ' + e));
+    }
     // MainApp shows "Loading app" until initialized(): an app that can draw (its first ctx.loop) is ready for it then,
     // what its start still waits for (a car's units found, a first read) goes on while its page shows (#240)
     const startApp = () => {
