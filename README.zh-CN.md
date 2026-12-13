@@ -484,6 +484,7 @@ MainApp 只显示 BMW 签名服务配置启用的应用，其中不会包含自�
 
 | 键 | 含义 |
 |---|---|
+| `texts` | 可选的 MGU Store 多语言名称和简介。`texts.zh-CN` 提供简体中文的 `title` 和 `description`。缺少译文时，商店使用顶层字段。 |
 | `loggingId` | 4 字符日志标识，每个应用唯一。BMW 使用 `OA1x`，本项目使用 `OA93`–`OA9F`。 |
 | `iconGlyph` | 无 `icon.png` 时由 `make_icon.js` 绘制磁贴图标，可用 `gauge`、`flag`、`engine`、`rpm`、`dyno`、`brake`、`temp`、`gforce`、`battery`、`wrench`、`doom` 或最多约 3 个字母。应用目录内 140 × 140 透明 `icon.png` 优先。随附图标源于 `kit/icons/<app>.svg`，用 `python3 kit/tools/render_icons.py` 渲染为透明背景，需 Pillow 和 Chromium/Chrome；`--sheet out.png` 生成预览，`--tile` 放到玻璃磁贴上。 |
 | `signals` | `接口 → {字段: 标志}`。`r` 启动时读取一次，需 getter；`s` 订阅变更，需 notifier；`w` 通过 setter 与 `ctx.signals.set` 写入。可选 `_instances`、`_methods`、`_broadcasts`。`"_optional": "缺失时失去的功能"` 使缺少该接口的固件仍可安装，安装器和日志说明缺项；未设可选时拒绝安装，`deploy-car.sh` 跳过该应用。 |
