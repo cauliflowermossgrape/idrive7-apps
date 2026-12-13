@@ -41,19 +41,28 @@ function fromValue(v, strict) {
 }
 const isParked = (n) => n !== undefined && n <= 3;
 
-/** Watch both copies; onState(n) on each change of the state. Never throws: resolves to the watch or null. */
+/** In strict mode only, report undefined when the last copy indicating ignition explicitly goes unavailable. */
 function watchCondition(signals, log, onState, opts) {
     const strict = !!(opts && opts.strict);
     if (!signals || typeof signals.watch !== 'function') return Promise.resolve(null);
+    const ignition = new Set();
     let last;
-    const on = (v) => {
+    const on = (field, v) => {
         const n = fromValue(v, strict);
-        if (n === undefined || n === last) return;
+        if (n === undefined) {
+            const raw = v && v.statusConditionVehicle;
+            if (!strict || (raw !== 15 && raw !== 'SIGNAL_UNBEFUELLT')) return;
+            if (!ignition.delete(field) || ignition.size) return;
+        } else if (strict) {
+            if (n >= 7) ignition.add(field);
+            else ignition.clear();
+        }
+        if (n === last) return;
         last = n;
         try { onState(n); } catch (e) { if (log) log.warn('vehicle state: ' + (e && e.message || e)); }
     };
     const handlers = {};
-    FIELDS.forEach((f) => { handlers[f] = on; });
+    FIELDS.forEach((f) => { handlers[f] = (v) => on(f, v); });
     return Promise.resolve().then(() => signals.watch(IFACE, '1', handlers, log))
         .catch((e) => { if (log) log.warn('vehicle state: ' + (e && e.message || e)); return null; });
 }
