@@ -12,7 +12,9 @@
  *
  *   const sub = watchCondition(signals, log, (n) => ...);   // n: 1..12, each change; sub: the watch (or null)
  *   watchCondition(signals, log, fn, { strict: true })       // only the car's own state, never the partial networks:
- *                                                              what decides that nothing may be sent (kit/runtime/diag.js)
+ *                                                              what decides that nothing may be sent (kit/runtime/diag.js);
+ *                                                              n is also undefined once the last copy that said the
+ *                                                              ignition is on goes unavailable (15, SIGNAL_UNBEFUELLT)
  *
  * The head unit's own power mode (de.bmw.infotainment.lifecycle.lifecycle.Lifecycle powerStateDetailed, instance
  * Front: declared by every app, kit/tools/build.py PLATFORM_PROXIES): its screen on for someone (FULL_ON_USER_ON,
@@ -41,7 +43,8 @@ function fromValue(v, strict) {
 }
 const isParked = (n) => n !== undefined && n <= 3;
 
-/** In strict mode only, report undefined when the last copy indicating ignition explicitly goes unavailable. */
+/** Watch both copies; onState(n) on each change of the state. Never throws: resolves to the watch or null.
+ *  Strict: also onState(undefined) once the last copy that said the ignition is on goes unavailable (15). */
 function watchCondition(signals, log, onState, opts) {
     const strict = !!(opts && opts.strict);
     if (!signals || typeof signals.watch !== 'function') return Promise.resolve(null);

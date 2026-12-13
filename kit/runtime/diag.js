@@ -59,7 +59,8 @@ class Diag extends EventEmitter {
         this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
         this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
         this.parkedHeld = 0;          // requests not sent for either
-        this.ignitionUntil = 0;
+        this.ignitionUntil = 0;       // the ignition counts as on until then (Infinity: on; an unavailable state: 3 s)
+        this.stateSeen = false;       // the car's state logged once
     }
 
     /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
