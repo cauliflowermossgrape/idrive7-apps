@@ -753,6 +753,7 @@ UI language resources, manifest, permissions and runner. Add a catalog as
 
 | Key | Meaning |
 |---|---|
+| `texts` | Optional MGU Store names and descriptions keyed by Store locale. `texts.zh-CN` provides the Simplified Chinese `title` and `description`. The Store falls back to the top-level fields when a translation is missing. |
 | `loggingId` | 4-character log tag, **unique per app** (BMW apps use `OA1x`, the apps here `OA93`-`OA9F`) |
 | `iconGlyph` | tile icon drawn by `make_icon.js` when the app has no `icon.png`: `gauge`, `flag`, `engine`, `rpm`, `dyno`, `brake`, `temp`, `gforce`, `battery`, `wrench`, `doom`, or up to ~3 letters. An `icon.png` (140 x 140, transparent) in the app folder is used instead: the shipped apps' icons are drawn as SVG in `kit/icons/<app>.svg` and rendered with `python3 kit/tools/render_icons.py` on a transparent background (needs Pillow and Chromium / Chrome; `--sheet out.png` makes a preview, `--tile` puts them on a glass tile) |
 | `signals` | `interface → { field: flags }`; `r` = read once at start (needs a getter), `s` = subscribe to changes (needs a notifier), `w` = write (its setter, `ctx.signals.set`). Optional `_instances`, `_methods`, `_broadcasts`. `"_optional": "<what the app loses>"`: a unit whose firmware lacks this interface still installs the app, without it (the installer and the app's log say what is missing); without `_optional` such a unit refuses the app and `deploy-car.sh` leaves it out |
