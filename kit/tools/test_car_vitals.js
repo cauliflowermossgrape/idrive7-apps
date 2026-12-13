@@ -119,6 +119,20 @@ async function boot(dir, over) {
         assert(shown.bar.engine.includes('2.5'), 'the bar boost scale ends at 2.5: ' + shown.bar.engine.join(' | '));
         console.log('M Vitals pressure unit checks passed (bar, psi, kPa on the Engine, Fuel & ignition and Chassis pages).');
 
+        // TPMS details: off keeps the old Chassis card; on adds the sensor ID, battery and state per wheel
+        {
+            let tp = await boot(dir, { showTyres: 'on', showTyreDetails: 'off' });
+            let tt = await tp.page(3);
+            assert(tt.includes('target 2.5'), 'the old tyre card is still there: ' + tt.join(' | '));
+            assert(!tt.some((x) => /^ID |^BAT /.test(x)), 'details off: no sensor ID / battery lines: ' + tt.join(' | '));
+            tp = await boot(dir, { showTyres: 'on', showTyreDetails: 'on' });
+            tt = await tp.page(3);
+            assert(tt.includes('ID 51A6B922'), 'details on: the front-left sensor ID: ' + tt.join(' | '));
+            assert(tt.includes('BAT OK') && tt.includes('BAT 20%'), 'details on: DAF0 battery status: ' + tt.join(' | '));
+            assert(tt.includes('NO COMMUNICATION'), 'details on: the no-communication wheel: ' + tt.join(' | '));
+            console.log('M Vitals TPMS Chassis details checks passed (off = old card, on = ID / battery / state).');
+        }
+
         // issue #154: the power and torque bars show the peak as a number too, beside the marker, only where it fits
         {
             const G = require(path.join(KIT, 'gauges')), th = themes.theme('m_tricolour');
