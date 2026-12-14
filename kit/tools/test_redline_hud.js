@@ -766,6 +766,12 @@ function electricalChecks() {
     const src = fs.readFileSync(path.join(APP, 'electrical.js'), 'utf8');
     ok(!/\/tmp|require\('fs'\)|readFile/.test(src), 'electrical: reads the car, never another app\'s files');
 
+    // the power read rate (setting hvPowerRate, Advanced): 1, 2 or 4 a second, 2 unless set, a change counted at the next turn
+    const rateOf = (v) => new Electrical({ log: { info() {}, warn() {} }, settings: { get: (k) => (k === 'hvPowerRate' ? v : undefined) } }, () => null).pollMs();
+    ok(rateOf(1) === 1000 && rateOf(2) === 500 && rateOf(4) === 250 && rateOf(undefined) === 500 && rateOf(10) === 500 && rateOf('x') === 500, 'electrical: power reads 1, 2 or 4 a second, else 2');
+    const rs = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')).settings.find((x) => x.key === 'hvPowerRate');
+    ok(rs && rs.default === 2 && rs.steps.join() === '1,2,4' && rs.when.advanced && rs.when.hudHybridSeen, 'electrical: the setting, Advanced, 2 a second by default, only with a hybrid battery');
+
     // decoders
     const D = Electrical.decode;
     ok(D.soc12({ conditionBatteryChargingCondition: 87 }) === 87 && D.soc12({ conditionBatteryChargingCondition: 255 }) === null, 'decode: 12 V charge');
