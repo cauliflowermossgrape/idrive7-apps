@@ -952,6 +952,9 @@ async function runRedline(ctx) {
                 // size and position, a step at a time through each setting's own steps (live on the glass)
                 cv.text('Size', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R1, 'hudSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
+                // with Cluster functions' map on the HUD: Redline's HUD, or the map while a route runs, or the map (issue #322)
+                const wm = settings.get('hudWithMap');
+                choiceRow(cv, t, R1, 'With map', 'hudWithMap', wm === 'route' || wm === 'map' ? wm : 'redline', [['redline', 'Redline'], ['route', 'Map on a route'], ['map', 'Map']], false, RX, 150);
                 cv.text('Move', 40, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R2, 'hudX', [['Left', -1], ['Right', 1]], (v) => (v === 0 ? 'centre' : (v > 0 ? '+' : '') + v + ' px'));
                 stepButtons(cv, t, 700, R2, 'hudY', [['Up', -1], ['Down', 1]], (v) => (v === 0 ? 'default' : (v > 0 ? '+' : '') + v + ' px'));

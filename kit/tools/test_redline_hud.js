@@ -310,6 +310,41 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     });
 }
 
+/* ---------- a plug-in hybrid with the engine off (issue #321) and the map on the HUD (issue #322) ---------- */
+{
+    // the reporter's Hybrid / Electric setup: Sport's engine readouts still on (oil and water cold, the cold limit,
+    // gearbox) and the electrical ones added; four fit, and the engine's used to take them all
+    const hy = Object.assign({}, optsDefault, { profile: 'hybrid', smartTemps: true, limit: true, oil: true, coolant: true, gearbox: true, hvSoc: true, hvPower: true, hvBar: false, hvTemp: true, hvVolt: true });
+    const xs = { hvSoc: 64, hvKw: -12.4, hvTemp: 21, hvVolt: 352 };
+    const cold = { rpm: 1200, oil: 18, coolant: 20 }, sp = { rpm: 4500, cold: true };
+    let rr = Hud.readoutsFor({ rpm: 1800, oil: 100, coolant: 90 }, 80, null, { rpm: 6500, cold: false }, hy, xs);
+    ok(rr.map((i) => i.label).join() === 'HV CHARGE,HV KW,HV TEMP,HV VOLTS', 'Hybrid / Electric, the engine warm and running: its electrical readouts first (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, null, sp, hy, xs);
+    ok(rr.some((i) => i.label === 'LIMIT'), 'the engine running cold: its warnings keep their place (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, 0, sp, Object.assign({}, hy, { profile: 'sport', boost: true }), Object.assign({ engineOff: true }, xs));
+    ok(!rr.some((i) => /BOOST|OIL|WATER|LIMIT|RPM/.test(i.label)) && rr[0].label === 'HV CHARGE', 'engine off: nothing of the engine\'s, the electrical first (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, null, sp, Object.assign({}, hy, { profile: 'sport' }), xs);
+    ok(rr.some((i) => i.label === 'LIMIT') && rr[0].label !== 'HV CHARGE', 'engine running in Sport: as before');
+    // the setup followed
+    const st = (o2) => settingsOf(Object.assign({ hudHybridSeen: true }, o2));
+    ok(Hud.layoutDrive('sport', st(), true) === 'hybrid' && Hud.layoutDrive('sport', st(), false) === 'sport' && Hud.layoutDrive('comfort', st(), false) === 'comfort', 'Auto: Hybrid / Electric\'s while the engine is off, else the mode\'s');
+    ok(Hud.layoutDrive('hybrid', st({ hudLayoutPick: 'engine' }), true) === 'sport' && Hud.layoutDrive('comfort', st({ hudLayoutPick: 'engine' }), true) === 'comfort', 'Engine: never Hybrid / Electric\'s');
+    ok(Hud.layoutDrive('sport', st({ hudLayoutPick: 'electric' }), false) === 'hybrid', 'Electric: always Hybrid / Electric\'s');
+    ok(Hud.layoutDrive('sport', settingsOf(), true) === 'sport', 'a car not known to be a hybrid: its mode');
+    ok(Hud.profileOf(Hud.layoutDrive('sport', st(), true), st()) === 'hybrid', 'and that is the Hybrid / Electric profile');
+    // held: a stop at the lights doesn't swap it
+    const eo = Hud.engineOffTracker(null);
+    ok(eo(true, 1500, 0) === false && eo(true, 0, 100) === false && eo(true, 0, 100 + Hud.ELEC_ON_MS - 1) === false && eo(true, 0, 100 + Hud.ELEC_ON_MS) === true, 'engine off: the electric setup after ' + Hud.ELEC_ON_MS / 1000 + ' s');
+    ok(eo(true, 900, 10000) === true && eo(true, 900, 10000 + Hud.ELEC_OFF_MS) === false, 'running again: the engine setup after ' + Hud.ELEC_OFF_MS / 1000 + ' s');
+    ok(eo(true, 0, 20000) === false && eo(true, 1000, 21000) === false && eo(true, 0, 22000) === false, 'off for less than that: no swap');
+    ok(eo(false, 0, 99999) === false, 'not a hybrid (or the demo): never');
+    // the map on the HUD (Cluster functions): Redline's HUD shows (default), the map on a route, or the map
+    const wm = (v) => settingsOf({ hudWithMap: v });
+    ok(!Hud.yieldsToMap(settingsOf(), true, true), 'default: Redline\'s HUD shows');
+    ok(Hud.yieldsToMap(wm('route'), true, true) && !Hud.yieldsToMap(wm('route'), true, false), 'map on a route: only while one runs');
+    ok(Hud.yieldsToMap(wm('map'), true, false) && !Hud.yieldsToMap(wm('map'), false, true), 'map: whenever the map app is on the HUD, never without it');
+}
+
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */
 {
     const main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');

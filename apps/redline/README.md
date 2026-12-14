@@ -56,6 +56,17 @@ tach up. *Give the HUD back to Cluster functions at switch-off* (on by default h
 shows in Comfort too: then Redline's *Show on HUD* goes back to *Off* when the car is switched off or the head unit
 starts again; turned off, Redline's HUD stays on from drive to drive.
 Without Cluster functions installed, Redline's HUD stays on either way.
+*With map* (HUD looks, Place; *With Cluster functions' map on the HUD* in Settings) lets the map have the HUD
+instead: *Map on a route* while a route runs, *Map* whenever Cluster functions' HUD map is on. Redline's tach steps
+aside and comes back when the route ends or the map goes off (issue #322).
+
+### On a plug-in hybrid
+
+With the engine off for 3 s, the HUD uses the *Hybrid / Electric* setup (HUD looks, Hybrid / Electric tab) and leaves
+out what only the engine has (its rpm, boost, torque, power, the cold limit, knock, fuel, oil and water), so the
+battery's readouts show; once the engine has run for 2 s it goes back. The *Hybrid / Electric* setup lists its
+battery readouts first. *HUD setup on this hybrid* in Settings picks it by hand: *Auto* (as above), *Engine* (the
+driving mode's setup) or *Electric* (Hybrid / Electric's always) (issue #321).
 Both apps keep their state in `/dev/shm/mgu-hud` (`kit/runtime/hud_claim.js`), cleared at each head-unit start;
 where it cannot be written, nothing is handed back. Cluster functions' side: TheoneLT83/Cluster-apps
 `apps/robertn_waze_cluster/app/main.js` (`HudClaim.others`, `HudClaim.standing`, app id `robertn_waze_cluster`).

@@ -53,7 +53,8 @@ const IW = 400, IH = 130;
 // frames a second: setting "hudFps" (10 / 20 / 30); the layer is made for the most, the timer paces it
 const FPS_MAX = 30, FPS_DEFAULT = 20;
 const READOUT_MS = 250;          // the readouts row is refreshed at most this often
-const START_LOOK_MS = 30000;     // after a head-unit start: how long the standing HUD app is looked for
+const START_LOOK_MS = 30000;
+const ELEC_ON_MS = 3000, ELEC_OFF_MS = 2000;   // a hybrid's engine off this long: the electric setup; running this long: back     // after a head-unit start: how long the standing HUD app is looked for
 // the flash's on / off rhythm in ms (5 Hz), from the clock, so it looks the same at any frame rate
 const BLINK_MS = 100;
 // the redline shake: offsets (px) stepped every 100 ms while on the limiter. Each step moves the whole
@@ -362,6 +363,8 @@ function optsFrom(settings, drive) {
     const style = STYLES.indexOf(layout) > 0 ? layout : 'standard';
     return {
         style: style,
+        // the setup these come from ('sport', 'comfort' or 'hybrid'): Hybrid / Electric lists its electrical readouts first
+        profile: settings.profile || 'sport',
         // the gear's font: Auto is Barlow on the BMW-M-inspired layouts (arc, ramp, dial), Ubuntu on the rest
         // (hud-draw falls back to Ubuntu if a font's atlas is missing)
         gearFont: gearFontOf(settings.get('hudGearFont'), style),
@@ -456,6 +459,46 @@ function calmFor(drive, mode) {
     if (drive !== 'comfort' && drive !== 'eco' && drive !== 'hybrid') return 'all';
     return mode === 'hide' ? 'hide' : 'all';
 }
+/**
+ * The driving mode the HUD's setup follows on a plug-in hybrid (setting hudLayoutPick, issue #321): Auto, the car's
+ * mode, and Hybrid / Electric's setup while the engine is off (engineOff: off for ELEC_ON_MS, start()); Engine, the
+ * car's mode but never Hybrid / Electric's; Electric, always Hybrid / Electric's. A car not known to be a hybrid: its mode.
+ */
+function layoutDrive(drive, settings, engineOff) {
+    if (!settings || settings.get('hudHybridSeen') !== true) return drive;
+    const pick = settings.get('hudLayoutPick');
+    if (pick === 'electric') return 'hybrid';
+    if (pick === 'engine') return drive === 'hybrid' ? 'sport' : drive;
+    return engineOff ? 'hybrid' : drive;
+}
+/**
+ * A plug-in hybrid's engine off, held (issue #321): the returned fn(hybrid, rpm, now) is true once the engine has
+ * been off (no rpm over 400) for ELEC_ON_MS and false again once it has run for ELEC_OFF_MS, so a stop at the lights
+ * doesn't swap the HUD's setup back and forth. Not a hybrid (or the demo's data): false at once.
+ */
+function engineOffTracker(log) {
+    const ev = { on: false, since: 0 };
+    return (hybrid, rpm, now) => {
+        if (!hybrid) { ev.on = false; ev.since = 0; return false; }
+        const want = !(isNum(rpm) && rpm > 400);
+        if (want === ev.on) { ev.since = 0; return ev.on; }
+        if (!ev.since) ev.since = now;
+        if (now - ev.since >= (want ? ELEC_ON_MS : ELEC_OFF_MS)) {
+            ev.on = want; ev.since = 0;
+            if (log) log.info('hud: the engine ' + (want ? 'off: the electric setup' : 'running: the engine setup'));
+        }
+        return ev.on;
+    };
+}
+/**
+ * Whether Redline's HUD gives way to the map app standing on it (Cluster functions, kit/hud_claim.js; setting
+ * hudWithMap, issue #322): 'redline' never (Redline takes the HUD over), 'route' while a route runs, 'map' always.
+ */
+function yieldsToMap(settings, mapOn, routing) {
+    const m = settings.get('hudWithMap');
+    return !!mapOn && (m === 'map' || (m === 'route' && !!routing));
+}
+
 /** o (optsFrom) with only the shift lights, rev bar and gear left on (Comfort / Eco Pro on "lights"). */
 function calmOpts(o) {
     return Object.assign({}, o, { rpm: false, boost: false, torque: false, power: false, throttle: false, g: false, limit: false,
@@ -494,20 +537,24 @@ const roundTo = (v, step) => Math.round(v / step) * step;
 function readoutsFor(d, gb, boost, sp, o, x) {
     const items = [];
     x = x || {};
+    // a plug-in hybrid with the engine off (x.engineOff, issue #321): nothing of the engine's (its rpm, boost, torque,
+    // power, cold limit, knock, fuel, oil and water), and the electrical readouts first, as in Hybrid / Electric's setup
+    const eng = !x.engineOff, elecFirst = !!x.engineOff || o.profile === 'hybrid';
+    if (elecFirst) electricalItems(o, x).forEach((it) => items.push(it));
     if (o.speed && isNum(x.kmh)) items.push({ label: o.mph ? 'MPH' : 'KM/H', value: String(Math.round(Math.max(0, x.kmh) * (o.mph ? 0.621371 : 1))), tone: 'text' });
     // the rpm as a number (the 7-segment layouts have their own digits): to 10, to 50, or in
     // thousands with one decimal (4.5), which reads at a glance like the tach's own numbers
-    if (o.rpm && o.style !== 'digital' && o.style !== 'vfd' && isNum(d.rpm)) items.push(rpmItem(d.rpm, o.rpmFormat));
-    if (o.boost) {
+    if (eng && o.rpm && o.style !== 'digital' && o.style !== 'vfd' && isNum(d.rpm)) items.push(rpmItem(d.rpm, o.rpmFormat));
+    if (eng && o.boost) {
         const b = boost, u = BOOST_UNITS[o.boostUnit] || BOOST_UNITS.bar;
         if (isNum(b)) items.push({ label: u[2], value: (Math.max(0, b) * u[0]).toFixed(u[1]), tone: 'text' });
     }
-    if (o.torque && isNum(x.torque)) {
+    if (eng && o.torque && isNum(x.torque)) {
         const u = TORQUE_UNITS[o.torqueUnit] || TORQUE_UNITS.nm;
         items.push({ label: u[1], value: String(roundTo(Math.max(0, x.torque) * u[0], u[2])), tone: 'text' });
     }
     // power from torque x rpm (kW = Nm x rpm / 9549)
-    if (o.power && isNum(x.torque) && isNum(d.rpm)) {
+    if (eng && o.power && isNum(x.torque) && isNum(d.rpm)) {
         const u = POWER_UNITS[o.powerUnit] || POWER_UNITS.hp;
         items.push({ label: u[1], value: String(Math.round(Math.max(0, x.torque) * Math.max(0, d.rpm) / 9549 * u[0])), tone: 'text' });
     }
@@ -517,13 +564,13 @@ function readoutsFor(d, gb, boost, sp, o, x) {
         const g = Math.sqrt(Math.pow(x.gLat || 0, 2) + Math.pow(x.gLong || 0, 2));
         items.push({ label: 'G', value: roundTo(g, 0.05).toFixed(2), tone: 'text' });
     }
-    if (o.limit && sp && sp.cold) items.push({ label: 'LIMIT', value: String(sp.rpm), tone: 'cold' });
+    if (eng && o.limit && sp && sp.cold) items.push({ label: 'LIMIT', value: String(sp.rpm), tone: 'cold' });
     // knock: the ignition retard knock control takes, only while it takes some (0.75 degrees and up)
-    if (o.knock && isNum(x.knock) && x.knock >= 0.75) items.push({ label: 'KNOCK', value: x.knock.toFixed(1) + '°', tone: x.knock >= 2.25 ? 'hot' : 'warm' });
+    if (eng && o.knock && isNum(x.knock) && x.knock >= 0.75) items.push({ label: 'KNOCK', value: x.knock.toFixed(1) + '°', tone: x.knock >= 2.25 ? 'hot' : 'warm' });
     // fuel use (fuel.js): per 100 km / mpg / km per litre while moving, per hour under 5 km/h
-    if (o.fuel) { const it = Fuel.fuelItem(x.fuelLph, x.kmh, o.fuelUnit); if (it) items.push(it); }
+    if (eng && o.fuel) { const it = Fuel.fuelItem(x.fuelLph, x.kmh, o.fuelUnit); if (it) items.push(it); }
     TEMPS.forEach((t) => {
-        if (!o[t[1]]) return;
+        if (!o[t[1]] || (!eng && t[1] !== 'gearbox')) return;
         const v = t[1] === 'gearbox' ? gb : d[t[1]];
         if (!isNum(v)) return;
         const lim = t[2];
@@ -536,7 +583,7 @@ function readoutsFor(d, gb, boost, sp, o, x) {
     if (o.outside && isNum(x.outside)) items.push({ label: 'OUTSIDE', value: Math.round(o.fahrenheit ? x.outside * 9 / 5 + 32 : x.outside) + '°', tone: x.outside <= 3 ? 'cold' : 'text' });
     // tyres: TYRES and the four pressures (hud-draw's 2x2 block), or the worst one where readouts are a label and a value
     if (o.tyres) { const ty = TyresMod.readout(x.tyres, o.tyreUnit); if (ty) items.push(ty); }
-    electricalItems(o, x).forEach((it) => items.push(it));
+    if (!elecFirst) electricalItems(o, x).forEach((it) => items.push(it));
     // four fit the row legibly: the last plain readout gives way first, so a warning keeps its place
     // (on a cold start with boost, limit, oil, water and gearbox on, the gearbox goes)
     // (the layouts that draw the power bar along their own gauge, not in the row: it takes no place there)
@@ -747,7 +794,16 @@ function start(ctx, src) {
      * The settings the HUD's place comes from: the driving mode's setup (its own size and place when it has its own),
      * the one being played on "Play on HUD".
      */
-    const placeView = () => profileView(settings, Date.now() < demoUntil ? playProfile : profileOf(src.driveMode ? src.driveMode() : null, settings));
+    /*
+     * A plug-in hybrid's engine off (issue #321): true once the engine has been off (no rpm over 400) for ELEC_ON_MS,
+     * false again once it has run for ELEC_OFF_MS, so a start-stop at the lights doesn't swap the HUD back and forth.
+     * Only on a car known to be a hybrid, never on the demo's data.
+     */
+    const engineOff = engineOffTracker(log);
+    const electricNow = () => { const d = src.data ? src.data() : {}; return engineOff(settings.get('hudHybridSeen') === true && !d.demo, d.rpm, Date.now()); };
+    /** The driving mode the setup follows: the car's, or Hybrid / Electric's (layoutDrive). */
+    const driveNow = () => layoutDrive(src.driveMode ? src.driveMode() : null, settings, electricNow());
+    const placeView = () => profileView(settings, Date.now() < demoUntil ? playProfile : profileOf(driveNow(), settings));
     const rect = () => placeOf(placeView());
     // where the layers were last put: a change of driving mode to a setup placed elsewhere moves them (tick)
     let placedKey = '';
@@ -769,6 +825,15 @@ function start(ctx, src) {
     const NAV_RETRY_MS = 5000;
     const navFailed = (why) => { log.warn('hud: directions layer ' + why + ', made again in ' + NAV_RETRY_MS / 1000 + ' s'); dropNav(); navFailedAt = monoMs(); };
     const navNow = (playing) => (src.nav && !playing ? src.nav.view(navModeOf(settings)) : { show: null, giveWay: false });
+    // the map app standing on the HUD, looked at once a second (a folder read), and whether a route runs (hudWithMap)
+    const mapSeen = { t: 0, on: false };
+    let mapLogged = false;
+    const mapFirst = () => {
+        if (settings.get('hudWithMap') !== 'route' && settings.get('hudWithMap') !== 'map') return false;
+        const now = Date.now();
+        if (now - mapSeen.t >= 1000) { mapSeen.t = now; mapSeen.on = HudClaim.standingOn('redline'); }
+        return yieldsToMap(settings, mapSeen.on, src.nav && src.nav.routing && src.nav.routing());
+    };
     // what the corner shows now: 'nav', 'tyres' or '' (for the tests and the log)
     let corner = '', tyreLowLogged = '', navShownAt = -Infinity;
     /** The tyre widget now: { ty, w } when it shows (setting "hudTyreWidget"; "Play on HUD" shows the sample), else null. */
@@ -947,7 +1012,8 @@ function start(ctx, src) {
         const now = Date.now();
         const ok = JSON.stringify(o);
         if (ok !== ro.o || now - ro.t >= (o.readoutMs || READOUT_MS) || now < ro.t) {
-            ro.v = readoutsFor(d, gb, o.boost && src.boost ? src.boost() : null, sp, o, src.extras ? src.extras() : null);
+            const off = electricNow() && settings.get('hudLayoutPick') !== 'engine';
+            ro.v = readoutsFor(d, gb, o.boost && src.boost ? src.boost() : null, sp, o, Object.assign({}, src.extras ? src.extras() : null, { engineOff: off }));
             ro.t = now; ro.o = ok;
         }
         return ro.v;
@@ -1025,12 +1091,12 @@ function start(ctx, src) {
     let playProfile = 'sport';
     function optsNow() {
         if (Date.now() < demoUntil) return optsFrom(profileView(settings, playProfile));
-        return optsFrom(settings, src.driveMode ? src.driveMode() || 'sport' : 'sport');
+        return optsFrom(settings, driveNow() || 'sport');
     }
     /** What the driving mode asks of the HUD now ('all', 'lights', 'hide'); "Play on HUD" always shows all. */
     function calm(playing) {
         if (playing) return 'all';
-        const drive = src.driveMode ? src.driveMode() : null;
+        const drive = driveNow();
         return calmFor(drive, setupMode(settings, profileOf(drive, settings)));
     }
 
@@ -1094,7 +1160,10 @@ function start(ctx, src) {
             if (callGiving && !ring) { callBackAt = Date.now() + CALL_BACK_MS; backAt = Math.max(backAt, callBackAt); }
             callGiving = ring;
             const off = switchingOff();
-            if (calm(playing) === 'hide' || nv.giveWay || ring || off) {
+            // the map app on the HUD (setting hudWithMap): Redline steps aside, the claim given back so the map shows
+            const toMap = !playing && mapFirst();
+            if (toMap !== mapLogged) { mapLogged = toMap; log.info(toMap ? 'hud: given way to the map on the HUD' : 'hud: the map gave the HUD back'); }
+            if (calm(playing) === 'hide' || nv.giveWay || ring || off || toMap) {
                 dropNav();
                 if (layer) {
                     cr.drop(layer); layer = 0;
@@ -1106,8 +1175,8 @@ function start(ctx, src) {
                 // nothing of Redline's on the HUD. Comfort's hide: the standing app (Cluster functions) may show. Giving
                 // way: keep the claim, so it's BMW's card that shows, not Cluster functions' map over it (2026-11-09 review)
                 claim.hold(!!(nv.giveWay || ring));
-                if (off) { if (!offLogged) { offLogged = true; log.info('hud: dropped, the car is switching off (state ' + src.data().condition + ')'); } }
-                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: hidden in ' + (src.driveMode ? src.driveMode() : '?') + ' mode'); }
+                if (toMap) { /* logged above */ } else if (off) { if (!offLogged) { offLogged = true; log.info('hud: dropped, the car is switching off (state ' + src.data().condition + ')'); } }
+                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: hidden in ' + (driveNow() || '?') + ' mode'); }
                 return;
             }
             if (!layer) {
@@ -1331,4 +1400,4 @@ function start(ctx, src) {
 }
 
 // writeAtomic: kept here too (it moved to files.js in 2.0) for code that calls Hud.writeAtomic
-module.exports = { start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
+module.exports = { layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
