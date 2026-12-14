@@ -2,6 +2,12 @@
   "id": "dyno",
   "title": "Virtual Dyno",
   "description": "Power and torque curves from a full-throttle pull, saved and compared",
+  "texts": {
+    "zh-CN": {
+      "title": "虚拟马力机",
+      "description": "记录全油门加速时的功率和扭矩曲线，支持保存和对比。"
+    }
+  },
   "version": "1.6.15",
   "vendor": "custom",
   "loggingId": "OA98",

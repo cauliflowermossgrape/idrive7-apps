@@ -37,6 +37,22 @@ for (let t = 10000; t < 10000 + HOLD_MS + 500 && stopAt === null; t += 100) if (
 ok(stopAt !== null && stopAt - 10000 >= HOLD_MS, 'the lever held while it flashes: stops it after ' + HOLD_MS / 1000 + ' s');
 const l4 = new Lever();
 ok(!flashFor(l4, 0, 600) && !l4.flashing(true, 600) && !l4.flashing(true, 600 + HOLD_MS - 100), 'held a little less: not yet');
+// holds the strobe broke off (#317): each is the lever, not a flash, so the next clean hold still takes HOLD_MS
+const lb = new Lever();
+const hold = (lv, t0, ms) => { let at = null; for (let t = t0; t < t0 + ms; t += 100) if (lv.flashing(true, t) && at === null) at = t; lv.flashing(false, t0 + ms); return at; };
+flashFor(lb, 0, 3000);
+ok(hold(lb, 3000, 1500) === null && hold(lb, 5000, 1900) === null && hold(lb, 8000, 1200) === null, 'broken holds shorter than ' + HOLD_MS / 1000 + ' s: no stop');
+ok(lb.holdMs() === HOLD_MS, 'broken holds do not raise the hold needed (' + lb.holdMs() / 1000 + ' s)');
+flashFor(lb, 10000, 2000);
+const clean = hold(lb, 12000, HOLD_MS + 300);
+ok(clean !== null && clean - 12000 === HOLD_MS, 'then a clean hold of ' + HOLD_MS / 1000 + ' s stops it');
+const seen = lb.flashSeen();
+ok(seen && seen.reads > 0 && seen.on > 0.5 && seen.on < 1 && seen.onMax >= HOLD_MS && seen.hold === HOLD_MS, 'what the reads showed, for the log');
+ok(new Lever().flashSeen() === null, 'nothing read: nothing to log');
+// a flash that kept the signal on longer (0.5 s) still raises it, to three times that
+const lf = new Lever();
+lf.flashing(true, 0); lf.flashing(true, 500); lf.flashing(false, 600);
+ok(lf.holdMs() === Math.max(HOLD_MS, 3 * 500), 'a longer flash of its own: the hold needed follows it');
 // the strobe's last flashes, then it ends: no new start from them
 const l5 = new Lever();
 l5.beam(false, 0);

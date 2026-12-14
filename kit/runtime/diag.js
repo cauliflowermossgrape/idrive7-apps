@@ -24,6 +24,7 @@
 const EventEmitter = require('events');
 const { watchCondition, isParked, watchPower } = require('./condition');
 const PARKED_GRACE_MS = 60000;
+const INVALID_GRACE_MS = 3001; // the head unit's grace for an unavailable vehicle state
 
 const IFACE = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
 const INSTANCE = 'SystemFunctionsInternalTasuInst1';
@@ -58,14 +59,15 @@ class Diag extends EventEmitter {
         this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
         this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
         this.parkedHeld = 0;          // requests not sent for either
-        this.carState = undefined;    // the car's own state, 1..12 (condition.js)
+        this.ignitionUntil = 0;       // the ignition counts as on until then (Infinity: on; an unavailable state: 3 s)
+        this.stateSeen = false;       // the car's state logged once
     }
 
     /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
     parked() {
         const now = Date.now();
         // (the screen switched off while the ignition is on or the car is driven doesn't count: state 7 and up)
-        const ignition = this.carState !== undefined && this.carState >= 7;
+        const ignition = now < this.ignitionUntil;
         return (!!this.offSince && !ignition && now - this.offSince >= PARKED_GRACE_MS) || (!!this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS);
     }
 
@@ -81,8 +83,9 @@ class Diag extends EventEmitter {
 
     async init() {
         watchCondition(this.signals, this.log, (n) => {
-            if (this.carState === undefined) this.log.info('diagnostics: sleep guard: the car\'s state ' + n);
-            this.carState = n;
+            if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
+            if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }
+            this.ignitionUntil = n >= 7 ? Infinity : 0;
             const p = isParked(n);
             if (p && !this.parkedSince) this.parkedSince = Date.now();
             else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }

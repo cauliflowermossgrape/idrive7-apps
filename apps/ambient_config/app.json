@@ -2,7 +2,13 @@
   "id": "ambient_config",
   "title": "Ambient config",
   "description": "Any colour on the ambient light, animations, and a look for each driving mode",
-  "version": "2.8.13",
+  "texts": {
+    "zh-CN": {
+      "title": "氛围灯设置",
+      "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
+    }
+  },
+  "version": "2.8.15",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",

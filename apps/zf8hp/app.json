@@ -2,7 +2,13 @@
   "id": "zf8hp",
   "title": "Transmission Config",
   "description": "Transmission Config, experimental ZF 8HP monitor: live data, clutch fill adaptations, shift maps and temperature history",
-  "version": "1.5.20",
+  "texts": {
+    "zh-CN": {
+      "title": "变速箱配置",
+      "description": "实验性 ZF 8HP 变速箱监测，显示实时数据、离合器充油适应值、换挡图和温度历史。"
+    }
+  },
+  "version": "1.5.21",
   "vendor": "custom",
   "loggingId": "OAA2",
   "iconGlyph": "8HP",
