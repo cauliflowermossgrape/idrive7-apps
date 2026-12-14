@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.19",
+  "version": "2.1.20",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",

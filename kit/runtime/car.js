@@ -90,6 +90,7 @@ function dataGearOf(n) {
 const DATA_GEAR = ['de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData'];
 
 // app.json "signals" entries per group (copy into the app)
+const RATE_MS = 20000, RATE_EVERY_MS = 10 * 60000;   // the values' rates while driving: measured over, logged every (_rates)
 const SIGNALS = {
     rpm: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2'],
     temps: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineTemperature'],
@@ -154,6 +155,7 @@ class Car {
         };
         const put = (k, v, tick) => {
             if (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) return;
+            this._count(k, v !== this.live[k]);
             this.live[k] = v; this.lastCar = Date.now();
             // learned gear while driving; nothing at a standstill - the guess can't tell P, N or D
             // there, and "N" shown in park or in D was wrong
@@ -205,6 +207,8 @@ class Car {
             if (groups.includes('dataGear')) {
                 const dataSeen = [];
                 add(DATA_GEAR[0], DATA_GEAR[1], (v) => {
+                    const was = this.ddsLast; this.ddsLast = JSON.stringify(v);
+                    this._count('display data', this.ddsLast !== was);
                     const raw = v && v.currentGear;
                     if (raw === undefined) return;
                     const x = dataGearOf(raw);
@@ -235,6 +239,7 @@ class Car {
         // a while" doesn't mean "no car": once a signal's provider is there, stay on live data
         this.subs = [];
         this.t0 = Date.now();
+        this._rates();
         Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, '1', watches[iface], this.log)
             .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
 
@@ -263,6 +268,38 @@ class Car {
             if (!d && t.unref) t.unref();
         };
         setTimeout(step, 50);
+    }
+
+    /** A value arrived (changed: it differs from the last one), counted for _rates(). */
+    _count(k, changed) {
+        const r = this.rate || (this.rate = { n: {}, c: {} });
+        r.n[k] = (r.n[k] || 0) + 1;
+        if (changed) r.c[k] = (r.c[k] || 0) + 1;
+    }
+
+    /**
+     * How often the car's values come while it drives (over 10 km/h for a whole RATE_MS), logged after the first such
+     * stretch and then every RATE_EVERY_MS: a car that sends its rpm or speed once a second updates every screen
+     * once a second, however fast they draw (issue #320). "rpm 12/s (9 changed)": arrivals a second, and how many
+     * of them were a new value.
+     */
+    _rates() {
+        let from = Date.now(), moving = true, logged = 0;
+        const t = setInterval(() => {
+            const now = Date.now(), r = this.rate || { n: {}, c: {} }, secs = (now - from) / 1000;
+            if (moving && !this.demoActive && (now - logged >= RATE_EVERY_MS || !logged)) {
+                const keys = ['rpm', 'speed', 'gLong', 'torque', 'display data'].filter((k) => r.n[k]);
+                if (keys.length) {
+                    logged = now;
+                    this.log.info('car: values a second while driving: ' + keys.map((k) => k + ' ' + (r.n[k] / secs).toFixed(1) + '/s (' + ((r.c[k] || 0) / secs).toFixed(1) + ' changed)').join(', '));
+                }
+            }
+            this.rate = { n: {}, c: {} }; from = now; moving = true;
+        }, RATE_MS);
+        if (t.unref) t.unref();
+        // the stretch counts only if the car was over 10 km/h at every look (once a second)
+        const look = setInterval(() => { if (!(this.live.speed > 10)) moving = false; }, 1000);
+        if (look.unref) look.unref();
     }
 
     /** The learned gears kept in the app's data folder (gear_ratios.json): loaded now, saved a minute after one is new. */
