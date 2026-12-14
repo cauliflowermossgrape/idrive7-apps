@@ -29,12 +29,12 @@ const tally = TH.counter(), ok = tally.ok;
 const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
 const declared = {};
 spec.settings.forEach((s) => { if (s.key) declared[s.key] = s; });
-const src = ['hud.js', 'hud-draw.js', 'main.js', 'hud-tyres.js', 'tyres.js'].map((f) => fs.readFileSync(path.join(APP, f), 'utf8')).join('\n');
+const src = ['hud.js', 'hud-draw.js', 'main.js', 'hud-tyres.js', 'tyres.js', 'hud-signals.js'].map((f) => fs.readFileSync(path.join(APP, f), 'utf8')).join('\n');
 const used = {};
 src.replace(/settings\.(?:get|set)\('(hud[A-Za-z]*)'/g, (m, k) => { used[k] = true; return m; });
 src.replace(/on\('(hud[A-Za-z]*)'\)/g, (m, k) => { used[k] = true; return m; });
 Object.keys(used).forEach((k) => ok(declared[k], 'setting ' + k + ' is used but not in app.json'));
-Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup/.test(k) && src.indexOf("'" + k + "'") >= 0,
+Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]/.test(k) && src.indexOf("'" + k + "'") >= 0,
     'setting ' + k + ' is in app.json but never read'));
 
 const settingsOf = (over) => ({
@@ -384,6 +384,29 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     const r0 = Hud.signalsPlaceOf(settingsOf()), t0 = Hud.placeOf(settingsOf());
     ok(r0.y === t0.y + t0.h + 2 && Math.abs(r0.x + r0.w / 2 - (t0.x + t0.w / 2)) <= 1, 'default: just under the tach, centred on it');
     ok(declared.hudIndicators && declared.hudIndicators.default === false, 'off unless switched on');
+    // its look (the second comment on #323): colour, the other arrow, the gap, size and a move
+    const sd = HS.styleOf(settingsOf());
+    ok(sd.colour === 'green' && sd.idle === 'off' && sd.gap === 'normal' && sd.w === HS.SW && sd.size === 100 && sd.x === 0 && sd.y === 0, 'the default look: as 2.1.21 had it');
+    const pxAt = (c, x, y) => { const i = (y * c.w + x) * 4; return [c.d[i], c.d[i + 1], c.d[i + 2], c.d[i + 3]]; };
+    const amber = HS.styleOf(settingsOf({ hudIndColour: 'amber', hudIndIdle: 'grey' }));
+    let c2 = new Canvas(amber.w, HS.SH);
+    HS.draw(c2, { left: true, right: false, turn: 'left', hold: 'holding' }, amber);
+    const lp = pxAt(c2, 14, HS.SH / 2), rp = pxAt(c2, amber.w - 14, HS.SH / 2);
+    ok(lp[3] === 255 && lp[0] > 200 && lp[1] > 140 && lp[2] < 80, 'amber: the blinking arrow amber (' + lp + ')');
+    ok(rp[3] === 255 && rp[0] > 40 && rp[0] < 90 && Math.abs(rp[0] - rp[2]) < 30, 'the other arrow: dim grey (' + rp + ')');
+    HS.draw(c2, { left: false, right: false, turn: 'left', hold: null }, amber);
+    ok(pxAt(c2, 14, HS.SH / 2)[0] > 40, 'the blink\'s dark half: the blinking arrow dim under it, not gone');
+    HS.draw(c2, { left: false, right: false, turn: null, hold: 'on' }, amber);
+    ok(pxAt(c2, 14, HS.SH / 2)[3] === 0, 'no turn signal: no arrows, even with the other arrow on');
+    ok(HS.viewKey({ left: false, right: false, hold: null, turn: 'left' }) !== HS.viewKey(null), 'a dark half with the other arrows shown is still sent');
+    const wide = HS.styleOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 })), rw = Hud.signalsPlaceOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 }));
+    ok(wide.w === 180 && rw.w === 270 && rw.h === 48, 'wide and 150 %: a wider picture, shown bigger (' + JSON.stringify(rw) + ')');
+    ok(HS.styleOf(settingsOf({ hudIndColour: 'pink', hudIndGap: 'x', hudIndSize: 9999 })).colour === 'green' && HS.styleOf(settingsOf({ hudIndSize: 9999 })).size === 200, 'unknown values: the defaults, the size kept in range');
+    // moved by hand: from under the tach, to the glass's top right corner
+    const mv = settingsOf({ hudIndX: 200, hudIndY: -160 }), r1 = Hud.signalsPlaceOf(mv), base = Hud.signalsPlaceOf(settingsOf());
+    ok(r1.x === base.x + 200 && r1.y === base.y - 160, 'moved: from where it goes by itself (' + JSON.stringify(r1) + ')');
+    ok(Hud.signalsPlaceOf(settingsOf({ hudIndX: 400, hudIndY: 300, hudIndSize: 200 })).x + 240 <= 800, 'moved far: kept on the scene');
+    ['hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
 }
 
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */

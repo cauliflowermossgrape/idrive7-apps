@@ -2,10 +2,13 @@
 /**
  * Part of Redline's experimental features; README.md in this folder has the whole picture.
  *
- * The indicators strip (issue #323, setting "hudIndicators"): a 120 x 32 picture of its own just under the tach,
- * centred on it. The turn signals as two green arrows (blinking, about 1.5 a second, as the car's own lamps;
- * hazards: both), and Auto Hold as an "A" in a ring: green while it holds the car, grey while it is on and not
- * holding, nothing when it is off. Nothing on, nothing drawn (hud.js then drops the layer).
+ * The indicators strip (issue #323, setting "hudIndicators"): a picture of its own just under the tach, centred on
+ * it. The turn signals as two arrows (blinking, about 1.5 a second, as the car's own lamps; hazards: both), and
+ * Auto Hold as an "A" in a ring: in the arrows' colour while it holds the car, grey while it is on and not holding,
+ * nothing when it is off. Nothing on, nothing drawn (hud.js then drops the layer).
+ * Its look (HUD looks > Indicators, styleOf): the colour (green, white, amber, blue), the other arrow while one
+ * blinks (off, or both shown dim grey / white with the blinking one over it), the gap between the arrows (the
+ * picture 100, 120 or 180 wide, 32 high), its size and a move from where it goes by itself.
  *
  *        ◀   (A)   ▶
  *
@@ -15,6 +18,21 @@
  */
 const SW = 120, SH = 32;
 const GREEN = '#3ddc68', GREY = '#9aa3ad';
+const COLOURS = { green: GREEN, white: '#f2f4f7', amber: '#ffb020', blue: '#4da3ff' };
+// the other arrow: dimmed by its colour, not by see-through (black is see-through on the glass, so a darker colour
+// is a dimmer light), so the head and shaft drawn over each other leave no brighter seam
+const IDLE_DIM = 0.4;
+const dim = (hex, k) => [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).concat([255]);
+const IDLE = { grey: dim(GREY, IDLE_DIM), white: dim('#f2f4f7', IDLE_DIM) };
+const WIDTHS = { close: 100, normal: SW, wide: 180 };
+const pick = (v, table, def) => (Object.prototype.hasOwnProperty.call(table, v) ? v : def);
+/** The strip's look from the settings: { colour, idle, gap, w (its picture's width), size (%), x, y (px moved) }. */
+function styleOf(settings) {
+    const g = (k) => (settings ? settings.get(k) : undefined), num = (k, lo, hi, def) => { const n = Number(g(k)); return isFinite(n) && g(k) !== undefined && g(k) !== null && g(k) !== '' ? Math.max(lo, Math.min(hi, n)) : def; };
+    const gap = pick(g('hudIndGap'), WIDTHS, 'normal');
+    return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, w: WIDTHS[gap],
+        size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0) };
+}
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
 
 /* The turn signals (activeFunctionIndicateDirection, by name or number): the driver's (held or tapped), the
@@ -59,7 +77,7 @@ function viewOf(ind, t) {
     return { left: lit && ind.turn !== 'right', right: lit && ind.turn !== 'left', turn: ind.turn || null, hold: ind.hold || null };
 }
 /** A key for what viewOf drew: nothing sent while it's the same. */
-const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || ''].join('|') : '');
+const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || ''].join('|') : '');
 
 function arrow(cv, cx, cy, dir, col) {
     // a filled arrow: a head and a short shaft, pointing dir (-1 left, 1 right)
@@ -69,18 +87,24 @@ function arrow(cv, cx, cy, dir, col) {
     cv.fillRect(Math.min(base, tail), cy - s, Math.abs(base - tail) + 1, s * 2, col);
 }
 
-/** Draw w (viewOf) into cv (SW x SH), cleared first. */
-function draw(cv, w) {
-    cv.clear();
+/**
+ * Draw w (viewOf) into cv (st.w x SH; st: styleOf, the default look without it), cleared first (a Canvas). With an other
+ * arrow (st.idle) both arrows show dim while a turn signal is on, the blinking one lit over its own.
+ */
+function draw(cv, w, st) {
+    if (cv.clear) cv.clear();           // (a scaled surface on the HUD looks page has none: drawn over the preview)
     if (!w) return;
-    const cy = SH / 2;
-    if (w.left) arrow(cv, 18, cy, -1, GREEN);
-    if (w.right) arrow(cv, SW - 18, cy, 1, GREEN);
+    st = st || styleOf(null);
+    const W = st.w || SW, cy = SH / 2, col = COLOURS[st.colour] || GREEN, idle = w.turn && IDLE[st.idle];
+    [['left', 18, -1], ['right', W - 18, 1]].forEach(([side, x, dir]) => {
+        if (w[side]) arrow(cv, x, cy, dir, col);
+        else if (idle) arrow(cv, x, cy, dir, idle);
+    });
     if (w.hold) {
-        const col = w.hold === 'holding' ? GREEN : GREY;
-        cv.arc(SW / 2, cy, 11.5, 14, 0, 360, col);
-        cv.text('A', SW / 2, cy + 7, 19, col, { align: 'center', font: 'bold' });
+        const c = w.hold === 'holding' ? col : GREY;
+        cv.arc(W / 2, cy, 11.5, 14, 0, 360, c);
+        cv.text('A', W / 2, cy + 7, 19, c, { align: 'center', font: 'bold' });
     }
 }
 
-module.exports = { start, turnOf, autoHoldOf, viewOf, viewKey, draw, SW, SH, BLINK_MS };
+module.exports = { start, turnOf, autoHoldOf, viewOf, viewKey, draw, styleOf, COLOURS, WIDTHS, SW, SH, BLINK_MS };

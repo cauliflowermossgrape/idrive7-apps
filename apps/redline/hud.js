@@ -212,16 +212,20 @@ const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.ma
 /**
  * Where the indicators strip goes (issue #323), at its own size: just under the tach and centred on it; else just
  * over it; else beside it (left, then right) - the first that is inside the part of the glass that is seen and clear
- * of BMW's speed and the directions' corner. None: under it, kept on the scene.
+ * of BMW's speed and the directions' corner. None: under it, kept on the scene. Moved by hand (hudIndX / hudIndY): from
+ * under the tach by that much, wherever it lands.
  */
-function signalsPlaceOf(settings) {
-    const t = placeOf(settings), w = HudSignals.SW, h = HudSignals.SH, G = 2;
+function signalsPlaceOf(settings, look) {
+    // its look (HudSignals.styleOf: the settings by default): its width (the arrows' gap) and size, and a move
+    const st = look || HudSignals.styleOf(settings), k = st.size / 100;
+    const t = placeOf(settings), w = Math.round(st.w * k), h = Math.round(HudSignals.SH * k), G = 2;
     const cx = Math.round(t.x + t.w / 2 - w / 2), cy = Math.round(t.y + t.h / 2 - h / 2);
     const win = SCENE.window, nav = navPlaceOf(settings), sp = SCENE.speed;
     const over = (a, b) => b && b.w && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
     const fits = (r) => r.x >= win.x && r.y >= win.y && r.x + w <= win.x + win.w && r.y + h <= win.y + win.h && !over(r, sp) && !over(r, nav) && !over(r, t);
     const spots = [[cx, t.y + t.h + G], [cx, t.y - h - G], [t.x - w - G, cy], [t.x + t.w + G, cy]].map((p) => ({ x: p[0], y: p[1], w: w, h: h }));
-    const r = spots.find(fits) || spots[0];
+    // moved by hand (HUD looks > Indicators): from under the tach, wherever that puts it on the scene
+    const r = st.x || st.y ? { x: spots[0].x + st.x, y: spots[0].y + st.y } : spots.find(fits) || spots[0];
     return { x: clamp(r.x, 0, SCENE.w - w), y: clamp(r.y, 0, SCENE.h - h), w: w, h: h };
 }
 function navPlaceOf(settings) {
@@ -893,7 +897,8 @@ function start(ctx, src) {
      * The indicators strip (hud-signals.js, setting "hudIndicators"): its own small layer under the tach, made while a
      * turn signal or Auto Hold is on, dropped when nothing is. Sent only when what it shows changes (the blink).
      */
-    let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity;
+    // (sigLook: its look when the layer was made; a change of it makes the layer again, settings.onChange)
+    let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
     const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
     const drawSignals = (playing) => {
         const on = settings.get('hudIndicators') === true && src.indicators;
@@ -901,14 +906,15 @@ function start(ctx, src) {
         if (!w) { if (sigLayer) dropSignals(); return; }
         if (!sigLayer) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
-            const r = signalsPlaceOf(placeView());
-            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: HudSignals.SW, ih: HudSignals.SH, fps: 5, sampling: 'bilinear' });
+            sigLook = HudSignals.styleOf(settings);
+            const r = signalsPlaceOf(placeView(), sigLook);
+            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: 5, sampling: 'bilinear' });
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
-            sigCv = new Canvas(HudSignals.SW, HudSignals.SH); sigLast = '';
+            sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
         }
         const key = HudSignals.viewKey(w);
         if (key === sigLast) return;
-        HudSignals.draw(sigCv, w);
+        HudSignals.draw(sigCv, w, sigLook);
         if (cr.pixels(sigLayer, null, asBuffer(sigCv.d))) sigLast = key;
     };
 
@@ -1370,6 +1376,8 @@ function start(ctx, src) {
     const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNav'];
     settings.onChange(safe('setting', (key) => {
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
+        // the indicators' look: their layer made again (its size, place and colours) with the next frame
+        if (/^hudInd/.test(key)) { dropSignals(); return; }
         if (HUD_KEYS.indexOf(key) < 0 && shown !== 'test') { first = true; return; }
         if (shown === 'test' && key !== 'hud') shown = '';         // redraw the pattern with the tach moved
         apply();
