@@ -332,9 +332,18 @@ node kit/tools/preview.js dist/redline preview wait=10   # English PC preview ->
 
 (On Windows type `python` instead of `python3`.)
 
-English is the default and the only UI language in a default package. Every package is fixed-language:
-there is no **Settings → Language** setting or runtime switch, and `--languages` multilanguage
-subsets are not supported. Use `--language ru` with `build.py` or `make_kit.py` for a Russian build;
+Default packages follow the head unit display language when a matching catalog is bundled.
+The default build bundles English and Simplified Chinese. Other translations are available as
+fixed-language builds with their own fonts. The build discovers shared descriptors in
+`kit/localization/hmi-locales/` with matching catalogs in `kit/runtime/locales/`.
+Each descriptor supplies BMW language names and RHMI locale names. The build checks bundled
+catalogs against the packaged glyph atlases. Install the default package from the MGU Store source once.
+With the car parked, open Brake Test in each language, then change the head unit language while
+the app is running and return to its main page and settings. The app log records the value received
+from `HMIContext.currentDisplayLanguage` and the selected locale. When this interface is unavailable or the host language has no bundled catalog,
+the default package uses English.
+
+Use `--language ru` with `build.py` or `make_kit.py` for a Russian build;
 its version has a language suffix (`dist/<id>@<ver>-ru.<revision>.mgu`). `--language zh-CN` keeps the
 existing fixed Chinese build behavior. Installing another language's package swaps it like an update.
 
@@ -710,7 +719,7 @@ the old copy. The unit runs stock and the custom apps are simply hidden. Run
 
 An app is two files in `apps/<id>/`: `app.json` (what it is) and `main.js` (what it does).
 `build.py` generates the BMW package around them: RHMI layout, entry point, icon, text bundles for
-one fixed UI language and all 33 HMI locale tables, manifest, permissions and runner. Add a catalog as
+UI language resources, manifest, permissions and runner. Add a catalog as
 `kit/runtime/locales/<tag>.json` (an editable `<tag>.tsv` can be synced with
 `python3 kit/tools/sync_locales.py`); fixed-language builds then select it through `--language <tag>`.
 
@@ -744,6 +753,7 @@ one fixed UI language and all 33 HMI locale tables, manifest, permissions and ru
 
 | Key | Meaning |
 |---|---|
+| `texts` | Optional MGU Store names and descriptions keyed by Store locale. `texts.zh-CN` provides the Simplified Chinese `title` and `description`. The Store falls back to the top-level fields when a translation is missing. |
 | `loggingId` | 4-character log tag, **unique per app** (BMW apps use `OA1x`, the apps here `OA93`-`OA9F`) |
 | `iconGlyph` | tile icon drawn by `make_icon.js` when the app has no `icon.png`: `gauge`, `flag`, `engine`, `rpm`, `dyno`, `brake`, `temp`, `gforce`, `battery`, `wrench`, `doom`, or up to ~3 letters. An `icon.png` (140 x 140, transparent) in the app folder is used instead: the shipped apps' icons are drawn as SVG in `kit/icons/<app>.svg` and rendered with `python3 kit/tools/render_icons.py` on a transparent background (needs Pillow and Chromium / Chrome; `--sheet out.png` makes a preview, `--tile` puts them on a glass tile) |
 | `signals` | `interface → { field: flags }`; `r` = read once at start (needs a getter), `s` = subscribe to changes (needs a notifier), `w` = write (its setter, `ctx.signals.set`). Optional `_instances`, `_methods`, `_broadcasts`. `"_optional": "<what the app loses>"`: a unit whose firmware lacks this interface still installs the app, without it (the installer and the app's log say what is missing); without `_optional` such a unit refuses the app and `deploy-car.sh` leaves it out |

@@ -239,7 +239,13 @@ async function background(bg) {
                     if (lever.flashing(on, t)) { log.info('strobe: stopped with the flasher lever held'); strobe.stop(); }
                     return;
                 }
-                if (leverRun) { leverRun = false; lever.flashEnd(t); }
+                if (leverRun) {
+                    // what the lever's reads showed while it flashed: tells a hold the strobe broke off from none (#317)
+                    const seen = lever.flashSeen();
+                    if (seen) log.info('strobe: flasher lever while it flashed: on in ' + Math.round(seen.on * 100) + '% of ' + seen.reads
+                        + ' reads, longest on ' + (seen.onMax / 1000).toFixed(1) + ' s, hold needed ' + (seen.hold / 1000).toFixed(1) + ' s');
+                    leverRun = false; lever.flashEnd(t);
+                }
                 if (!lever.beam(on, t)) return;
                 // (while driving only with its setting, for private property)
                 const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;

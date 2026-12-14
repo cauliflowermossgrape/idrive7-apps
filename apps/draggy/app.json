@@ -2,7 +2,13 @@
   "id": "draggy",
   "title": "Drag Timer",
   "description": "Standing 0-100 and 1/4 mile, rolling 100-200, valid runs, slope, air and shifts per run, best times",
-  "version": "2.7.14",
+  "texts": {
+    "zh-CN": {
+      "title": "加速计时",
+      "description": "记录静止起步 0–100 km/h、1/4 英里和行驶中 100–200 km/h 的加速时间。显示每次测试是否有效、坡度、空气条件、换挡记录和最佳成绩。"
+    }
+  },
+  "version": "2.7.15",
   "vendor": "custom",
   "loggingId": "OA94",
   "iconGlyph": "flag",

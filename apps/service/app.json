@@ -2,7 +2,13 @@
   "id": "service",
   "title": "Service",
   "description": "Service requirements from the instrument cluster: oil, brakes, brake fluid, vehicle check, inspection - distance, date, details; brake fluid and vehicle check reset; your own intervals, wheels, the 12 V battery, refuels, parts and milestones",
-  "version": "1.7.8",
+  "texts": {
+    "zh-CN": {
+      "title": "保养信息",
+      "description": "读取仪表盘的机油、制动、制动液、车辆检查和年检保养提示，显示剩余里程、日期和详情。支持重置制动液和车辆检查项目，还可记录自定义保养周期、车轮、12 V 电池、加油、零件和里程节点。"
+    }
+  },
+  "version": "1.7.9",
   "vendor": "custom",
   "loggingId": "OA96",
   "iconGlyph": "wrench",

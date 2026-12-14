@@ -2,7 +2,13 @@
   "id": "redline",
   "title": "Redline",
   "description": "Full-screen rev tach with shift lights, gear, shift scoring and cold-engine rev guard; shift times, pull per gear and kickdowns; HUD by @biscotit",
-  "version": "2.1.17",
+  "texts": {
+    "zh-CN": {
+      "title": "换挡转速",
+      "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
+    }
+  },
+  "version": "2.1.18",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
