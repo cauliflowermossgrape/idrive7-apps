@@ -345,6 +345,47 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(Hud.yieldsToMap(wm('map'), true, false) && !Hud.yieldsToMap(wm('map'), false, true), 'map: whenever the map app is on the HUD, never without it');
 }
 
+/* ---------- the indicators strip under the tach (issue #323) ---------- */
+{
+    const HS = require(path.join(APP, 'hud-signals'));
+    ok(HS.turnOf({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' }) === 'left' && HS.turnOf({ activeFunctionIndicateDirection: 8 }) === 'right'
+        && HS.turnOf({ activeFunctionIndicateDirection: 'WARNBLINKEN_MANUELL' }) === 'both' && HS.turnOf({ activeFunctionIndicateDirection: 'KEINE_FUNKTION' }) === null, 'turn signals by name and number');
+    ok(HS.autoHoldOf({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' }) === 'holding' && HS.autoHoldOf({ statusAutoH: 1 }) === 'on'
+        && HS.autoHoldOf({ statusAutoH: 'AUTOH_NICHT_AKTIVIERT' }) === null && HS.autoHoldOf({ statusAutoH: 3 }) === null, 'Auto Hold: holding, on, off, no value');
+    let t = 1000;
+    const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
+    ok(Object.keys(h).join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement', 'one watch for each of its two interfaces');
+    Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f]), i + ': in app.json'));
+    ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
+    h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+    let w = HS.viewOf(ind.value(), t);
+    ok(w.left && !w.right, 'left: its arrow lit at once');
+    w = HS.viewOf(ind.value(), t + HS.BLINK_MS / 2);
+    ok(w && !w.left && !w.right, 'and dark for the blink\'s other half, the strip still there');
+    ok(HS.viewOf(ind.value(), t + HS.BLINK_MS).left, 'and lit again');
+    h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
+    h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
+    ok(lines.filter((l) => /auto hold/.test(l)).length === 1, 'each Auto Hold value logged once');
+    h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'KEINE_FUNKTION' });
+    w = HS.viewOf(ind.value(), t);
+    ok(w && !w.left && !w.right && w.hold === 'holding', 'Auto Hold alone');
+    const cv = new Canvas(HS.SW, HS.SH);
+    const litIn = (x0, x1) => { let n = 0; for (let y = 0; y < HS.SH; y++) for (let x = x0; x < x1; x++) if (cv.d[(y * HS.SW + x) * 4 + 3]) n++; return n; };
+    HS.draw(cv, { left: true, right: false, hold: 'holding' });
+    ok(litIn(0, 40) > 80 && litIn(HS.SW - 40, HS.SW) === 0 && litIn(45, 75) > 80, 'drawn: the left arrow and the A, not the right arrow');
+    ok(HS.viewKey({ left: true, right: false, hold: null }) !== HS.viewKey({ left: false, right: false, hold: null }), 'the blink changes the key (sent), the same frame doesn\'t');
+    // where: under the tach, clear of BMW's speed and the directions' corner, at the default place and moved
+    const over = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    [{}, { hudY: -40 }, { hudY: 60 }, { hudX: 280 }, { hudX: -120 }, { hudSize: 70 }].forEach((pl) => {
+        const st = settingsOf(pl), r = Hud.signalsPlaceOf(st), tach = Hud.placeOf(st);
+        const win = Hud.scene().window, seen = r.x >= win.x && r.y >= win.y && r.x + r.w <= win.x + win.w && r.y + r.h <= win.y + win.h;
+        ok(seen && !over(r, Hud.BMW_SPEED) && !over(r, tach) && !over(r, Hud.navPlaceOf(st)), 'indicators at ' + JSON.stringify(pl) + ': seen, clear of the tach, BMW\'s speed and the directions (' + JSON.stringify(r) + ')');
+    });
+    const r0 = Hud.signalsPlaceOf(settingsOf()), t0 = Hud.placeOf(settingsOf());
+    ok(r0.y === t0.y + t0.h + 2 && Math.abs(r0.x + r0.w / 2 - (t0.x + t0.w / 2)) <= 1, 'default: just under the tach, centred on it');
+    ok(declared.hudIndicators && declared.hudIndicators.default === false, 'off unless switched on');
+}
+
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */
 {
     const main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');

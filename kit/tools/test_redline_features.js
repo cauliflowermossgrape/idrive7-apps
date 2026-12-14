@@ -105,7 +105,10 @@ const ctxOf = (key) => (ALONE[key] ? Object.assign({}, NONE, ALONE[key]) : {});
 // test_redline_running.js); hudTyresSeen: found by the app
 const SKIP = ['hudHybridSeen', 'hudTyresSeen', 'hudTyreWidget', 'hudTyreCar', 'hudTyreTarget', 'hudTyreTemp', 'hudAll', 'hudKnockWarn', 'hudLaunch', 'hudComfortMode', 'hudHybridMode', 'hud', 'hudSize', 'hudX', 'hudY', 'hudFps', 'hudReadoutRate', 'hudLead', 'hudHandBack', 'hudComfort', 'hudStyle',
     // the directions: their own layer (test_redline_hud_nav.js), not the tach's picture
-    'hudNav', 'hudNavX', 'hudNavY'];
+    'hudNav', 'hudNavX', 'hudNavY',
+    // the indicators strip: its own layer (test_redline_hud.js); the map app's turn: whether the tach shows at all;
+    // the hybrid's setup: only with hudHybridSeen (test_redline_hud.js, the hybrid and the map)
+    'hudIndicators', 'hudWithMap', 'hudLayoutPick'];
 const variants = [];
 spec.settings.filter((s) => s.key && (/^hud/.test(s.key) || s.key === 'lights') && SKIP.indexOf(s.key) < 0).forEach((s) => {
     if (s.type === 'bool') variants.push([s.key, !s.default]);

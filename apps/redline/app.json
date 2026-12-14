@@ -16,6 +16,8 @@
   "mguHmi": ["ID7", "ID8"],
   "requires": { "idrive7-renderd": "2.1.15" },
   "signals": {
+    "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s"},
+    "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "the HUD's Auto Hold sign", "StandStillFunction": "s"},
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",
@@ -206,6 +208,7 @@
     {"key": "hudShowBar", "label": "Rev bar", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowGear", "label": "Gear", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowMode", "label": "Gearbox mode (D / S / M)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
+    {"key": "hudIndicators", "label": "Indicators under the tach (turn signals, Auto Hold)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowSpeed", "label": "Speed (km/h or mph, as Speed unit; on Ramp under the gear)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowRpm", "label": "RPM", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudBoost", "label": "Boost", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},

@@ -79,6 +79,7 @@ const ShiftPages = require('./shiftpages');
 const shiftDemo = require('./shiftdemo');
 const LogView = require('./logview');
 const Call = require('./call');
+const HudSignals = require('./hud-signals');
 const Sheet = require('./kit/sheet');
 
 const W = 1600, H = 520;
@@ -251,8 +252,10 @@ async function runRedline(ctx) {
         // Object.assign would drop one: electrical.js and the power log both listen to Efficiencytainment2)
         // the phone ringing: the HUD tach steps aside for BMW's call card (issue #181)
         const call = Call.start({ log });
+        // the turn signals and Auto Hold for the HUD's indicators strip (issue #323, hud-signals.js)
+        const indicators = HudSignals.start({ log });
         const merged = {};
-        [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers()].forEach((set) => {
+        [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers(), indicators.handlers()].forEach((set) => {
             Object.keys(set).forEach((iface) => { merged[iface] = Object.assign(merged[iface] || {}, set[iface]); });
         });
         car = new Car(ctx, ['rpm', 'speed', 'temps', 'gear', 'clusterGear', 'dataGear', 'condition'], merged);
@@ -882,6 +885,8 @@ async function runRedline(ctx) {
                     ['Rev bar', o.bar, () => P.set('hudShowBar', !o.bar)],
                     ['Gear', o.gear, () => P.set('hudShowGear', !o.gear)],
                     ['Gear mode', o.mode, () => P.set('hudShowMode', !o.mode)],
+                    // the turn signals and Auto Hold under the tach (issue #323): every setup's
+                    ['Indicators', settings.get('hudIndicators') === true, () => settings.set('hudIndicators', settings.get('hudIndicators') !== true)],
                 ]);
                 choiceRow(cv, t, R2, 'Unlit', 'hudUnlit', o.dim ? 'dim' : 'hidden', [['dim', 'Dim'], ['hidden', 'Hidden']], o.style === 'vfd', RX, 150);
             } else if (studio.panel === 'readouts' && studio.readouts === 'electric') {
@@ -1277,6 +1282,7 @@ async function runRedline(ctx) {
             data: () => car.data(), shiftPoint, redline, maxRpm, gearbox, knock, fuel, electrical, tyres, downshift,
             // a call ringing: BMW's call card on the HUD, the tach out of its way
             ringing: () => call.ringing(),
+            indicators: () => (car.data().demo ? null : indicators.value()),
             // the tach's peak marker (drops back after "Peak hold"), the last upshift's grade for 1.5 s,
             // boost once it has moved and is under 2 s old (none from the demo drive)
             peak: () => peakRpm,

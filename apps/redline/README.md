@@ -60,6 +60,16 @@ Without Cluster functions installed, Redline's HUD stays on either way.
 instead: *Map on a route* while a route runs, *Map* whenever Cluster functions' HUD map is on. Redline's tach steps
 aside and comes back when the route ends or the map goes off (issue #322).
 
+### Indicators
+
+*Indicators* (HUD looks, Gauge, Show; off by default) puts a small strip under the tach: the turn signals as green
+arrows blinking with the car's (both with the hazards), and Auto Hold as an **A** in a ring, green while it holds the
+car and grey while it is on. Nothing on, nothing shown. Where there is no room under the tach (moved down, or BMW's
+speed or the directions in the way) it goes over it or beside it. The turn signals come from
+`Light.StatusFunctionsIndicators` (as Ambient Config's turn glow); Auto Hold from
+`VehicleStabilizationManagement.StandStillFunction` `statusAutoH`, not yet seen on a car: the log has
+`indicators: auto hold ...` once per value it sends (issue #323).
+
 ### On a plug-in hybrid
 
 With the engine off for 3 s, the HUD uses the *Hybrid / Electric* setup (HUD looks, Hybrid / Electric tab) and leaves

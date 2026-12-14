@@ -42,6 +42,7 @@ const TyresMod = require('./tyres');
 const Fuel = require('./fuel');
 const HudTyres = require('./hud-tyres');
 const { HudClaim } = require('./kit/hud_claim');
+const HudSignals = require('./hud-signals');
 // files written whole or not at all (the learned reaction lead)
 const { writeAtomic } = require('./files');
 const { drawHud, drawDown, gearText } = Draw;
@@ -208,6 +209,21 @@ const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.ma
  * Directions left / right and up / down then move it from the place taken, always (#307: on a Z4's smaller HUD glass
  * the corner is out of sight, and an offset tried only on the corner snapped back under the tach, so Up seemed dead).
  */
+/**
+ * Where the indicators strip goes (issue #323), at its own size: just under the tach and centred on it; else just
+ * over it; else beside it (left, then right) - the first that is inside the part of the glass that is seen and clear
+ * of BMW's speed and the directions' corner. None: under it, kept on the scene.
+ */
+function signalsPlaceOf(settings) {
+    const t = placeOf(settings), w = HudSignals.SW, h = HudSignals.SH, G = 2;
+    const cx = Math.round(t.x + t.w / 2 - w / 2), cy = Math.round(t.y + t.h / 2 - h / 2);
+    const win = SCENE.window, nav = navPlaceOf(settings), sp = SCENE.speed;
+    const over = (a, b) => b && b.w && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    const fits = (r) => r.x >= win.x && r.y >= win.y && r.x + w <= win.x + win.w && r.y + h <= win.y + win.h && !over(r, sp) && !over(r, nav) && !over(r, t);
+    const spots = [[cx, t.y + t.h + G], [cx, t.y - h - G], [t.x - w - G, cy], [t.x + t.w + G, cy]].map((p) => ({ x: p[0], y: p[1], w: w, h: h }));
+    const r = spots.find(fits) || spots[0];
+    return { x: clamp(r.x, 0, SCENE.w - w), y: clamp(r.y, 0, SCENE.h - h), w: w, h: h };
+}
 function navPlaceOf(settings) {
     const w = HudNav.NW, h = HudNav.NH, t = placeOf(settings);
     const dx = clamp(Number(settings.get('hudNavX')) || 0, -400, 100), dy = clamp(Number(settings.get('hudNavY')) || 0, -200, 100);
@@ -873,6 +889,29 @@ function start(ctx, src) {
         const t = navPrev; navPrev = navCur; navCur = t;
     };
 
+    /*
+     * The indicators strip (hud-signals.js, setting "hudIndicators"): its own small layer under the tach, made while a
+     * turn signal or Auto Hold is on, dropped when nothing is. Sent only when what it shows changes (the blink).
+     */
+    let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity;
+    const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
+    const drawSignals = (playing) => {
+        const on = settings.get('hudIndicators') === true && src.indicators;
+        const w = on ? HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), Date.now()) : null;
+        if (!w) { if (sigLayer) dropSignals(); return; }
+        if (!sigLayer) {
+            if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
+            const r = signalsPlaceOf(placeView());
+            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: HudSignals.SW, ih: HudSignals.SH, fps: 5, sampling: 'bilinear' });
+            if (!sigLayer) { sigFailedAt = monoMs(); return; }
+            sigCv = new Canvas(HudSignals.SW, HudSignals.SH); sigLast = '';
+        }
+        const key = HudSignals.viewKey(w);
+        if (key === sigLast) return;
+        HudSignals.draw(sigCv, w);
+        if (cr.pixels(sigLayer, null, asBuffer(sigCv.d))) sigLast = key;
+    };
+
     const connect = safe('connect', () => {
         if (cr) return;
         if (!ClusterRender) { log.warn('hud: cluster_render_client.js is missing from the app'); return; }
@@ -901,11 +940,12 @@ function start(ctx, src) {
             else if (navLayer && ref === navLayer) {
                 log.info('hud: directions layer ' + state + (reason ? ' (' + reason + ')' : ''));
                 if (state === 'error') navFailed('failed');
-            }
+            } else if (sigLayer && ref === sigLayer && state === 'error') { log.warn('hud: indicators layer failed'); dropSignals(); sigFailedAt = monoMs(); }
         }));
         cr.on('refused', safe('refused', (op, ref, reason) => {
             log.warn('hud: refused ' + op + ' ' + ref + ': ' + reason);
             if (navLayer && ref === navLayer) navFailed('refused');
+            if (sigLayer && ref === sigLayer) { dropSignals(); sigFailedAt = monoMs(); }
         }));
         cr.connect();
         log.info('hud: connecting to cluster-render');
@@ -921,7 +961,7 @@ function start(ctx, src) {
     };
     const stopTimer = () => { if (timer) clearInterval(timer); timer = null; stopReads(); };
 
-    const dropLayer = safe('drop', () => { stopTimer(); dropNav(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; hiddenLogged = false; navGiving = false; });
+    const dropLayer = safe('drop', () => { stopTimer(); dropNav(); dropSignals(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; hiddenLogged = false; navGiving = false; });
 
     const disconnect = safe('disconnect', () => {
         dropLayer();
@@ -1164,7 +1204,7 @@ function start(ctx, src) {
             const toMap = !playing && mapFirst();
             if (toMap !== mapLogged) { mapLogged = toMap; log.info(toMap ? 'hud: given way to the map on the HUD' : 'hud: the map gave the HUD back'); }
             if (calm(playing) === 'hide' || nv.giveWay || ring || off || toMap) {
-                dropNav();
+                dropNav(); dropSignals();
                 if (layer) {
                     cr.drop(layer); layer = 0;
                     // the old layer's target state isn't the new one's: forget it (keeping a guard
@@ -1199,6 +1239,7 @@ function start(ctx, src) {
             if (rectKey(pr) !== placedKey) {
                 cr.set(layer, pr); placedKey = rectKey(pr);
                 if (navLayer) cr.set(navLayer, navPlaceOf(placeView()));
+                if (sigLayer) cr.set(sigLayer, signalsPlaceOf(placeView()));
                 log.info('hud: moved to ' + pr.x + ',' + pr.y + ' ' + pr.w + 'x' + pr.h + ' (the driving mode\'s own place)');
             }
         }
@@ -1212,6 +1253,7 @@ function start(ctx, src) {
         // the directions: their own layer, redrawn only when what they show changes
         // a fault in the directions drops them, never the tach's frame
         // (the tyre widget in the same corner when the directions have nothing to show)
+        if (shown === 'tach') { try { drawSignals(Date.now() < demoUntil); } catch (e) { log.warn('hud: indicators: ' + (e && e.stack || e)); dropSignals(); } }
         if (shown === 'tach') { try { drawNavLayer(nv.show, nv.show ? null : tyreView(Date.now() < demoUntil)); } catch (e) { log.warn('hud: directions: ' + (e && e.stack || e)); dropNav(); } }
         // the gearbox unit is asked only while its readout is on
         // (with the options it draws with: "lights only" in Comfort / Eco Pro has no gearbox readout)
@@ -1270,7 +1312,7 @@ function start(ctx, src) {
 
     const showTach = safe('tach', () => {
         const r = rect();
-        if (shown === 'tach') { if (layer) { cr.set(layer, r); placedKey = rectKey(r); } if (navLayer) cr.set(navLayer, navPlaceOf(placeView())); return; }
+        if (shown === 'tach') { if (layer) { cr.set(layer, r); placedKey = rectKey(r); } if (navLayer) cr.set(navLayer, navPlaceOf(placeView())); if (sigLayer) cr.set(sigLayer, signalsPlaceOf(placeView())); return; }
         dropLayer();
         // hidden by the driving mode: no layer yet, the timer makes it when the mode allows
         // (or the car off or switching on / off: the timer makes it once that's over, holdOff)
@@ -1400,4 +1442,4 @@ function start(ctx, src) {
 }
 
 // writeAtomic: kept here too (it moved to files.js in 2.0) for code that calls Hud.writeAtomic
-module.exports = { layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
+module.exports = { signalsPlaceOf, layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
