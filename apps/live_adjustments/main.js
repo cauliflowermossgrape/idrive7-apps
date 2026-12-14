@@ -103,7 +103,9 @@ mgu.run({
             fire: () => (panicked ? null : xdrive.triggerToggle().then(repaint)),
             armed: () => xdrive.enabled,
             window: () => xdrive.wheelWindow(),
+            quiet: () => xdrive.reading || xdrive.busy,     // one request at a time with the xDrive reads / write (#318)
         });
+        xdrive.linkBusy = () => hold.polling;
         const press = (mode) => () => { if (panicked && mode !== 'OEM') return null; const p = auto.press(mode); repaint(); return p.then(repaint).catch((e) => log.error('action', e)); };
         // a tune action: repaint at once (shows "Sending…"), then again with the DME's answer
         const tuneAct = (fn) => () => { if (panicked) return null; const p = fn(); repaint(); return p.then(repaint).catch((e) => log.error('tune', e)); };
@@ -183,7 +185,7 @@ mgu.run({
             },
         }, log).then((s) => log.info('drive mode ' + (s && s.error ? 'error: ' + s.error : 'subscribed')));
         // the Close rpm guard, also while the app is not on screen
-        setInterval(() => { auto.tick().catch((e) => log.error('rpm', e)); }, 250);
+        setInterval(() => { auto.tick().catch((e) => log.error('rpm', e)); xdrive.watchIgnition(); }, 250);
 
         await controller.start();        // read-only: detect DME + read state, no actuation
         await tune.start(controller.link);   // nothing at all while "Tuning software" is Off

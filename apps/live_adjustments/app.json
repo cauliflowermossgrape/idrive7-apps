@@ -8,7 +8,7 @@
       "description": "适用于 BMW MGU ID7。可通过原车诊断连接开启或关闭排气阀门、交回原厂控制，或按驾驶模式控制（Sport 开启，Eco Pro 关闭）。持续保持设定以防 DME 超时恢复，超过设定转速时解除强制关闭。选用 BM3 或 MHD 后可切换发动机程序，调整排气回火、ASD 和最大冷却。实验性 xDrive 关闭功能有独立开关，重新点火后恢复。"
     }
   },
-  "version": "0.9.26",
+  "version": "0.9.27",
   "vendor": "custom",
   "loggingId": "OAA0",
   "iconGlyph": "sliders",
