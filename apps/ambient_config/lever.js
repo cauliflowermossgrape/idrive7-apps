@@ -2,7 +2,7 @@
 /**
  * lever.js - Ambient config: quick pulls (3 unless the Strobe page says 2, 4 or 5: setting strobeLeverPulls, issue #304) of the headlight-flasher lever while parked (while driving too with the
  * setting strobeLeverDriving, for private property) start the strobe (Strobe page's Lever start, off until switched
- * on); held HOLD_MS while it flashes stops it.
+ * on); held HOLD_MS while it flashes stops it (0.5 or 1 s with the setting strobeLeverHold, #317).
  *
  * The car's Vehicle2.statusMainBeam_headlightFlasher is on while the high beam is on or the lever is pulled, so only a
  * short pulse counts as a pull: on for at most PULSE_MS, then off again. The first pull of a set comes after the beam
@@ -21,6 +21,10 @@
  */
 const ARM_MS = 1000, PULSE_MS = 1500, GAP_MS = 1200, PULLS = 3, COOL_MS = 2000, HOLD_MS = 2000, LEARN_MS = 1000;
 
+/* The hold that stops the strobe: 500, 1000 or 2000 ms (the Strobe page's setting strobeLeverHold, #317), else HOLD_MS. */
+const HOLDS = [500, 1000, 2000];
+const holdOf = (x) => { const n = Number(x); return HOLDS.indexOf(n) >= 0 ? n : HOLD_MS; };
+
 /* The pulls a set takes: 2 to 5 (a setting's string or a number), else PULLS. */
 const pullsOf = (x) => { const n = Number(x); return n >= 2 && n <= 5 && Math.floor(n) === n ? n : PULLS; };
 
@@ -28,7 +32,7 @@ const pullsOf = (x) => { const n = Number(x); return n >= 2 && n <= 5 && Math.fl
 const beamOf = (v) => (v === 'EIN' || v === 1 ? true : v === 'AUS' || v === 0 ? false : null);
 
 class Lever {
-    constructor(o) { this.pulls = pullsOf(o && o.pulls); this.offAt = null; this.onAt = null; this.pull = false; this.count = 0; this.lastEnd = null; this.coolUntil = 0; }
+    constructor(o) { this.pulls = pullsOf(o && o.pulls); this.hold = holdOf(o && o.hold); this.offAt = null; this.onAt = null; this.pull = false; this.count = 0; this.lastEnd = null; this.coolUntil = 0; }
 
     beam(on, t) {
         if (on === null) { this.offAt = null; this.onAt = null; this.count = 0; return false; }
@@ -61,7 +65,7 @@ class Lever {
         const r = this.run;
         r.reads++;
         if (on !== true) {
-            if (r.from !== null && !r.fired && t - r.from < LEARN_MS) r.longest = Math.max(r.longest, t - r.from);
+            if (r.from !== null && !r.fired && t - r.from < this.learnMs()) r.longest = Math.max(r.longest, t - r.from);
             r.from = null; r.fired = false;
             return false;
         }
@@ -74,7 +78,11 @@ class Lever {
     }
 
     /** How long the lever has to be held now to stop the strobe. */
-    holdMs() { return Math.max(HOLD_MS, 3 * (this.run ? this.run.longest : 0)); }
+    holdMs() { return Math.max(this.hold, 3 * (this.run ? this.run.longest : 0)); }
+
+    /** A run shorter than this counts as the flashes' own (LEARN_MS, under half a shorter hold: a hold the strobe broke
+     *  off is the lever and must not raise it, #317). */
+    learnMs() { return Math.min(LEARN_MS, this.hold / 2); }
 
     flashSeen() {
         const r = this.run;
@@ -85,4 +93,4 @@ class Lever {
     flashEnd(t) { this.run = null; this.onAt = null; this.offAt = null; this.cool(t); }
 }
 
-module.exports = { Lever, beamOf, pullsOf, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };
+module.exports = { Lever, beamOf, pullsOf, holdOf, HOLDS, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };
