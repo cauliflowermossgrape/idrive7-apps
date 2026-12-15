@@ -902,7 +902,12 @@ function start(ctx, src) {
     const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
     const drawSignals = (playing) => {
         const on = settings.get('hudIndicators') === true && src.indicators;
-        const w = on ? HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), Date.now()) : null;
+        if (!on) { if (sigLayer) dropSignals(); return; }
+        // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
+        const st = sigLook || HudSignals.styleOf(settings);
+        const ex = st.middle === 'frost' && !playing && src.extras ? src.extras() : null;
+        const env = { outside: playing ? -2 : ex && ex.outside };
+        const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), Date.now(), st, env);
         if (!w) { if (sigLayer) dropSignals(); return; }
         if (!sigLayer) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
