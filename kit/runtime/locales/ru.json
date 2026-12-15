@@ -2639,5 +2639,17 @@
   "Gap": "Зазор",
   "A sample: the left turn signal and Auto Hold holding": "Образец: левый поворотник и Auto Hold держит",
   "Off: not shown on the HUD (Show: On)": "Выключено: на HUD не показывается (Показывать: Вкл.)",
-  "The turn signals and Auto Hold, under the tach unless moved; Left / Right, Up / Down from there": "Поворотники и Auto Hold, под тахометром; сдвиг от этого места: влево / вправо, вверх / вниз"
+  "The turn signals and Auto Hold, under the tach unless moved; Left / Right, Up / Down from there": "Поворотники и Auto Hold, под тахометром; сдвиг от этого места: влево / вправо, вверх / вниз",
+  "Time on the HUD": "Время на HUD",
+  "24 h": "24 ч",
+  "12 h": "12 ч",
+  "Indicators: between the arrows": "Индикаторы: между стрелками",
+  "Snowflake at 3 °C or colder": "Снежинка при 3 °C и холоднее",
+  "Nothing": "Ничего",
+  "Middle": "Середина",
+  "Frost": "Мороз",
+  "Show on HUD": "Показ на HUD",
+  "12 h clock": "Часы 12 ч",
+  "24 h clock": "Часы 24 ч",
+  "Off: not shown on the HUD": "Выключено: на HUD не показывается"
 }
