@@ -406,7 +406,30 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     const mv = settingsOf({ hudIndX: 200, hudIndY: -160 }), r1 = Hud.signalsPlaceOf(mv), base = Hud.signalsPlaceOf(settingsOf());
     ok(r1.x === base.x + 200 && r1.y === base.y - 160, 'moved: from where it goes by itself (' + JSON.stringify(r1) + ')');
     ok(Hud.signalsPlaceOf(settingsOf({ hudIndX: 400, hudIndY: 300, hudIndSize: 200 })).x + 240 <= 800, 'moved far: kept on the scene');
-    ['hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
+    // the middle (the third comment on #323): Auto Hold, the time, a snowflake when cold, or nothing
+    const mid = (m, o) => HS.styleOf(settingsOf(Object.assign({ hudIndMiddle: m }, o)));
+    const holding = { turn: null, hold: 'holding', turnAt: 0 };
+    ok(HS.viewOf(holding, 0, mid('hold')).hold === 'holding' && HS.viewOf(holding, 0, HS.styleOf(settingsOf())).hold === 'holding', 'Auto Hold in the middle: as before, and by default');
+    ok(HS.viewOf(holding, 0, mid('off')) === null && HS.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, 0, mid('off')).hold === null, 'Nothing: only the arrows, Auto Hold never');
+    const t1405 = new Date(2026, 11, 15, 14, 5).getTime();
+    const ck = HS.viewOf(null, t1405, mid('clock'));
+    ok(ck && ck.clock === '14:05' && !ck.left && !ck.hold, 'Time: shown with nothing else on (' + (ck && ck.clock) + ')');
+    ok(HS.viewOf(null, t1405, mid('clock', { hudClockUnit: '12' })).clock === '2:05' && HS.clockOf(new Date(2026, 0, 1, 0, 7).getTime(), true) === '12:07' && HS.clockOf(new Date(2026, 0, 1, 9, 30).getTime(), false) === '09:30', '12 h and 24 h');
+    ok(HS.viewKey(HS.viewOf(null, t1405, mid('clock'))) !== HS.viewKey(HS.viewOf(null, t1405 + 60000, mid('clock'))), 'the next minute: drawn again');
+    ok(mid('clock').w === HS.SW + HS.CLOCK_W && mid('clock', { hudIndGap: 'close' }).w === 100 + HS.CLOCK_W, 'Time: the strip wider by its room');
+    ok(HS.viewOf(null, 0, mid('frost'), { outside: 3 }).frost === true && HS.viewOf(null, 0, mid('frost'), { outside: 3.5 }) === null
+        && HS.viewOf(null, 0, mid('frost'), { outside: null }) === null, 'Snowflake: at ' + HS.FROST_C + ' \u00b0C and colder, nothing warmer or unknown');
+    [['clock', null, { hudIndMiddle: 'clock' }], ['frost', { outside: -1 }, { hudIndMiddle: 'frost' }]].forEach(([m, env, o]) => {
+        const sm = HS.styleOf(settingsOf(o)), cm = new Canvas(sm.w, HS.SH);
+        HS.draw(cm, HS.viewOf(null, t1405, sm, env), sm);
+        let n = 0; for (let y = 0; y < HS.SH; y++) for (let x = 30; x < sm.w - 30; x++) if (cm.d[(y * sm.w + x) * 4 + 3]) n++;
+        let edge = 0; for (let y = 0; y < HS.SH; y++) for (let x = 0; x < 8; x++) if (cm.d[(y * sm.w + x) * 4 + 3]) edge++;
+        ok(n > 60 && edge === 0, m + ': drawn in the middle, nothing at the arrows\' place (' + n + ' px)');
+    });
+    const sizes = declared.hudIndSize.steps;
+    ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
+    ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');
+    ['hudIndMiddle', 'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
 }
 
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */

@@ -780,10 +780,15 @@ async function runRedline(ctx) {
             if (studio.panel === 'indicators') {
                 // the INDICATORS tab: the strip three times its size, a sample (left turn signal, Auto Hold holding)
                 const st = HudSignals.styleOf(settings), sc = 3;
-                const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, 0);
+                const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 });
                 HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - HudSignals.SH * sc / 2), iv, st);
                 const on = settings.get('hudIndicators') === true;
-                cv.text(on ? 'A sample: the left turn signal and Auto Hold holding' : 'Off: not shown on the HUD (Show: On)', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
+                const mid = { hold: 'Auto Hold holding', clock: 'the time', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
+                cv.text(on ? 'A sample: the left turn signal and ' + mid : 'Off: not shown on the HUD', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
+                // shown on the HUD or not, in the preview's corner (the same switch as Gauge > Show > Indicators)
+                switches(cv, t, 60, null, [['Show on HUD', on, () => settings.set('hudIndicators', !on)]], 40);
+                // the time's 12 / 24 h (Units) by it, with the time in the middle
+                if (st.middle === 'clock') G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
             } else if (studio.panel === 'tyres') {
                 const w = HudTyres.widgetOf(settings), live = tyres.value();
                 HudTyres.drawWidget(HudDraw.scaled(cv, 3, 432 - HudTyres.TW * 1.5, 172 - HudTyres.TH * 1.5), live || HudTyres.SAMPLE, w, o.style === 'vfd' ? 'vfd' : o.palette);
@@ -976,7 +981,7 @@ async function runRedline(ctx) {
             }
         }
         /**
-         * INDICATORS (issue #323): shown or not, the colour, the other arrow while one blinks; the gap between the
+         * INDICATORS (issue #323): what goes between the arrows, the colour, the other arrow while one blinks; the gap between the
          * arrows, the size, and a move from where the strip goes by itself (0: automatic).
          */
         function indicatorRows(cv, t, R1, R2) {
@@ -986,9 +991,10 @@ async function runRedline(ctx) {
                 G.segment(cv, t, x, y, w, 40, options.map((op) => ({ label: op[1], run: () => { settings.set(key, op[0]); return render(); },
                     on: op[0] === cur, busy: disabled, key: 'studio_' + key + '_' + op[0] })));
             };
-            seg('Show', 40, 130, 220, R1, 'hudIndicators', on, [[true, 'On'], [false, 'Off']]);
-            seg('Colour', 380, 470, 440, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
-            seg('Other arrow', 940, 1080, 496, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
+            // (Show on HUD: the switch in the preview's corner)
+            seg('Middle', 40, 130, 440, R1, 'hudIndMiddle', st.middle, [['hold', 'Auto Hold'], ['clock', 'Time'], ['frost', 'Frost'], ['off', 'Nothing']], !on);
+            seg('Colour', 590, 680, 350, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
+            seg('Other arrow', 1050, 1170, 406, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
             seg('Gap', 40, 130, 330, R2, 'hudIndGap', st.gap, [['close', 'Close'], ['normal', 'Normal'], ['wide', 'Wide']], !on);
             stepButtons(cv, t, 490, R2, 'hudIndSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
             const auto = (v) => (v === 0 ? 'auto' : (v > 0 ? '+' : '') + v);
