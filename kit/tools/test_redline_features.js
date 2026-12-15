@@ -110,7 +110,7 @@ const SKIP = ['hudHybridSeen', 'hudTyresSeen', 'hudTyreWidget', 'hudTyreCar', 'h
     // the hybrid's setup: only with hudHybridSeen (test_redline_hud.js, the hybrid and the map)
     'hudIndicators', 'hudWithMap', 'hudLayoutPick',
     // the indicators strip's look: its own layer too (test_redline_hud.js)
-    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit'];
+    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour'];
 const variants = [];
 spec.settings.filter((s) => s.key && (/^hud/.test(s.key) || s.key === 'lights') && SKIP.indexOf(s.key) < 0).forEach((s) => {
     if (s.type === 'bool') variants.push([s.key, !s.default]);

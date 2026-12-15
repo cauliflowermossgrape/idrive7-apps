@@ -66,7 +66,7 @@ aside and comes back when the route ends or the map goes off (issue #322).
 arrows blinking with the car's (both with the hazards), and Auto Hold as an **A** in a ring, green while it holds the
 car and grey while it is on. Nothing on, nothing shown. Where there is no room under the tach (moved down, or BMW's
 speed or the directions in the way) it goes over it or beside it. The *Indicators* tab on HUD looks sets what goes between the arrows (*Middle*: Auto Hold, the time
-in 24 or 12 h (Units), a snowflake at 3 °C or colder outside, or nothing; with the time or a snowflake the strip shows
+in 24 or 12 h (Units), white, grey or in the arrows' colour, a snowflake at 3 °C or colder outside, or nothing; with the time or a snowflake the strip shows
 without a turn signal too) and its look: the colour
 (green, white, amber or blue), the other arrow while one blinks (off, or both arrows shown dim grey or white with the
 blinking one over its own), the gap between the arrows, its size (50 to 200 % in steps of 10), and Left / Right, Up / Down to move it from where

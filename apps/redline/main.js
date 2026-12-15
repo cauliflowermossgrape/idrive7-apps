@@ -788,7 +788,13 @@ async function runRedline(ctx) {
                 // shown on the HUD or not, in the preview's corner (the same switch as Gauge > Show > Indicators)
                 switches(cv, t, 60, null, [['Show on HUD', on, () => settings.set('hudIndicators', !on)]], 40);
                 // the time's 12 / 24 h (Units) by it, with the time in the middle
-                if (st.middle === 'clock') G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
+                if (st.middle === 'clock') {
+                    G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
+                    // and its colour: white, grey or the arrows' (a tap: the next one)
+                    const CC = [['white', 'Time: white'], ['grey', 'Time: grey'], ['arrows', 'Time: as arrows']];
+                    const ci = Math.max(0, CC.findIndex((c) => c[0] === st.clockColour));
+                    G.button(cv, t, 440, 60, 190, 40, CC[ci][1], () => { settings.set('hudIndClockColour', CC[(ci + 1) % CC.length][0]); return render(); }, { key: 'studio_clock_colour' });
+                }
             } else if (studio.panel === 'tyres') {
                 const w = HudTyres.widgetOf(settings), live = tyres.value();
                 HudTyres.drawWidget(HudDraw.scaled(cv, 3, 432 - HudTyres.TW * 1.5, 172 - HudTyres.TH * 1.5), live || HudTyres.SAMPLE, w, o.style === 'vfd' ? 'vfd' : o.palette);

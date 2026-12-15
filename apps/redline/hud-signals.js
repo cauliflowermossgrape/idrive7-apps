@@ -29,11 +29,15 @@ const IDLE = { grey: dim(GREY, IDLE_DIM), white: dim('#f2f4f7', IDLE_DIM) };
 const WIDTHS = { close: 100, normal: SW, wide: 180 };
 // what goes between the arrows (setting hudIndMiddle, #323): Auto Hold, the time, a snowflake at FROST_C and colder, nothing
 const MIDDLES = { hold: 1, clock: 1, frost: 1, off: 1 };
-const CLOCK_W = 40;       // the time needs this much more room between the arrows
+// the time needs this much more room between the arrows than the Auto Hold ring (a 24 h time is about 47 px wide,
+// the ring 23): the same space either side of it as the ring has with each gap (#323)
+const CLOCK_W = 26;
+// the time's colour (setting hudIndClockColour): white or grey, or the arrows' colour
+const CLOCK_COLOURS = { white: '#f2f4f7', grey: GREY, arrows: null };
 const FROST_C = 3, ICE = '#bfe6ff';
 const pick = (v, table, def) => (Object.prototype.hasOwnProperty.call(table, v) ? v : def);
 /**
- * The strip's look from the settings: { colour, idle, gap, middle, clock12, w (its picture's width), size (%), x, y
+ * The strip's look from the settings: { colour, idle, gap, middle, clock12, clockColour, w (its picture's width), size (%), x, y
  * (px moved) }.
  */
 function styleOf(settings) {
@@ -41,7 +45,7 @@ function styleOf(settings) {
     const gap = pick(g('hudIndGap'), WIDTHS, 'normal');
     const middle = pick(g('hudIndMiddle'), MIDDLES, 'hold');
     return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, middle: middle,
-        clock12: g('hudClockUnit') === '12', w: WIDTHS[gap] + (middle === 'clock' ? CLOCK_W : 0),
+        clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'), w: WIDTHS[gap] + (middle === 'clock' ? CLOCK_W : 0),
         size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0) };
 }
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
@@ -142,8 +146,8 @@ function draw(cv, w, st) {
         cv.arc(W / 2, cy, 11.5, 14, 0, 360, c);
         cv.text('A', W / 2, cy + 7, 19, c, { align: 'center', font: 'bold' });
     }
-    if (w.clock) cv.text(w.clock, W / 2, cy + 8, 22, col, { align: 'center', font: 'bold' });
+    if (w.clock) cv.text(w.clock, W / 2, cy + 8, 22, CLOCK_COLOURS[st.clockColour || 'white'] || col, { align: 'center', font: 'bold', literal: true });
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { start, turnOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { start, turnOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };

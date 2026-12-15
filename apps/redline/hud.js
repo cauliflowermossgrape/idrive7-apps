@@ -1382,7 +1382,7 @@ function start(ctx, src) {
     settings.onChange(safe('setting', (key) => {
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
         // the indicators' look: their layer made again (its size, place and colours) with the next frame
-        if (/^hudInd/.test(key)) { dropSignals(); return; }
+        if (/^hudInd/.test(key) || key === 'hudClockUnit') { dropSignals(); return; }
         if (HUD_KEYS.indexOf(key) < 0 && shown !== 'test') { first = true; return; }
         if (shown === 'test' && key !== 'hud') shown = '';         // redraw the pattern with the tach moved
         apply();
