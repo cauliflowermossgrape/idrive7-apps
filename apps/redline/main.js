@@ -79,6 +79,7 @@ const ShiftPages = require('./shiftpages');
 const shiftDemo = require('./shiftdemo');
 const LogView = require('./logview');
 const Call = require('./call');
+const HudSignals = require('./hud-signals');
 const Sheet = require('./kit/sheet');
 
 const W = 1600, H = 520;
@@ -251,8 +252,10 @@ async function runRedline(ctx) {
         // Object.assign would drop one: electrical.js and the power log both listen to Efficiencytainment2)
         // the phone ringing: the HUD tach steps aside for BMW's call card (issue #181)
         const call = Call.start({ log });
+        // the turn signals and Auto Hold for the HUD's indicators strip (issue #323, hud-signals.js)
+        const indicators = HudSignals.start({ log });
         const merged = {};
-        [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers()].forEach((set) => {
+        [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers(), indicators.handlers()].forEach((set) => {
             Object.keys(set).forEach((iface) => { merged[iface] = Object.assign(merged[iface] || {}, set[iface]); });
         });
         car = new Car(ctx, ['rpm', 'speed', 'temps', 'gear', 'clusterGear', 'dataGear', 'condition'], merged);
@@ -774,7 +777,14 @@ async function runRedline(ctx) {
             cv.roundRect(24, 48, 816, 276, 12, '#000000');
             // the TYRES tab: the tyre widget three times its size (the car's tyres, or a sample), not the tach
             if (studio.panel === 'tyres' && !tyres.seen()) studio.panel = 'look';
-            if (studio.panel === 'tyres') {
+            if (studio.panel === 'indicators') {
+                // the INDICATORS tab: the strip three times its size, a sample (left turn signal, Auto Hold holding)
+                const st = HudSignals.styleOf(settings), sc = 3;
+                const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, 0);
+                HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - HudSignals.SH * sc / 2), iv, st);
+                const on = settings.get('hudIndicators') === true;
+                cv.text(on ? 'A sample: the left turn signal and Auto Hold holding' : 'Off: not shown on the HUD (Show: On)', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
+            } else if (studio.panel === 'tyres') {
                 const w = HudTyres.widgetOf(settings), live = tyres.value();
                 HudTyres.drawWidget(HudDraw.scaled(cv, 3, 432 - HudTyres.TW * 1.5, 172 - HudTyres.TH * 1.5), live || HudTyres.SAMPLE, w, o.style === 'vfd' ? 'vfd' : o.palette);
                 const note = w.show === 'off' ? 'Off: not shown on the HUD' : (live ? 'Your tyres now' : 'A sample') + (w.show === 'low' ? '; on the HUD only while a tyre is low' : '');
@@ -845,7 +855,7 @@ async function runRedline(ctx) {
             // category tabs: text with an underline on a divider (like the page tabs), not pills, so they
             // read as categories and the pills below as the things you change
             // TYRES only once the car has sent tyre pressures
-            const panels = [['look', 'Look'], ['gauge', 'Gauge'], ['readouts', 'Readouts'], ['alerts', 'Alerts']].concat(tyres.seen() ? [['tyres', 'Tyres']] : [], [['place', 'Place']]);
+            const panels = [['look', 'Look'], ['gauge', 'Gauge'], ['readouts', 'Readouts'], ['alerts', 'Alerts']].concat(tyres.seen() ? [['tyres', 'Tyres']] : [], [['indicators', 'Indicators'], ['place', 'Place']]);
             cv.fillRect(24, 398, 1552, 1, withAlpha(t.tick, 0.6));
             let tx = 40;
             panels.forEach((pn) => {
@@ -882,6 +892,8 @@ async function runRedline(ctx) {
                     ['Rev bar', o.bar, () => P.set('hudShowBar', !o.bar)],
                     ['Gear', o.gear, () => P.set('hudShowGear', !o.gear)],
                     ['Gear mode', o.mode, () => P.set('hudShowMode', !o.mode)],
+                    // the turn signals and Auto Hold under the tach (issue #323): every setup's
+                    ['Indicators', settings.get('hudIndicators') === true, () => settings.set('hudIndicators', settings.get('hudIndicators') !== true)],
                 ]);
                 choiceRow(cv, t, R2, 'Unlit', 'hudUnlit', o.dim ? 'dim' : 'hidden', [['dim', 'Dim'], ['hidden', 'Hidden']], o.style === 'vfd', RX, 150);
             } else if (studio.panel === 'readouts' && studio.readouts === 'electric') {
@@ -933,6 +945,8 @@ async function runRedline(ctx) {
                     ['Shake', o.shake, () => P.set('hudShake', !o.shake)],
                 ]);
                 choiceRow(cv, t, R2, 'ARROWS TO', 'downTarget', P.get('downTarget') || 'all', [['all', 'Every gear'], ['best', 'Best gear']], (P.get('downCue') || 'slowing') === 'off', RX, 150);
+            } else if (studio.panel === 'indicators') {
+                indicatorRows(cv, t, R1, R2);
             } else if (studio.panel === 'tyres') {
                 // the tyre widget: when it shows, its unit, its parts, and its corner (the directions' too)
                 const w = HudTyres.widgetOf(settings);
@@ -952,11 +966,34 @@ async function runRedline(ctx) {
                 // size and position, a step at a time through each setting's own steps (live on the glass)
                 cv.text('Size', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R1, 'hudSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
+                // with Cluster functions' map on the HUD: Redline's HUD, or the map while a route runs, or the map (issue #322)
+                const wm = settings.get('hudWithMap');
+                choiceRow(cv, t, R1, 'With map', 'hudWithMap', wm === 'route' || wm === 'map' ? wm : 'redline', [['redline', 'Redline'], ['route', 'Map on a route'], ['map', 'Map']], false, RX, 150);
                 cv.text('Move', 40, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
                 stepButtons(cv, t, 200, R2, 'hudX', [['Left', -1], ['Right', 1]], (v) => (v === 0 ? 'centre' : (v > 0 ? '+' : '') + v + ' px'));
                 stepButtons(cv, t, 700, R2, 'hudY', [['Up', -1], ['Down', 1]], (v) => (v === 0 ? 'default' : (v > 0 ? '+' : '') + v + ' px'));
                 G.button(cv, t, 1200, R2, 160, 40, 'Reset', () => { P.set('hudSize', 100); P.set('hudX', 0); P.set('hudY', 0); return render(); }, { key: 'studio_place_reset' });
             }
+        }
+        /**
+         * INDICATORS (issue #323): shown or not, the colour, the other arrow while one blinks; the gap between the
+         * arrows, the size, and a move from where the strip goes by itself (0: automatic).
+         */
+        function indicatorRows(cv, t, R1, R2) {
+            const st = HudSignals.styleOf(settings), on = settings.get('hudIndicators') === true;
+            const seg = (label, lx, x, w, y, key, cur, options, disabled) => {
+                cv.text(label, lx, y + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
+                G.segment(cv, t, x, y, w, 40, options.map((op) => ({ label: op[1], run: () => { settings.set(key, op[0]); return render(); },
+                    on: op[0] === cur, busy: disabled, key: 'studio_' + key + '_' + op[0] })));
+            };
+            seg('Show', 40, 130, 220, R1, 'hudIndicators', on, [[true, 'On'], [false, 'Off']]);
+            seg('Colour', 380, 470, 440, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
+            seg('Other arrow', 940, 1080, 496, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
+            seg('Gap', 40, 130, 330, R2, 'hudIndGap', st.gap, [['close', 'Close'], ['normal', 'Normal'], ['wide', 'Wide']], !on);
+            stepButtons(cv, t, 490, R2, 'hudIndSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
+            const auto = (v) => (v === 0 ? 'auto' : (v > 0 ? '+' : '') + v);
+            stepButtons(cv, t, 880, R2, 'hudIndX', [['Left', -1], ['Right', 1]], auto);
+            stepButtons(cv, t, 1230, R2, 'hudIndY', [['Up', -1], ['Down', 1]], auto);
         }
         /** READOUTS has two sets of switches: engine and temperatures, or electrical (12 V, hybrid battery). */
         function readoutsPick(cv, t) {
@@ -968,6 +1005,7 @@ async function runRedline(ctx) {
             gauge: 'The shift lights and their colours (the screen uses them too); tap a part to show or hide it',
             readouts: 'Up to four show, in this order; a cold or hot one keeps its place. Units: Settings',
             alerts: 'After an upshift, on knock, after a standing start; Shake: on the limiter. And the downshift arrows',
+            indicators: 'The turn signals and Auto Hold, under the tach unless moved; Left / Right, Up / Down from there',
             tyres: 'Where the directions go, when they have no turn; it moves with them. Shown big here',
             place: 'Where the HUD of this setup sits on the glass',
         };
@@ -1274,6 +1312,7 @@ async function runRedline(ctx) {
             data: () => car.data(), shiftPoint, redline, maxRpm, gearbox, knock, fuel, electrical, tyres, downshift,
             // a call ringing: BMW's call card on the HUD, the tach out of its way
             ringing: () => call.ringing(),
+            indicators: () => (car.data().demo ? null : indicators.value()),
             // the tach's peak marker (drops back after "Peak hold"), the last upshift's grade for 1.5 s,
             // boost once it has moved and is under 2 s old (none from the demo drive)
             peak: () => peakRpm,

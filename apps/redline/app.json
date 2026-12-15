@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.18",
+  "version": "2.1.22",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -16,6 +16,8 @@
   "mguHmi": ["ID7", "ID8"],
   "requires": { "idrive7-renderd": "2.1.15" },
   "signals": {
+    "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s"},
+    "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "the HUD's Auto Hold sign", "StandStillFunction": "s"},
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",
@@ -162,6 +164,8 @@
     {"key": "hudComfortMode", "label": "In Comfort / Eco Pro", "type": "choice", "default": "hide", "reset": 1, "when": {"hud": ["on", "test"]}, "options": [["same", "Same HUD as Sport"], ["own", "Its own HUD (set up on HUD looks)"], ["hide", "Don't show (BMW's own HUD)"]]},
     {"key": "hudComfortSetup", "label": "Comfort HUD setup", "type": "object", "default": {}, "hidden": true},
     {"key": "hudHybridMode", "label": "In Hybrid / Electric", "type": "choice", "default": "same", "when": {"hud": ["on", "test"], "hudHybridSeen": [true]}, "options": [["same", "Same HUD as Sport"], ["own", "Its own HUD (set up on HUD looks)"], ["hide", "Don't show (BMW's own HUD)"]]},
+    {"key": "hudLayoutPick", "label": "HUD setup on this hybrid", "type": "choice", "default": "auto", "when": {"hud": ["on", "test"], "hudHybridSeen": [true]}, "options": [["auto", "Auto (Hybrid / Electric's while the engine is off)"], ["engine", "Engine (the driving mode's)"], ["electric", "Electric (Hybrid / Electric's)"]]},
+    {"key": "hudWithMap", "label": "With Cluster functions' map on the HUD", "type": "choice", "default": "redline", "when": {"hud": ["on", "test"], "hudAll": [true]}, "options": [["redline", "Redline's HUD shows"], ["route", "The map shows while a route runs"], ["map", "The map shows"]], "group": "HUD: place"},
     {"key": "hudHybridSetup", "label": "Hybrid HUD setup", "type": "object", "default": {}, "hidden": true},
     {"key": "hudNav", "label": "Directions on the HUD (experimental)", "type": "choice", "default": "route", "when": {"hud": ["on", "test"]}, "options": [["route", "While a route runs"], ["near", "Near turns (under 1 km, and lanes)"], ["off", "Off"]]},
     {"key": "hudNavX", "label": "Directions left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Bottom right corner"}, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [-400, -360, -320, -280, -240, -200, -160, -120, -80, -40, -20, 0, 20, 40], "group": "Advanced"},
@@ -204,6 +208,13 @@
     {"key": "hudShowBar", "label": "Rev bar", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowGear", "label": "Gear", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowMode", "label": "Gearbox mode (D / S / M)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
+    {"key": "hudIndicators", "label": "Indicators under the tach (turn signals, Auto Hold)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
+    {"key": "hudIndColour", "label": "Indicators: colour", "type": "choice", "default": "green", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["green", "Green"], ["white", "White"], ["amber", "Amber"], ["blue", "Blue"]]},
+    {"key": "hudIndIdle", "label": "Indicators: the other arrow while one blinks", "type": "choice", "default": "off", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["off", "Off"], ["grey", "Grey"], ["white", "White"]]},
+    {"key": "hudIndGap", "label": "Indicators: gap between the arrows", "type": "choice", "default": "normal", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["close", "Close"], ["normal", "Normal"], ["wide", "Wide"]]},
+    {"key": "hudIndSize", "label": "Indicators: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [50, 75, 100, 125, 150, 175, 200]},
+    {"key": "hudIndX", "label": "Indicators: left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400]},
+    {"key": "hudIndY", "label": "Indicators: up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300]},
     {"key": "hudShowSpeed", "label": "Speed (km/h or mph, as Speed unit; on Ramp under the gear)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowRpm", "label": "RPM", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudBoost", "label": "Boost", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
@@ -248,6 +259,7 @@
     {"key": "speedRate", "label": "Speed display rate", "type": "number", "unit": "fps", "default": 10, "reset": 1, "markDefault": true, "steps": [5, 10, 15, 30, 60], "when": {"advanced": [true]}, "group": "Advanced"},
     {"key": "hudFps", "label": "HUD frame rate", "type": "number", "unit": "fps", "default": 20, "when": {"hud": ["on", "test"], "advanced": [true]}, "steps": [10, 20, 30], "group": "Advanced"},
     {"key": "hudReadoutRate", "label": "HUD readouts refresh (faster: more work for the head unit)", "type": "number", "unit": "/s", "default": 4, "when": {"hud": ["on", "test"], "advanced": [true]}, "steps": [4, 10, 20], "group": "Advanced"},
+    {"key": "hvPowerRate", "label": "Hybrid power reads (faster: more requests to the battery unit)", "type": "number", "unit": "/s", "default": 2, "when": {"hud": ["on", "test"], "advanced": [true], "hudHybridSeen": [true]}, "steps": [1, 2, 4], "group": "Advanced"},
     {"key": "hudHandBack", "label": "Give the HUD back to Cluster functions at switch-off", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "advanced": [true]}, "group": "Advanced"}
   ]
 }

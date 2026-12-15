@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.8.15",
+  "version": "2.8.16",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -274,6 +274,14 @@
       "default": "3",
       "hidden": true,
       "options": [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]
+    },
+    {
+      "key": "strobeLeverHold",
+      "label": "How long the flasher stalk is held to stop the strobe",
+      "type": "choice",
+      "default": "2000",
+      "hidden": true,
+      "options": [["500", "0.5 s"], ["1000", "1 s"], ["2000", "2 s"]]
     },
     {
       "key": "strobeRate",

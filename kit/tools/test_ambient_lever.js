@@ -74,9 +74,26 @@ ok(pulls(l7, 1100, 5).join() === 'false,false,false,false,true', 'set to 5: thre
 l7.pulls = 4; l7.beam(false, 10000);
 ok(pulls(l7, 11100, 4)[3] === true, 'changed to 4 while running: the fourth');
 const fs = require('fs'), main = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'main.js'), 'utf8');
-ok(/new Lever\(\{ pulls: settings\.get\('strobeLeverPulls'\) \}\)/.test(main) && /key === 'strobeLeverPulls'\) lever\.pulls = pullsOf/.test(main), 'main.js: the setting at the start and on each change');
-ok(/'Lever start: flash the high beam ' \+ pulls \+ ' times quickly while parked to start it\. Hold the stalk on to stop it\.'/.test(main), 'the Strobe page says how Lever start works');
+ok(/new Lever\(\{ pulls: settings\.get\('strobeLeverPulls'\), hold: settings\.get\('strobeLeverHold'\) \}\)/.test(main) && /key === 'strobeLeverPulls'\) lever\.pulls = pullsOf/.test(main), 'main.js: the setting at the start and on each change');
+ok(/'Lever start: flash the high beam ' \+ pulls \+ ' times quickly while parked to start it\. Hold the stalk on ' \+ holdS \+ ' to stop it\.'/.test(main), 'the Strobe page says how Lever start works');
+ok(/settings\.set\('strobeLeverHold'/.test(main) && /lever\.hold = holdOf\(settings\.get\('strobeLeverHold'\)\)/.test(main), 'the Strobe page sets the hold, and the lever follows it');
 const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'app.json'), 'utf8'));
 const st = spec.settings.find((x) => x.key === 'strobeLeverPulls');
 ok(st && st.default === '3' && st.options.map((o) => o[0]).join() === '2,3,4,5', 'the setting: 2 to 5, 3 by default');
+const sh = spec.settings.find((x) => x.key === 'strobeLeverHold');
+ok(sh && sh.default === '2000' && sh.options.map((o) => o[0]).join() === '500,1000,2000', 'the hold setting: 0.5, 1 or 2 s, 2 s by default');
+// a shorter hold (#317, second comment): the strobe's own flashes still never stop it, a hold of that length does
+[500, 1000].forEach((ms) => {
+    const lv = new Lever({ hold: String(ms) });
+    ok(lv.hold === ms && !flashFor(lv, 0, 10000), ms / 1000 + ' s hold: the strobe\'s flashes alone never stop it');
+    const at = hold(lv, 10000, ms + 300);
+    ok(at !== null && at - 10000 === ms, ms / 1000 + ' s hold: a hold that long stops it (' + (at - 10000) + ' ms)');
+    const lv2 = new Lever({ hold: ms });
+    flashFor(lv2, 0, 2000); hold(lv2, 2000, ms - 200); hold(lv2, 4000, ms - 100);
+    ok(lv2.holdMs() === ms, ms / 1000 + ' s hold: holds broken off just short of it do not raise it (' + lv2.holdMs() + ' ms)');
+    const lv3 = new Lever({ hold: ms });
+    lv3.flashing(true, 0); lv3.flashing(false, 200);
+    ok(lv3.holdMs() === Math.max(ms, 600), ms / 1000 + ' s hold: a long flash of its own (0.2 s) still raises it to three times that (' + lv3.holdMs() + ' ms)');
+});
+ok(new Lever({ hold: '7' }).hold === HOLD_MS && new Lever().hold === HOLD_MS, 'no or a wrong hold: ' + HOLD_MS / 1000 + ' s');
 console.log('ambient lever: ' + n + ' checks pass');

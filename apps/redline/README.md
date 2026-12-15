@@ -56,6 +56,30 @@ tach up. *Give the HUD back to Cluster functions at switch-off* (on by default h
 shows in Comfort too: then Redline's *Show on HUD* goes back to *Off* when the car is switched off or the head unit
 starts again; turned off, Redline's HUD stays on from drive to drive.
 Without Cluster functions installed, Redline's HUD stays on either way.
+*With map* (HUD looks, Place; *With Cluster functions' map on the HUD* in Settings) lets the map have the HUD
+instead: *Map on a route* while a route runs, *Map* whenever Cluster functions' HUD map is on. Redline's tach steps
+aside and comes back when the route ends or the map goes off (issue #322).
+
+### Indicators
+
+*Indicators* (HUD looks, Gauge, Show; off by default) puts a small strip under the tach: the turn signals as green
+arrows blinking with the car's (both with the hazards), and Auto Hold as an **A** in a ring, green while it holds the
+car and grey while it is on. Nothing on, nothing shown. Where there is no room under the tach (moved down, or BMW's
+speed or the directions in the way) it goes over it or beside it. The *Indicators* tab on HUD looks sets its look: the colour
+(green, white, amber or blue), the other arrow while one blinks (off, or both arrows shown dim grey or white with the
+blinking one over its own), the gap between the arrows, its size, and Left / Right, Up / Down to move it from where
+it goes by itself (anywhere on the HUD, as its top right corner; moved, it no longer steps aside for anything). The turn signals come from
+`Light.StatusFunctionsIndicators` (as Ambient Config's turn glow); Auto Hold from
+`VehicleStabilizationManagement.StandStillFunction` `statusAutoH`, not yet seen on a car: the log has
+`indicators: auto hold ...` once per value it sends (issue #323).
+
+### On a plug-in hybrid
+
+With the engine off for 3 s, the HUD uses the *Hybrid / Electric* setup (HUD looks, Hybrid / Electric tab) and leaves
+out what only the engine has (its rpm, boost, torque, power, the cold limit, knock, fuel, oil and water), so the
+battery's readouts show; once the engine has run for 2 s it goes back. The *Hybrid / Electric* setup lists its
+battery readouts first. *HUD setup on this hybrid* in Settings picks it by hand: *Auto* (as above), *Engine* (the
+driving mode's setup) or *Electric* (Hybrid / Electric's always) (issue #321).
 Both apps keep their state in `/dev/shm/mgu-hud` (`kit/runtime/hud_claim.js`), cleared at each head-unit start;
 where it cannot be written, nothing is handed back. Cluster functions' side: TheoneLT83/Cluster-apps
 `apps/robertn_waze_cluster/app/main.js` (`HudClaim.others`, `HudClaim.standing`, app id `robertn_waze_cluster`).
