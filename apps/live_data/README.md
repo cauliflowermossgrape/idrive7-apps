@@ -16,6 +16,19 @@ coded, reset or actuated.
 | **Units** | *Scan units* asks every control unit at once for its type (UDS `22 F1 50`). A unit's page has its identification (VIN, part, hardware and software numbers: ISO 14229 `22 F1xx`), the engine unit's also the OBD-II data it supports (SAE J1979 service 01 and 09), and every identifier its catalog lists except the curated built-in battery/converter values reserved for Energy. Full local catalogs retain their normal unit-page and *Read all* behavior. *Read all* asks each one once and keeps what answered in `data/scan-<address>.json`. |
 | **Hunter** | A developer tab, shown only with *Settings > Advanced settings > Signal Hunter tab (developer)*: which value moves when you do something in the car. *Mark before*, then open a door, switch the A/C or press a button, and *What changed* lists every value the car sent differently since, before and now, with how often and a trace. *Live* shows what is moving right now, *Found* the values you labelled (*Label it*, the label chosen in Settings), *Playback* a saved window (*Save window*: by default 20 s before and 10 s after) step by step, *How it works* the same in words. It listens, read only, to every status field the apps in this repo declare (`hunter_fields.js`, written by `kit/tools/gen_signal_hunter.js`): what the car already sends the head unit, not raw CAN. Nothing is sent to the car. It listens only while the setting is on and a Hunter page is on screen (never in the background or for the widget); labels and windows are kept in `data/hunter/`. Noise (values that flap in the first 10 quiet seconds, counters, checksums and clocks by name) is learned and hidden. |
 
+**This drive's misfires and knocks** (issue #327). The engine unit's misfire counters count over a
+moving window: they rise and fall back. *Misfires this drive* (per cylinder, and all cylinders on one
+gauge) and *Knocks this drive* (Engine unit: Ignition and knock, also on the Engine page) add them up:
+every rise of a counter between two readings (a fall adds nothing), and every time *Knock detected*
+goes from *no* to *YES*. The app keeps these totals itself from the readings it takes anyway, so they
+only cover the time the values were being read (on the Engine page, a gauge on screen or the widget):
+nothing is read for them in the background. The knock flag is read a few times a second at best, so a
+knock that comes and goes between two readings is missed; the totals are a lower bound. A new drive
+starts them at 0: the trip computer's next trip (a stop to refuel is the same drive), or with the trip
+computer off, each time the car is switched on. *Reset drive totals* on the Engine page (where the
+lists are paged: *Browse*, then press on one of the totals) starts them again. They are the app's own
+numbers: nothing in the car is reset, and they are not kept when the head unit sleeps.
+
 The **home-screen widget** shows the screen *Settings > Home-screen widget shows* names: the big
 widget as a picture of its gauges, the small one as text lines.
 
