@@ -24,14 +24,18 @@ const ascii = (s) => s.split('').map((c) => c.charCodeAt(0));
 const LIVE = {
     0x586F: () => be(wave(9, 2200, 4300) & 0xFFFF, 2),           // oil pressure, hPa
     0x4402: () => be((wave(60, 88, 96) + 48) / 0.75, 2),          // oil temperature after the filter
-    0x4A36: () => [Date.now() % 7000 < 600 ? 1 : 0],             // knock detected
+    0x4A36: () => [Date.now() % 15000 < 1200 ? 1 : 0],           // knock detected, now and then
     0x4436: () => be(wave(9, 3300, 5200), 2),                     // oil pressure, absolute hPa
     0x411A: () => be(71 * 512, 2).concat(be(64 * 512, 2), be(412 * 3600, 4)),     // oil life left (%, %), engine hours on this oil (s)
-    // misfire counters, cylinders 1-6 (no unit: not answered otherwise), one cylinder a little ahead
-    0x4B23: () => be(0, 2), 0x4B24: () => be(1, 2), 0x4B25: () => be(0, 2), 0x4B30: () => be(4, 2), 0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
+    // misfire counters, cylinders 1-6 (no unit: not answered otherwise), one cylinder a little ahead: it counts up and
+    // falls back, as the car's do (they count over a moving window)
+    0x4B23: () => be(0, 2), 0x4B24: () => be(1, 2), 0x4B25: () => be(0, 2), 0x4B30: () => be(1 + Math.floor(Date.now() / 12000) % 4, 2),
+    0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
     0x5889: () => be(wave(6, 0.97, 1.03) / 0.000244140625, 2),   // lambda, actual and target (x 1/4096)
     0x5816: () => be(1 / 0.000244140625, 2),
 };
+// the demo drive's totals so far (main.js "this drive"), until they are reset: identifier -> count
+const DRIVE = { '4B30': 9, '4B24': 2, '4B32': 1, '4A36': 4 };
 // OBD service 01 PID -> data bytes
 const OBD = {
     0x04: () => [Math.round(wave(7, 18, 45) * 2.55)], 0x05: () => [92 + 40], 0x06: () => [Math.round(wave(5, 124, 133))],
@@ -129,4 +133,4 @@ function replyMany(addr, ids, needs, entries) {
     return out.length > 1 ? out : [0x7F, 0x22, 0x31];
 }
 
-module.exports = { UNITS, reply, replyMany };
+module.exports = { UNITS, DRIVE, reply, replyMany };

@@ -14,6 +14,12 @@
  *       -> { started, ended }                               // ended: the finished trip (or null)
  *   tc.cur, tc.trips (oldest first), tc.total('today' | 'week' | 'month' | 'last' | 'all', now)
  *   tc.setPrice(1.79); tc.cost(trip); tc.toJSON()
+ *
+ * Counts: what the engine unit's counters add up to over a drive (misfires, knock: useful.js count), from the
+ * readings Live Data takes anyway (issue #327). Kept only while the app runs, not in the file.
+ *   const dc = new Counts();
+ *   dc.feed(key, 'rise' | 'onset', value)    // a reading; -> the drive's total for key
+ *   dc.get(key) -> the total (0 before any reading), dc.reset(), dc.since (when the totals started)
  */
 const END_MS = 10 * 60000;          // engine off and standing this long: the trip is over
 const KEEP = 5, DAYS = 31;
@@ -131,7 +137,30 @@ class Trips {
     }
 }
 
+/**
+ * A counter's readings to a total for the drive. 'rise': the DME's misfire counters count over a moving window
+ * (they rise and fall back), so each increase since the last reading is added and a drop (the window moved on)
+ * adds nothing. 'onset': a flag (knock detected): each change from 0 to set counts once. Readings are polled:
+ * misfires are caught by the window, but a knock flag set and cleared again between two reads is missed.
+ */
+class Counts {
+    constructor() { this.reset(); }
+    reset(now) { this.last = {}; this.n = {}; this.since = now || Date.now(); this.ver = (this.ver || 0) + 1; }
+    feed(key, mode, v) {
+        if (!isNum(v)) return this.get(key);
+        const last = this.last[key];
+        this.last[key] = v;
+        if (last === undefined) this.n[key] = this.n[key] || 0;
+        else if (mode === 'onset' ? !last && v : v > last) { this.n[key] = (this.n[key] || 0) + (mode === 'onset' ? 1 : v - last); this.ver++; }
+        return this.n[key];
+    }
+    get(key) { return this.n[key] || 0; }
+    /** a total to start from (the demo car's drive so far) */
+    set(key, n) { this.n[key] = n; this.ver++; }
+    has(key) { return this.n[key] !== undefined; }
+}
+
 /** l/100 km of a distance and its fuel, null below 1 km */
 const per100 = (km, l) => (km >= 1 ? l / km * 100 : null);
 
-module.exports = { Trips, END_MS, KEEP, DAYS, PRICE, dayKey, per100 };
+module.exports = { Trips, Counts, END_MS, KEEP, DAYS, PRICE, dayKey, per100 };

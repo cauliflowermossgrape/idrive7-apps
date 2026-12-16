@@ -27,6 +27,7 @@ const Engine = require('./kit/engine');
 const { GearGuess, selectionOf } = require('./kit/car');
 const { Diag } = require('./kit/diag');
 const { DidReader } = require('./kit/dids');
+const { Tpms } = require('./tpms');
 const TwinDme = require('./kit/twin_dme');
 const { watchCondition } = require('./kit/condition');
 
@@ -467,6 +468,8 @@ mgu.run({
         if (twinRed.unref) twinRed.unref();
         // xDrive front axle torque from the transfer case unit (config.xdrive), read while the Chassis page is on screen
         const xcfg = Object.assign({ front: [], gearRatios: [] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
+        // tyre sensors from the DSC (0x29), read-only UDS 0x22, only on the Chassis page (config.tpms)
+        const tpms = new Tpms(link, { config: (ctx.spec.config && ctx.spec.config.tpms) || {} });
         let chassisSeen = 0, lmvAt = 0;
         const fuelT = {}, fuelFail = {}, fuelTry = {};
         let fuelSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
@@ -654,16 +657,25 @@ mgu.run({
             live.lmvFront = v; lmvAt = Date.now(); lastCar = lmvAt;
             if (v > 20) markAwd();                    // torque going to the front axle
         }
+        /** One TPMS read inside the same poll cycle; its raw reply goes to the log for later calibration. */
+        async function readTpms(step) {
+            if (!step) return;
+            const r = await tpms.read(step);
+            if (!r) return;
+            if (r.bytes) logRaw('TPMS ' + r.did, r.bytes);
+            else if (r.why) logRaw('TPMS ' + r.did + ' reply', r.why);
+        }
         /*
          * Fast (~2/s) for the values of the page on screen (Fuel & ignition, or boost on Engine when it
          * comes from the engine unit), all of them every 5 s otherwise so the history keeps filling.
          */
         async function pollFuel() {
+            let engineRuns, now, tpmsMode, tpmsStep, fast, slowRound;
             fuelBusy = true; fuelLast = Date.now();
             // the engine running or the ignition on (diagnosis, standing: the car's state 7 and up), or a page that
             // shows these values on screen: else nothing is asked (a car going to sleep is kept awake by requests)
-            const engineRuns = G.isNum(live.rpm) && live.rpm > 400 && Date.now() - rpmT < 5000;
-            const now = Date.now(), needBoost = boostFromDme(), needB2 = boost2Wanted();
+            engineRuns = G.isNum(live.rpm) && live.rpm > 400 && Date.now() - rpmT < 5000;
+            now = Date.now(); const needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
             const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
             // a value set to Hide is not asked for at all
@@ -672,16 +684,27 @@ mgu.run({
             // transfer case: only on the Chassis page with the xDrive card shown, and only while the car's own split is missing
             const onChassis = now - chassisSeen < 1500 && xcfg.front.length > 0 && settings.get('xdrive') !== 'off'
                 && !(G.isNum(live.splitRear) && now - splitAt < SPLIT_STALE);
+            // tyre sensors: same Chassis page, only with the tyre card/details enabled and the car active (same gate as the link poll)
+            tpmsMode = now - chassisSeen < 1500 && settings.get('showTyres') !== 'off'
+                && settings.get('showTyreDetails') !== 'off' && (engineRuns || carState >= 7);
+            tpmsStep = tpmsMode ? tpms.next(now) : null;
             // bank 2 is compared with bank 1 from the same identifier, so the master's is read too
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
-            const fast = onFuelPage ? FUEL.filter(want) : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            fast = onFuelPage ? FUEL.filter(want) : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            // with tyre details on, the Chassis page needs its own ~2 s cadence; its slow DME round stays at 5 s
+            const slowDue = !fast && now - (pollFuel.slowAt || 0) >= 5000;
+            slowRound = !fast && (!tpmsMode || slowDue);
             // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
             pollFuel.n = (pollFuel.n || 0) + 1;
-            const misNow = want('misfire') && (!fast || (onFuelPage && pollFuel.n % 4 === 0));
+            const misNow = want('misfire') && (fast ? (onFuelPage && pollFuel.n % 4 === 0) : slowRound);
             try {
                 if (link.available && (fast || engineRuns || carState >= 7)) {
-                    const keys = (fast || FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : [])).concat(misNow ? ['misfire'] : []);
+                    const keys = (fast || (slowRound ? FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : []) : []))
+                        .concat(misNow ? ['misfire'] : []);
+                    if (tpmsStep) keys.push('tpms');
+                    if (!fast && slowRound) pollFuel.slowAt = now;
                     for (const k of keys) {
+                        if (k === 'tpms') { await readTpms(tpmsStep); continue; }
                         if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
                         fuelTry[k] = Date.now();
                         if (k === 'lmv') { await readLmv(); continue; }
@@ -699,7 +722,9 @@ mgu.run({
                 }
             } catch (e) { log.warn('engine unit poll: ' + e); }
             fuelBusy = false;
-            fuelTimer = setTimeout(pollFuel, fast ? 400 : 5000);
+            // with tyre details on, wake at the next TPMS request; otherwise the previous 400 ms / 5 s cadence
+            const nextMs = fast ? 400 : tpmsMode ? Math.max(100, Math.min(2000, tpms.msUntil(now))) : 5000;
+            fuelTimer = setTimeout(pollFuel, nextMs);
         }
         fuelTimer = setTimeout(pollFuel, 1000);
         /** Page opened: don't wait for the slow timer. */
@@ -1108,7 +1133,8 @@ mgu.run({
             // xDrive column and tyre card when shown; the g-force card takes the space of hidden ones
             const xd = settings.get('xdrive');
             const showAwd = xd === 'on' || (xd !== 'off' && (awdSeen || usingDemo()));
-            const showTyres = shown('tyres'), right = showAwd ? 1196 : 1576;
+            // Auto: the tyre card also appears when the DSC is the first source of tyre data.
+            const showTyres = shown('tyres') || (settings.get('showTyres') !== 'off' && tpms.hasData()), right = showAwd ? 1196 : 1576;
             const gw = showTyres ? 480 : right - 24;
             // the room below the page (on the car, with no bar under it): the g-g diagram grows into it until its
             // g line ends G.MARGIN over the panel's bottom, as the tyres' and xDrive's last lines; the xDrive bars spread over it
@@ -1136,7 +1162,7 @@ mgu.run({
         }
 
         /** Top-down car with each tyre's pressure (against the car's target) and temperature (when shown). */
-        function drawTyres(cv, t, x, y, w, h, d) {
+        function drawTyresBase(cv, t, x, y, w, h, d) {
             const temps = shown('tyreTemp');
             const p = G.panel(cv, t, x, y, w, h, 'Tyres');
             const unitP = pU(), dec = pressU()[4];
@@ -1166,6 +1192,88 @@ mgu.run({
                 cv.text(G.isNum(tgt) ? 'target ' + G.fmt(tgt, dec) : 'no target', lx, py + 30, 22, t.dim, { align: al });
                 if (temps) cv.text(G.isNum(temp) ? G.fmt(T(temp), 0) + tU() : '--' + tU(), lx, ty + 118, 30, G.isNum(temp) ? tc : t.dim, { align: al, font: 'bold' });
             }
+        }
+
+        /** Auto: details only once TPMS diagnostic data is there (demo: always, for the preview). */
+        function tyreDetailsOn() {
+            const s = settings.get('showTyreDetails');
+            return s === 'on' || (s !== 'off' && (usingDemo() || tpms.hasData()));
+        }
+
+        /** The tyre card: exactly the old drawing when details are off, the extended one when on. */
+        function drawTyres(cv, t, x, y, w, h, d) {
+            if (tyreDetailsOn()) drawTyresDetail(cv, t, x, y, w, h, d);
+            else drawTyresBase(cv, t, x, y, w, h, d);
+        }
+
+        /**
+         * The old tyre card plus the RDC sensor detail per wheel in a left-aligned column, same for
+         * all four wheels (no left/right mirroring): BAT (DC98..DC9B STAT_RESTLEBENSDAUER_WERT)
+         * above the pressure, then target pressure, then temperature. No sensor ID, wheel state or
+         * communication text is drawn; the pressure / target colouring stays the same.
+         */
+        function drawTyresDetail(cv, t, x, y, w, h, d) {
+            const temps = shown('tyreTemp');
+            const p = G.panel(cv, t, x, y, w, h, 'Tyres');
+            const unitP = pU(), dec = pressU()[4];
+            const cx = x + w / 2, top = y + 70, bh = h - 100 + G.toMargin(p.h - h, 26), bw = 150;
+            // body: same shell, windscreen + rear window, FRONT marker as the plain card
+            cv.roundRect(cx - bw / 2, top, bw, bh, 52, withAlpha(t.track, 0.9));
+            cv.strokeRoundRect(cx - bw / 2, top, bw, bh, 52, 3, t.tick);
+            cv.roundRect(cx - bw / 2 + 18, top + bh * 0.24, bw - 36, 34, 12, withAlpha(t.tick, 0.45));
+            cv.roundRect(cx - bw / 2 + 22, top + bh * 0.70, bw - 44, 26, 10, withAlpha(t.tick, 0.35));
+            cv.text('Front', cx, top + 36, 20, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+            const tyw = 34, tyh = 84, big = w > 900;
+            const frontDrop = 24;
+            const corners = [['FL', -1, top + 30 + frontDrop], ['FR', 1, top + 30 + frontDrop],
+                ['RL', -1, top + bh - 30 - tyh], ['RR', 1, top + bh - 30 - tyh]];
+            const linkDown = !link.p || !link.available;
+            const view = usingDemo() ? null : tpms.snapshot({ linkDown });
+            const detail = (k) => (usingDemo() ? d.tpms && d.tpms[k] : view && view.wheels[k]);
+            const batCol = (b) => !b || !b.available ? t.dim : b.level === 'critical' ? t.crit : b.level === 'low' ? t.warn : b.level === 'ok' ? GO : t.dim;
+            const wheels = corners.map(([k, side, ty]) => {
+                const wd = detail(k) || null;
+                // pressure / temperature: the diagnostic value when it is there, else the car's own signal
+                // the car's own tyre values first (its TPMS signal), the tyre sensor's block from the DSC while it has none
+                const own = (key, alt) => (G.isNum(d[key]) ? d[key] : wd && G.isNum(wd[alt]) ? wd[alt] : d[key]);
+                const prBar = own('p' + k, 'pressureBar'), tgtBar = own('pt' + k, 'targetBar'), temp = own('t' + k, 'tempC');
+                const pr = Pt(prBar), tgt = Pt(tgtBar);
+                // pressure: big, coloured against the target (unchanged)
+                let pc = G.isNum(pr) ? t.text : t.dim;
+                if (G.isNum(pr) && G.isNum(tgt) && tgt > 0) { const r = pr / tgt; pc = r < 0.85 ? t.crit : r < 0.93 || r > 1.15 ? t.warn : GO; }
+                const tc = !temps ? (G.isNum(pr) ? pc : t.tick) : !G.isNum(temp) ? t.tick : temp < 20 ? t.cold : temp > 105 ? t.crit : temp > 90 ? t.warn : t.accent;
+                const tx0 = side < 0 ? cx - bw / 2 - tyw - 8 : cx + bw / 2 + 8;
+                const ps = G.fmt(pr, dec), size = (big ? 72 : 56) + (temps ? 0 : 16), py = ty + (temps ? 52 : 62);
+                const targetStr = G.isNum(tgt) ? 'target ' + G.fmt(tgt, dec) : 'no target';
+                const tempStr = temps ? (G.isNum(temp) ? G.fmt(T(temp), 0) + tU() : '--' + tU()) : '';
+                const tempCol = G.isNum(temp) ? tc : t.dim;
+                const bat = wd && wd.batteryLife ? wd.batteryLife : null;
+                const batLabel = bat && bat.available && bat.text ? 'BAT ' + bat.text : 'BAT --';
+                const numW = cv.textWidth(ps, size, { font: 'num' });
+                const unitStr = ' ' + unitP, unitW = cv.textWidth(unitStr, 24);
+                const lineW = Math.max(
+                    cv.textWidth(batLabel, 22, { font: 'bold' }),
+                    numW + unitW,
+                    cv.textWidth(targetStr, 22),
+                    temps ? cv.textWidth(tempStr, 26, { font: 'bold' }) : 0);
+                return { side, ty, tx0, ps, size, py, pc, tc, targetStr, tempStr, tempCol, bat, batLabel, unitStr, numW, lineW };
+            });
+            // one column width for all four wheels keeps the left edge identical on both sides and both axles
+            const columnW = Math.max(...wheels.map((q) => q.lineW));
+            wheels.forEach((q) => {
+                const { side, ty, tx0, ps, size, py, pc, tc: tyreCol, targetStr, tempStr, tempCol, bat, batLabel, unitStr } = q;
+                cv.roundRect(tx0, ty, tyw, tyh, 10, tyreCol);
+                for (let i = 1; i < 4; i++) cv.fillRect(tx0 + 6, ty + i * tyh / 4, tyw - 12, 2, withAlpha(t.bg, 0.35));
+                const edge = side < 0 ? tx0 - 26 : tx0 + tyw + 26;
+                const bx = side < 0 ? edge - columnW : edge;
+                // BAT above the pressure, clear of the big pressure glyphs (top ~ size * 0.75)
+                const batY = Math.min(ty - 4, py - Math.ceil(size * 0.75) - 8);
+                cv.text(batLabel, bx, batY, 22, batCol(bat), { align: 'left', font: 'bold' });
+                const pw = cv.text(ps, bx, py, size, pc, { align: 'left', font: 'num' });
+                cv.text(unitStr, bx + pw, py, 24, t.dim, { align: 'left' });
+                cv.text(targetStr, bx, py + 30, 22, t.dim, { align: 'left' });
+                if (temps) cv.text(tempStr, bx, ty + 118, 26, tempCol, { align: 'left', font: 'bold' });
+            });
         }
 
         async function render() {

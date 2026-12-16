@@ -12,6 +12,8 @@
  * optional: bad: [raw values that mean "no data"] (a candidate with one is skipped, e.g. FFFF while
  * the engine is off), map: { raw: text }, lin: [a, b] (shown as a + b * value). Temperatures below
  * -45 °C count as no data (an unset sensor reads -48 or -273).
+ * count: 'rise' / 'onset' = not the value but what it added up to this drive (trips.js Counts, issue #327): each
+ * increase of a counter (the misfires), each time a flag (knock) is set; from the readings while it is read.
  * Engine unit identifiers: DME8FF_R (B58 / B48 / B38, G series); one that isn't there is skipped.
  * only: 'twin' = only on an engine with two engine units (the V8s: kit/twin_dme.js), 'single' = only on one with
  * one. Each unit of a twin-unit engine runs its own bank, and its per-cylinder values (ignition angle,
@@ -29,6 +31,7 @@ const QUALITY = { 0: '-', 1: 'Low', 2: 'Medium', 3: 'High' };
 const cyl = (name, dids, extra, first) => dids.map((did, i) => Object.assign({ name: name + ', cylinder ' + ((first || 1) + i), c: [did], cyl: (first || 1) + i }, extra));
 /** a bank's per-cylinder list: cylinders 1..4 always, 5 and 6 only with one engine unit (on a twin they are bank 2's) */
 const bank = (name, dids, extra) => cyl(name, dids.slice(0, 4), extra).concat(cyl(name, dids.slice(4), Object.assign({ only: 'single' }, extra), 5));
+const MIS = ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32', '4B33', '4B34'];
 const IGN = ['4A49', '4A4A', '4A4C', '4A4D', '4A4E', '4A4F'], INJ = ['55B4', '55B5', '55B6', '55B7', '55B8', '55B9'];
 
 const DME = [
@@ -112,12 +115,17 @@ const DME = [
         { name: 'Ignition angle', c: ['59FA', 'OBD 0E'], u: '°', d: 1 },
     ].concat(bank('Ignition angle', IGN, { u: '°', d: 1 }), [
         { name: 'Knock detected', c: ['4A36'], map: { 0: 'no', 1: 'YES' } },
+        { name: 'Knocks this drive', c: ['4A36'], count: 'onset', d: 0 },
         { name: 'Knock control retard (mean)', c: ['554C'], u: '°', d: 1 },
         { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
-    ], cyl('Misfires', ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32'], { d: 0 }),
-    cyl('Misfires', ['4B33', '4B34'], { d: 0, only: 'twin' }, 7),
+    ], cyl('Misfires', MIS.slice(0, 6), { d: 0 }),
+    cyl('Misfires', MIS.slice(6), { d: 0, only: 'twin' }, 7),
     // every cylinder's misfires on one gauge, side by side (main.js: the entries above this unit has)
     [{ name: 'Misfires, all cylinders', all: 'Misfires, cylinder ', d: 0 }],
+    // the same counters added up over the drive (the counters themselves fall back: they count over a moving window)
+    cyl('Misfires this drive', MIS.slice(0, 6), { d: 0, count: 'rise' }),
+    cyl('Misfires this drive', MIS.slice(6), { d: 0, count: 'rise', only: 'twin' }, 7),
+    [{ name: 'Misfires this drive, all cylinders', all: 'Misfires this drive, cylinder ', d: 0 }],
     cyl('Rough running', ['4A30', '4A31', '4A32', '4A33', '4A34', '4A35'], { d: 1 }),
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },
     { group: 'VANOS and Valvetronic', items: [
@@ -168,6 +176,7 @@ function BANK2(perBank) {
     return [
         { group: 'Ignition and knock', items: cyl('Ignition angle', IGN.slice(0, n), { u: '°', d: 1 }, n + 1).concat([
             { name: 'Knock detected', c: ['4A36'], map: { 0: 'no', 1: 'YES' } },
+            { name: 'Knocks this drive', c: ['4A36'], count: 'onset', d: 0 },
             { name: 'Knock control retard (mean)', c: ['554C'], u: '°', d: 1 },
             { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
         ]) },

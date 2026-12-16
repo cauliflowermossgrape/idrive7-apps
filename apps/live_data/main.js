@@ -244,6 +244,7 @@ mgu.run({
                 // wants them (#293: the engine unit stayed "not answering" with the engine running, until a scan)
                 const running = engineOn() || carState >= 7, started = running && !wasRunning;
                 wasRunning = running;
+                if (started && !tripsOn()) driveReset('the car was switched on');
                 if (running) units.concat([soloDme, soloSlave]).forEach((u) => {
                     if (!u || u.demo || !u.silent || (!started && Date.now() - (wokenT[u.addr] || 0) < 30000)) return;
                     if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started or the ignition came on)' : '(then every 30 s while it doesn\'t answer)'));
@@ -374,6 +375,11 @@ mgu.run({
                 const vs = ur.members.map((m) => usefulRaw(u, m)), cyls = vs.map((v) => (typeof v.n === 'number' ? v.n : null));
                 if (cyls.every((c) => c === null)) return vs[0] || { s: 'absent' };
                 return { n: cyls.reduce((a, c) => a + (c || 0), 0), u: '', cyls, names: ur.members.map((m) => m.item.cyl || '?') };
+            }
+            // this drive's total (useful.js count) once its value reads, 0 until its first reading this drive
+            if (ur.item.count) {
+                const a = active(u, ur), v = a ? usefulOne(u, ur, a) : { s: 'absent' };
+                return typeof v.n === 'number' || v.text !== undefined ? { n: dc.get(countKey(u, a.key)), u: '' } : v;
             }
             if (ur.parts) {
                 const a = usefulOne(u, ur, ur.parts[0]), b = usefulOne(u, ur, ur.parts[1]);
@@ -761,6 +767,7 @@ mgu.run({
             const run = realValue('running'), f = tripFuel(now);
             const r = tc.feed(now, { speed: n('speed', 30000), lph: f.lph, src: f.src, running: run && run.text, odo: n('odo'), tank: n('tank') });
             if (r.ended) log.info('trip ended: ' + tripLine(r.ended));
+            if (r.started) driveReset('a new trip');
             if (r.started) log.info('trip started' + (tc.cur.odo0 !== null ? ' at ' + tc.cur.odo0 + ' km' : '') + ', fuel from ' + (f.src || 'nothing yet'));
             if (r.started || r.ended || (tc.ver !== tcSaved && now - tcSavedAt > 60000)) saveTrips();
             if (tc.ver !== tcDrawn && ui.isVisible('MAIN')) { const pg = current(); if (pg.group === 'trips' || pg.group === 'gauges') { tcDrawn = tc.ver; changed(); } }
@@ -776,6 +783,35 @@ mgu.run({
             if (kind === 'avg') { const v = TRIPS.per100(tr.km, tr.l); return v === null ? { text: 'under 1 km', dim: true } : { n: v, u: 'l/100 km' }; }
             const c = tc.cost(tr);
             return c === null ? { text: 'set the fuel price', dim: true } : { n: c, u: currency() };
+        }
+
+        /* ---------- this drive's misfires and knocks (useful.js count, trips.js Counts, issue #327) ---------- */
+        // added up from the engine unit's readings as they come in: only while a page or the widget reads those values,
+        // nothing is asked for them on their own. A drive: the trip computer's trip (a stop to refuel is the same
+        // drive); with the trip computer off, from each time the car is switched on. The Engine page resets them too.
+        const dc = new TRIPS.Counts();
+        const COUNTED = {};                // identifier -> 'rise' / 'onset'
+        USEFUL[0x12].concat(USEFUL.BANK2(4)).forEach((g) => g.items.forEach((it) => { if (it.count) COUNTED[it.c[0]] = it.count; }));
+        const countKey = (u, key) => (u.demo ? 'demo:' : '') + hex(u.addr) + ':' + key;
+        let demoSeed = DEMO.DRIVE;        // the demo car's drive so far, until reset by hand
+        /** an Engine page entry that is one of the totals (or all cylinders' of them) */
+        const isTotal = (ur) => !!ur.item.count || !!(ur.members && ur.members.some((m) => m.item.count));
+        function driveReset(why, byHand) {
+            dc.reset();
+            if (byHand) demoSeed = null;
+            // a gauge of a total: its scale, peak and trace start again
+            [ranges, peaks, traces].forEach((m) => Array.from(m.keys()).forEach((k) => { if (/ this drive/.test(k)) m.delete(k); }));
+            log.info('drive totals reset: ' + why);
+            changed();
+        }
+        /** a reading of the engine unit's (or bank 2's) added to this drive's totals */
+        function countFeed(u, row) {
+            const mode = COUNTED[row.key];
+            if (!mode || (u.addr !== 0x12 && u.addr !== 0x13)) return;
+            const x = (valuesOf(u, row) || [])[0], k = countKey(u, row.key);
+            if (!x || x.why) return;
+            if (u.demo && demoSeed && demoSeed[row.key] && !dc.has(k)) dc.set(k, demoSeed[row.key]);
+            dc.feed(k, mode, mode === 'onset' ? x.raw : x.value);
         }
 
         /* ---------- a gauge's value: a car signal, an engine value, or (a full catalog) any unit's ---------- */
@@ -1052,6 +1088,7 @@ mgu.run({
             readCount++;
             if (state(prev) !== state(r)) u.ver++;
             u.res[row.key] = r;
+            if (r.ok) countFeed(u, row);
             changed();
         }
         const valuesOf = (u, row) => {
@@ -1317,6 +1354,8 @@ mgu.run({
             if (pg.screen) { openGauge(cursor); return; }                                          // a gauge: choose its value
             if (pg.group === 'units' && !pg.unit) { if (units[cursor]) goUnit(units[cursor]); return; }
             if (pg.group === 'trips' && pg.p === 1) openPrice();
+            // on one of this drive's totals: they start again
+            if (pg.group === 'engine') { const r = listRows(pg)[cursor]; if (r && r.useful && isTotal(r.useful)) driveReset('by hand', true); }
         }
         function push(dir) {
             if (inline) { if (dir === 'W') inlineDone(inline.back()); return; }
@@ -1450,10 +1489,12 @@ mgu.run({
             const u = engineUnit(), all = engineView(), rows = listRows(pg);
             const items = all.filter((r) => !r.header);
             const ok = items.filter((r) => { const x = r.unit || u; return r.useful ? usefulRows(x, r.useful).every((y) => state(x.res[y.key]) === 'ok') : state(x.res[r.key]) === 'ok'; }).length;
-            const note = browseNote('knob: scroll  ·  push up / down: page') || (u.silent ? 'The engine unit isn\'t answering (ignition on?)'
+            const counts = items.some((r) => r.useful && isTotal(r.useful));
+            const note = browseNote('knob: scroll  ·  push up / down: page' + (counts ? '  ·  press on a "this drive" total: reset' : '')) || (u.silent ? 'The engine unit isn\'t answering (ignition on?)'
                 : (scrolls || items.length <= ROWS ? '' : translate('page') + ' ' + (pg.p + 1) + ' ' + translate('of') + ' ' + pg.n + '  ·  ') + ok + ' ' + translate('of') + ' ' + items.length + ' ' + translate('values read'));
             gliding = PAGES.listPanel(cv, t, G, fit, {
                 title: 'Engine', note, noteColor: u.silent ? t.warn : null, details: details(),
+                buttons: counts ? [{ label: 'Reset drive totals', run: () => driveReset('by hand', true), key: 'drivereset' }] : null,
                 rows: rows.map((row) => {
                     if (row.header) return row;
                     const ru = row.unit || u;
