@@ -97,8 +97,9 @@ mgu.run({
             const cf = mode === 'sae' ? Phys.sae(a.c, a.kPa) : mode === 'din' ? Phys.din(a.c, a.kPa) : null;
             return {
                 m: settings.get('weight'), loss: settings.get('loss'), cda: CDA[settings.get('body')] || 0.65, crr: CRR,
-                // Calculation: 'full' (1.7's model) or 'classic' (the sensor alone, no spinning parts, as before)
-                rho: Phys.airDensity(a.c, a.kPa), accel: full() ? 'fused' : 'sensor', calc: full() ? 'full' : 'classic',
+                // Calculation: 'full' (1.7's model) or 'classic' (the sensor alone, no spinning parts, as before);
+                // the air's density from the outside temperature and pressure with 1.7's model, 1.2 as before 1.7
+                rho: full() ? Phys.airDensity(a.c, a.kPa) : 1.2, accel: full() ? 'fused' : 'sensor', calc: full() ? 'full' : 'classic',
                 inertia: full() ? Phys.inertia(engine.profile()) : null, cf, air: a, mode,
             };
         }

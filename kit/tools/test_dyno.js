@@ -128,7 +128,7 @@ test('a 3 % hill: found from the cruise before, counted; the power still within 
     ok(!flat.slopeKnown && worst(flat) > 4, 'no cruise before: counted flat, ' + worst(flat).toFixed(1) + ' % low');
 });
 test('a slower speed signal (20 Hz) and more sensor noise: still within 2 %', () => {
-    const { pts, pre } = pull(3, { rateHz: 20, noise: 0.03 });
+    const { pts, pre } = pull(3, { speedHz: 20, noise: 0.03 });
     ok(worst(P.analyse(pts, pre, opts())) < 2, 'worst ' + worst(P.analyse(pts, pre, opts())).toFixed(2) + ' %');
 });
 // the car as it sends: speed 10 times a second (held between), the sensor and rpm 50 times, each stamped on arrival
