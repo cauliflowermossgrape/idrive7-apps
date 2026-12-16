@@ -363,6 +363,23 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     w = HS.viewOf(ind.value(), t + HS.BLINK_MS / 2);
     ok(w && !w.left && !w.right, 'and dark for the blink\'s other half, the strip still there');
     ok(HS.viewOf(ind.value(), t + HS.BLINK_MS).left, 'and lit again');
+    // the car's lamp beat (Light.Indicators, the fifth comment on #323): the lit half restarts when the lamp comes on
+    // or on the car's sync, so the arrows keep in step with the cluster; the failed-bulb beat blinks twice as fast
+    const L = h['de.bmw.body.Light'];
+    t += 200; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 - 10).left, 'the lamp lit: the blink starts again from it');
+    t += 300; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t - 300, 'the lamp still lit, no sync: the beat kept');
+    t += 100; L.Indicators({ statusIndicateDirection: 1, statusIndicateDirectionStop: 1, frequencyIndicateDirection: 1 });
+    ok(ind.value().turnAt === t, 'the car\'s sync (by number): restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER' });
+    ok(ind.value().turnAt === t - 330, 'the lamp off: nothing restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'DEFEKT_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && ind.value().fast && HS.viewOf(ind.value(), t + HS.BLINK_MS / 4 + 10).left === false && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 + 10).left, 'lit again: restarted; the failed-bulb beat twice as fast');
+    L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    L.Indicators(null); L.Indicators('x'); L.Indicators({});
+    ok(!ind.value().fast && lines.filter((l) => /indicators: lamp/.test(l)).length >= 4, 'odd values: no harm; each raw value logged once');
+    t = 1000; ind.value().turnAt = t;
     h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
     h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
     ok(lines.filter((l) => /auto hold/.test(l)).length === 1, 'each Auto Hold value logged once');

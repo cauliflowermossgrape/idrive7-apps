@@ -14,7 +14,10 @@
  *
  *        ◀   (A)   ▶
  *
- * Sources: the turn signals from Light.StatusFunctionsIndicators (as Ambient Config's turn glow), Auto Hold from
+ * Sources: the turn signals from Light.StatusFunctionsIndicators (as Ambient Config's turn glow), their beat from
+ * Light.Indicators (what the cluster's own arrows go by: the blink restarted each time the car's lamp comes on or it
+ * says sync / new beat, double speed on the fast beat of a failed bulb; each new raw value logged once: not yet seen
+ * on a car), Auto Hold from
  * VehicleStabilizationManagement.StandStillFunction statusAutoH (each new raw value logged once: not yet seen on
  * a car). Black is see-through on the glass.
  */
@@ -62,6 +65,18 @@ const TURN_NO = { 1: 'both', 6: 'both', 7: 'left', 8: 'right', 9: 'left', 10: 'r
 /** 'left', 'right', 'both' or null from StatusFunctionsIndicators. */
 function turnOf(v) { const x = v && typeof v === 'object' ? v.activeFunctionIndicateDirection : v; return (typeof x === 'number' ? TURN_NO[x] : TURN[x]) || null; }
 
+/* The car's lamp beat (Light.Indicators): { on (a lamp lit: statusIndicateDirection left, right or both), sync (its
+ * statusIndicateDirectionStop: synchronise or a new beat), fast (frequencyIndicateDirection: the failed-bulb beat) }. */
+const LAMP_ON = { BLINKER_LINKS_EIN: 1, BLINKER_RECHTS_EIN: 1, BEIDE_BLINKER_EIN: 1 }, LAMP_ON_NO = { 1: 1, 2: 1, 3: 1 };
+const LAMP_SYNC = { SYNCHRONISATION: 1, NEUEN_BLINKTAKT_STARTEN: 1 }, LAMP_SYNC_NO = { 1: 1, 2: 1 };
+const byNameOrNo = (x, names, nos) => (typeof x === 'number' ? !!nos[x] : !!names[x]);
+function lampOf(v) {
+    if (!v || typeof v !== 'object') return { on: false, sync: false, fast: false };
+    const f = v.frequencyIndicateDirection;
+    return { on: byNameOrNo(v.statusIndicateDirection, LAMP_ON, LAMP_ON_NO), sync: byNameOrNo(v.statusIndicateDirectionStop, LAMP_SYNC, LAMP_SYNC_NO),
+        fast: f === 'DEFEKT_MINUS_BLINKTAKT' || f === 2 };
+}
+
 /* Auto Hold (statusAutoH): 'holding', 'on' (switched on, not holding) or null (off, or no value). */
 const AUTO_H = { AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG: 'holding', AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG_NICHT: 'on' };
 const AUTO_H_NO = { 2: 'holding', 1: 'on' };
@@ -69,16 +84,27 @@ function autoHoldOf(v) { const x = v && typeof v === 'object' ? v.statusAutoH : 
 
 /**
  * The car's indicators, kept from its watches: handlers() for main.js (one watch per interface, merged there),
- * value() = { turn, hold, turnAt } (turnAt: when this turn signal came on, so the arrows blink from it).
+ * value() = { turn, hold, turnAt, fast } (turnAt: when the blink's lit half began: the turn signal coming on, then
+ * the car's lamp beat, so the arrows keep in step with the cluster's; fast: the failed-bulb beat).
  */
 function start(opts) {
     const log = opts && opts.log, now = (opts && opts.now) || Date.now;
-    const v = { turn: null, hold: null, turnAt: 0 };
+    const v = { turn: null, hold: null, turnAt: 0, fast: false };
+    let lampOn = false;
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
         handlers: () => ({
-            'de.bmw.body.Light': { StatusFunctionsIndicators: (x) => { const t = turnOf(x); if (t !== v.turn) { v.turn = t; v.turnAt = now(); } } },
+            'de.bmw.body.Light': {
+                StatusFunctionsIndicators: (x) => { const t = turnOf(x); if (t !== v.turn) { v.turn = t; v.turnAt = now(); } },
+                // the lamp lit again, or the car's sync: the lit half starts now
+                Indicators: (x) => {
+                    once('lamp', x && typeof x === 'object' ? [x.statusIndicateDirection, x.statusIndicateDirectionStop, x.frequencyIndicateDirection] : x);
+                    const l = lampOf(x);
+                    if (l.on && (!lampOn || l.sync)) v.turnAt = now();
+                    lampOn = l.on; v.fast = l.fast;
+                },
+            },
             'de.bmw.chassis.VehicleStabilizationManagement': { StandStillFunction: (x) => { once('auto hold', x && x.statusAutoH); v.hold = autoHoldOf(x); } },
         }),
         value: () => v,
@@ -102,7 +128,8 @@ function viewOf(ind, t, st, env) {
     const clock = mid === 'clock' ? clockOf(t, st && st.clock12) : null;
     const out = env && env.outside, frost = mid === 'frost' && typeof out === 'number' && isFinite(out) && out <= FROST_C;
     if (!turn && !hold && !clock && !frost) return null;
-    const lit = !!turn && Math.floor(Math.max(0, t - (ind.turnAt || 0)) / (BLINK_MS / 2)) % 2 === 0;
+    const half = (ind && ind.fast ? BLINK_MS / 2 : BLINK_MS) / 2;
+    const lit = !!turn && Math.floor(Math.max(0, t - (ind.turnAt || 0)) / half) % 2 === 0;
     return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, frost: frost };
 }
 /** A key for what viewOf drew: nothing sent while it's the same. */
@@ -150,4 +177,4 @@ function draw(cv, w, st) {
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { start, turnOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { start, turnOf, lampOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
