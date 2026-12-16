@@ -25,12 +25,12 @@ class Demo {
             gLat: corner * (cyc > 12 ? 1.05 : 0.25), gLong: cyc < 9 ? 0.45 * pull : cyc < 12 ? -0.95 : 0.05 * Math.sin(t),
             splitRear: 62 + 25 * pull, gear: gear + 1, gearMode: pull > 0.9 ? 'S' : 'D',
             // synthetic TPMS / RDC sensor details, so the Chassis page can be previewed without the car.
-            // No diagnostic polling is done in demo mode: these ids / battery enums / states are fixed.
+            // No diagnostic polling is done in demo mode: these ids / battery life percentages are fixed.
             tpms: {
-                FL: { sensorId: 0x51A6B922, idText: '51A6B922', battery: { text: 'OK', level: 'ok', pct: null, raw: 0x11, available: true }, state: 'OK', comm: 'OK' },
-                FR: { sensorId: 0x51A69169, idText: '51A69169', battery: { text: '20%', level: 'low', pct: 20, raw: 0x02, available: true }, state: 'LOW', comm: 'OK' },
-                RL: { sensorId: 0x51A6D248, idText: '51A6D248', battery: { text: '\u226410%', level: 'critical', pct: null, raw: 0x01, available: true }, state: 'CRITICAL', comm: 'OK' },
-                RR: { sensorId: 0x51A6D249, idText: null, battery: { text: null, level: 'unavailable', pct: null, raw: 0xFF, available: false }, state: 'NO COMMUNICATION', comm: 'NO COMMUNICATION' },
+                FL: { sensorId: 0x51A6B922, idText: '51A6B922', batteryLife: { text: '100%', level: 'ok', pct: 100, raw: 10, available: true }, battery: { text: 'OK', level: 'ok', pct: null, raw: 0x11, available: true }, state: 'OK', comm: 'OK' },
+                FR: { sensorId: 0x51A69169, idText: '51A69169', batteryLife: { text: '20%', level: 'low', pct: 20, raw: 2, available: true }, battery: { text: '20%', level: 'low', pct: 20, raw: 0x02, available: true }, state: 'LOW', comm: 'OK' },
+                RL: { sensorId: 0x51A6D248, idText: '51A6D248', batteryLife: { text: '10%', level: 'critical', pct: 10, raw: 1, available: true }, battery: { text: '\u226410%', level: 'critical', pct: null, raw: 0x01, available: true }, state: 'CRITICAL', comm: 'OK' },
+                RR: { sensorId: 0x51A6D249, idText: null, batteryLife: { text: null, level: 'unavailable', pct: null, raw: null, available: false }, battery: { text: null, level: 'unavailable', pct: null, raw: 0xFF, available: false }, state: 'NO COMMUNICATION', comm: 'NO COMMUNICATION' },
             },
             tFL: 55 + 30 * warm + 6 * Math.abs(corner), tFR: 57 + 30 * warm + 4 * Math.abs(corner),
             tRL: 60 + 35 * warm + 8 * pull, tRR: 61 + 36 * warm + 8 * pull,

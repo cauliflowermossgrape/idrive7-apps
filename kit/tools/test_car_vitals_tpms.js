@@ -173,6 +173,77 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         console.log('TPMS battery enum: OK / <=10% / 20..90% / 100% / unavailable, no invented 0 % passed.');
     }
 
+    /* ---------- 2b. DSC remaining life (STAT_RESTLEBENSDAUER_WERT) -> BAT percentage ---------- */
+    {
+        for (let raw = 0; raw <= 10; raw++) {
+            const b = T.lifeInfo(raw);
+            assert.equal(b.available, true, raw + ': available');
+            assert.equal(b.pct, raw * 10, raw + ': pct');
+            assert.equal(b.text, (raw * 10) + '%', raw + ': text');
+            assert.equal(b.level, raw <= 1 ? 'critical' : raw === 2 ? 'low' : 'ok', raw + ': level');
+        }
+        for (const raw of [11, 12, 0xFF, 0xFFFF, -1, 1.5, null, undefined, NaN, '10']) {
+            const b = T.lifeInfo(raw);
+            assert.equal(b.available, false, String(raw) + ': unavailable');
+            assert.equal(b.text, null, String(raw) + ': no text');
+            assert.equal(b.pct, null, String(raw) + ': no pct');
+        }
+
+        // Each wheel gets BAT from its own block, mapped by position (DID order shuffled, values distinct).
+        const bl = [
+            makeBlock({ id: RR, pos: 3, life: 4, p: 2430, temp: 80, target: 2600 }),
+            makeBlock({ id: RL, pos: 2, life: 5, p: 2420, temp: 79, target: 2700 }),
+            makeBlock({ id: FR, pos: 1, life: 2, p: 2410, temp: 78, target: 2500 }),
+            makeBlock({ id: FL, pos: 0, life: 10, p: 2400, temp: 77, target: 2400 }),
+        ];
+        const v = view({ blocks: bl, status: makeStatus([{ id: FL, pos: 0, bat: 0x0A }]) });
+        assert.equal(v.FL.batteryLife.text, '100%');
+        assert.equal(v.FR.batteryLife.text, '20%');
+        assert.equal(v.RL.batteryLife.text, '50%');
+        assert.equal(v.RR.batteryLife.text, '40%');
+        assert.equal(v.FL.pressureBar, 2.4);
+        assert.equal(v.FL.tempC, 27);
+        assert.equal(v.FL.targetBar, 2.4);
+        assert.equal(v.FL.idText, '51A6B922');
+        // DAF0's battery enum is never the BAT percentage (0x0A unavailable, 0x10 is not 100 % here).
+        assert.equal(v.FL.battery.available, false);
+        const vDaf = view({ blocks: [makeBlock({ id: FL, pos: 0, life: 3 })], status: makeStatus([{ id: FL, pos: 0, bat: 0x10 }]) });
+        assert.equal(vDaf.FL.batteryLife.text, '30%');
+        assert.equal(vDaf.FL.battery.text, '100%');
+
+        // Invalid / missing / stale block: BAT -- (no guessed value).
+        const bad = [
+            view({ blocks: [makeBlock({ id: FL, pos: 0, life: 0xFFFF })] }).FL,
+            view({ blocks: [makeBlock({ id: FL, pos: 0, life: 11 })] }).FL,
+            view({ blocks: [], status: makeStatus([{ id: FL, pos: 0, bat: 0x10 }]) }).FL,
+            view({ blocks: [makeBlock({ id: FL, pos: 0, life: 10 })], blockT: NOW - 16000 }).FL,
+        ];
+        bad.forEach((w) => {
+            assert.equal(w.batteryLife.available, false, 'BAT unavailable');
+            assert.equal(w.batteryLife.text, null, 'BAT --, never a guessed value');
+        });
+
+        // hardWarning 0xFF invalidates the wheel state but must not affect BAT from the fresh DC block.
+        const hw = view({ blocks: [makeBlock({ id: FL, pos: 0, life: 10, hard: 0xFF })] }).FL;
+        assert.equal(hw.state, 'UNAVAILABLE');
+        assert.equal(hw.batteryLife.available, true);
+        assert.equal(hw.batteryLife.text, '100%');
+
+        // DAF0 position fallback still picks the right block's life for each wheel.
+        const fb = view({
+            blocks: [
+                makeBlock({ id: FR, pos: 0xFF, life: 7 }),
+                makeBlock({ id: FL, pos: 0xFF, life: 6 }),
+            ],
+            status: makeStatus([
+                { id: FL, pos: 0, bat: 0x11 }, { id: FR, pos: 1, bat: 0x11 },
+            ]),
+        });
+        assert.equal(fb.FL.batteryLife.text, '60%');
+        assert.equal(fb.FR.batteryLife.text, '70%');
+        console.log('TPMS BAT: DSC STAT_RESTLEBENSDAUER_WERT 0..10 -> 0..100 %, invalid -> --, block mapping passed.');
+    }
+
     /* ---------- 3. mapping by real position, shuffled DID order ---------- */
     {
         // reply order DC98..DC9B is RR, FL, FR, RL: the wheels must still come out FL, FR, RL, RR
@@ -279,8 +350,8 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         const blocks = [makeBlock({ id: FL, pos: 0, elec: 3, noTelegram: 0 })];
         const status = makeStatus([{ id: FL, bat: 0x11, pos: 0, elec: 1 }]);
         const v = view({ blocks, status });
-        assert.equal(v.FL.state, 'NO COMMUNICATION');
-        assert.equal(v.FL.comm, 'NO COMMUNICATION');
+        assert.equal(v.FL.state, 'UNKNOWN');
+        assert.equal(v.FL.comm, 'UNKNOWN');
         // the battery is its own source: a valid DAF0 value is shown even when communication is lost
         assert.equal(v.FL.battery.text, 'OK');
         assert.equal(v.FL.battery.available, true);
@@ -291,11 +362,12 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         const v2 = view({ blocks: [makeBlock({ id: FL, pos: 0, elec: 2 })] });
         assert.equal(v2.FL.state, 'CRITICAL');
 
-        // stale DC block (>15 s): no communication; a stale battery (>90 s) is unavailable
+        // stale DC block (>15 s): data age is unknown, not a proven RF loss; a stale battery (>90 s) is unavailable
         const now = NOW;
         const fresh = sources({ blocks: [makeBlock({ id: FL, pos: 0, p: 2400 })], status: makeStatus([{ id: FL, bat: 0x11, pos: 0 }]) });
         const staleBlock = T.mapWheels(fresh, { now: now + 16000 }).wheels;
-        assert.equal(staleBlock.FL.state, 'NO COMMUNICATION');
+        assert.equal(staleBlock.FL.state, 'UNKNOWN');
+        assert.equal(staleBlock.FL.comm, 'UNKNOWN');
         assert.equal(staleBlock.FL.battery.text, 'OK', 'battery is independent of communication');
         const staleStatus = T.mapWheels(sources({ blocks: [makeBlock({ id: FL, pos: 0, p: 2400 })], statusT: now - 91000, status: makeStatus([{ id: FL, bat: 0x11, pos: 0 }]) }), { now }).wheels;
         assert.equal(staleStatus.FL.state, 'OK');
@@ -342,18 +414,20 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         assert.equal(noStatus.FL.battery.text, null);
         assert.equal(noStatus.FL.comm, 'OK');
 
-        // Without a fresh DC block, DAF0 Fehlt still means NO COMMUNICATION.
+        // Without a fresh DC block, DAF0 Fehlt is a stored status and gives UNKNOWN, not NO COMMUNICATION.
         const staleFehlt = view({ blocks, blockT: NOW - 16000, status });
-        assert.equal(staleFehlt.FR.state, 'NO COMMUNICATION');
-        assert.equal(staleFehlt.FR.comm, 'NO COMMUNICATION');
+        assert.equal(staleFehlt.FR.state, 'UNKNOWN');
+        assert.equal(staleFehlt.FR.comm, 'UNKNOWN');
 
         // DCD9's rx counter invalidates only DCD9; it must not override the live DC block.
         const lifeInvalid = makeLife([{ id: FL, rx: 255 }]);
         const freshRx = view({ blocks, life: lifeInvalid });
         assert.equal(freshRx.FL.state, 'OK');
         assert.equal(freshRx.FL.comm, 'OK');
+        // The critical battery remains visible; communication itself is UNKNOWN (never OK).
         const noDcRx = view({ status, life: lifeInvalid, blocks: [] });
-        assert.equal(noDcRx.FL.state, 'NO COMMUNICATION');
+        assert.equal(noDcRx.FL.state, 'CRITICAL');
+        assert.equal(noDcRx.FL.comm, 'UNKNOWN');
         assert.equal(noDcRx.FL.battery.text, '\u226410%');
 
         // DAF0 0x11: OK, not 100%; a valid battery is shown even when the block is stale.
@@ -364,7 +438,8 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         assert.equal(freshOk.FL.battery.pct, null);
         assert.notEqual(freshOk.FL.battery.text, '100%');
         const staleOk = view({ blocks: [makeBlock({ id: FL, pos: 0 })], blockT: NOW - 16000, status: okStatus });
-        assert.equal(staleOk.FL.state, 'NO COMMUNICATION');
+        assert.equal(staleOk.FL.state, 'UNKNOWN');
+        assert.equal(staleOk.FL.comm, 'UNKNOWN');
         assert.equal(staleOk.FL.battery.text, 'OK', 'battery and communication are independent');
 
         // RR: no block and no ID is UNAVAILABLE, never NO COMMUNICATION / 0%.
@@ -383,7 +458,7 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
 
         // STAT_HARTE_WARNUNG_AKTIV: 1 = active, 3 = gateway/antenna fault, 4 = soft warning
         assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, hard: 1 })] }).FL.state, 'CRITICAL');
-        assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, hard: 3 })] }).FL.state, 'NO COMMUNICATION');
+        assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, hard: 3 })] }).FL.state, 'UNKNOWN');
         assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, hard: 4 })] }).FL.state, 'CRITICAL');
 
         // TAB_WU_STATUS: 3 = Unbekannt, 4 = Gestoert, not DC98's numbering.
@@ -392,10 +467,111 @@ const uds = (did, data) => [0x62, parseInt(did.slice(0, 2), 16), parseInt(did.sl
         assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0 })], status: makeStatus([{ id: FL, pos: 0, elec: 4 }]) }).FL.state, 'CRITICAL');
         assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0 })], blockT: NOW - 16000, status: makeStatus([{ id: FL, pos: 0, elec: 3 }]) }).FL.state, 'UNAVAILABLE');
 
-        // STAT_FOLGEAUSFALL is x5 s: one gap is not a lost sensor, 60 s is
+        // STAT_FOLGEAUSFALL is a stored failure counter/age, not live proof: above threshold = UNKNOWN
         assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, noTelegram: 1 })] }).FL.state, 'OK');
-        assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, noTelegram: 12 })] }).FL.state, 'NO COMMUNICATION');
+        assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, noTelegram: 12 })] }).FL.state, 'UNKNOWN');
+        assert.equal(view({ blocks: [makeBlock({ id: FL, pos: 0, noTelegram: 12 })] }).FL.comm, 'UNKNOWN');
         console.log('TPMS battery thresholds, hard warning, telegram loss and source enums passed.');
+    }
+
+    /* ---------- 8b. G31 LCI: electronics 0xFF, battery 0x0A, DAF0 +22, noTelegram 204 ---------- */
+    {
+        // Real DAF0 order is slot 0 FL, 1 FR, 2 RR, 3 RL; positions still decide the wheel.
+        const statusGroups = [
+            { id: FL, bat: 0x0A, pos: 0 }, { id: FR, bat: 0x0A, pos: 1 },
+            { id: RR, bat: 0x0A, pos: 3 }, { id: RL, bat: 0x0A, pos: 2 },
+        ];
+
+        // electronics = 0xFF (TAB_RDC_RE_STATUS invalid for that field only) must not invalidate the wheel.
+        const blocks = [FL, FR, RL, RR].map((id, i) => makeBlock({
+            id, pos: i, p: 2400 + i * 10, temp: 70 + i, elec: 0xFF,
+        }));
+        const v = view({ blocks, status: makeStatus(statusGroups) });
+        assert.equal(v.FL.electronics, 0xFF, 'raw electronics kept for logging');
+        assert.equal(v.FL.state, 'OK', 'electronics 0xFF alone is not invalid');
+        assert.equal(v.FL.pressureBar, 2.4);
+        assert.equal(v.FL.tempC, 20);
+        assert.equal(v.FL.sensorId, FL);
+        assert.equal(v.FR.sensorId, FR);
+        assert.equal(v.RL.sensorId, RL);
+        assert.equal(v.RR.sensorId, RR);
+        assert.equal(v.FL.battery.raw, 0x0A, 'DAF0 battery kept independent of electronics');
+        assert.equal(v.FL.battery.available, false);
+        assert.equal(v.FL.battery.level, 'unavailable');
+        assert.equal(v.FL.battery.text, null, '0x0A is unavailable, never a percentage or OK');
+        assert.equal(v.FL.battery.pct, null);
+        assert.equal(T.batteryInfo(0x0A).available, false);
+        assert.equal(T.batteryInfo(0x0A).text, null);
+        assert.equal(T.batteryInfo(0x0A).pct, null);
+
+        // 0xFF electronics on a pressure/temp sentinel block: fields become null, never guessed.
+        const sentinel = view({ blocks: [makeBlock({ id: FL, pos: 0, elec: 0xFF, p: 0xFFFF, temp: 0xFF })], status: makeStatus(statusGroups) });
+        assert.equal(sentinel.FL.electronics, 0xFF);
+        assert.equal(sentinel.FL.pressureBar, null);
+        assert.equal(sentinel.FL.tempC, null);
+        assert.notEqual(sentinel.FL.state, 'UNAVAILABLE');
+
+        // DAF0 +22 (correlation percent) is never used as battery data.
+        const st = makeStatus(statusGroups);
+        [100, 92, 88, 90].forEach((pct, i) => { st[[14, 59, 104, 149][i] + 22] = pct; });
+        const decoded = T.decodeStatus(st);
+        decoded.forEach((g) => assert.equal(g.correlation, undefined, '+22 is not decoded as a battery percentage'));
+        const corr = view({ blocks, status: st });
+        ['FL', 'FR', 'RL', 'RR'].forEach((pos) => {
+            assert.equal(corr[pos].battery.raw, 0x0A);
+            assert.equal(corr[pos].battery.text, null);
+            assert.equal(corr[pos].battery.pct, null);
+            assert.equal(corr[pos].battery.available, false);
+        });
+
+        // DC9A (RR) noTelegram 204 is a stored failure counter -> UNKNOWN; pressure/ID stay available.
+        const tg = makeBlock({ id: RR, pos: 3, elec: 0xFF, noTelegram: 204, p: 2470, temp: 76 });
+        const vTg = view({
+            blocks: [makeBlock({ id: FL, pos: 0, elec: 0xFF }), makeBlock({ id: FR, pos: 1, elec: 0xFF }), makeBlock({ id: RL, pos: 2, elec: 0xFF }), tg],
+            status: makeStatus(statusGroups),
+        });
+        assert.equal(vTg.RR.state, 'UNKNOWN');
+        assert.equal(vTg.RR.comm, 'UNKNOWN');
+        assert.equal(vTg.RR.pressureBar, 2.47);
+        assert.equal(vTg.RR.tempC, 26);
+        assert.equal(vTg.RR.sensorId, RR);
+        assert.equal(vTg.RR.idText, '51A6D249');
+        assert.equal(vTg.RR.battery.available, false);
+        console.log('TPMS G31 LCI: electronics 0xFF, battery 0x0A, DAF0 +22 ignored, noTelegram 204 passed.');
+    }
+
+    /* ---------- 8c. conservative communication: stored statuses -> UNKNOWN, never NO COMMUNICATION ---------- */
+    {
+        const cases = [
+            ['stale DC block', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70 })], blockT: NOW - 16000 }],
+            ['noTelegram 12', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, noTelegram: 12 })] }],
+            ['noTelegram 204', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, noTelegram: 204 })] }],
+            ['DC electronics 0x01', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, elec: 1 })] }],
+            ['DC electronics 0x03', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, elec: 3 })] }],
+            ['DC hardWarning 0x03', { blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, hard: 3 })] }],
+            ['DAF0 electronics 0x01', { blocks: [], status: makeStatus([{ id: FL, pos: 0, elec: 1, bat: 0x11 }]) }],
+            ['DCD9 rxInvalid', { blocks: [], status: makeStatus([{ id: FL, pos: 0, elec: 0, bat: 0x11 }]), life: makeLife([{ id: FL, rx: 255 }]) }],
+        ];
+        cases.forEach(([name, src]) => {
+            const w = view(src).FL;
+            assert.equal(w.state, 'UNKNOWN', name + ': UNKNOWN');
+            assert.equal(w.comm, 'UNKNOWN', name + ': comm UNKNOWN');
+            assert.notEqual(w.state, 'NO COMMUNICATION', name + ': never NO COMMUNICATION');
+        });
+
+        // Valid pressure, temperature and sensor id stay available while the state is UNKNOWN.
+        const held = view({ blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, noTelegram: 204 })] }).FL;
+        assert.equal(held.state, 'UNKNOWN');
+        assert.equal(held.pressureBar, 2.4);
+        assert.equal(held.tempC, 20);
+        assert.equal(held.sensorId, FL);
+
+        // UNKNOWN + CRITICAL: the real critical state is kept, comm still reports UNKNOWN (never OK).
+        const crit = view({ blocks: [makeBlock({ id: FL, pos: 0, p: 2400, temp: 70, elec: 2, noTelegram: 12 })] }).FL;
+        assert.equal(crit.state, 'CRITICAL');
+        assert.equal(crit.comm, 'UNKNOWN');
+
+        console.log('TPMS conservative comm: stored statuses give UNKNOWN, critical stays CRITICAL, data kept passed.');
     }
 
     /* ---------- 9. polling cadence: one request at a time, staggered slow sources ---------- */

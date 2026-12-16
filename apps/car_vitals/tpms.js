@@ -22,9 +22,10 @@
  *                        (TAB_WU_POSITION) +18, electronics status (TAB_WU_STATUS) +20,
  *                        warnings +21.
  *
- * The battery enum is the only authoritative battery source. DC98 / DCD9 carry numeric raw
- * fields whose scaling is unverified: they never produce a percentage or 0 %. The raw values
- * are kept for later calibration / logging. `batteryMode: "unverified"` in app.json says so.
+ * The tyre-card BAT value comes from DC98..DC9B STAT_RESTLEBENSDAUER_WERT (offset 15, u16):
+ * raw 0..10 in 10 % steps, 10 = 100 % (verified against ISTA). Any other raw value, a missing
+ * block or an invalid wheel gives BAT --. DAF0's battery enum stays a separate field and is
+ * never used as a percentage (raw 0x0A is unavailable, not 10 %).
  *
  * Mapping uses the real position and unique sensor-id matches only. The DID order and the
  * DCD9 group order never decide a wheel. Invalid / duplicate positions fall back to DAF0's
@@ -129,6 +130,20 @@ function batteryInfo(raw, lowPct, criticalPct) {
     return { text: null, level: 'unavailable', pct: null, raw, available: false };
 }
 
+/**
+ * DC98..DC9B STAT_RESTLEBENSDAUER_WERT as a percentage: raw 0..10 in 10 % steps (10 = 100 %).
+ * Anything else (missing, >10, 0xFFFF, non-integer) is unavailable, never a guessed 0 %.
+ */
+function lifeInfo(raw, lowPct, criticalPct) {
+    const low = lowPct == null ? 20 : lowPct, critical = criticalPct == null ? 10 : criticalPct;
+    if (!num(raw) || raw < 0 || raw > 10 || raw % 1 !== 0) {
+        return { text: null, level: 'unavailable', pct: null, raw: num(raw) ? raw : null, available: false };
+    }
+    const pct = raw * 10;
+    const level = pct <= critical ? 'critical' : pct <= low ? 'low' : 'ok';
+    return { text: pct + '%', level, pct, raw, available: true };
+}
+
 /** Fresh items by id; an id that appears twice is ambiguous and left out entirely. */
 function uniqueById(list) {
     const map = new Map(), dup = new Set();
@@ -156,6 +171,7 @@ function emptyWheel(pos, state) {
         position: pos, sensorId: null, idText: null,
         pressureBar: null, targetBar: null, tempC: null,
         battery: { text: null, level: 'unavailable', pct: null, raw: null, available: false },
+        batteryLife: { text: null, level: 'unavailable', pct: null, raw: null, available: false },
         state: st, comm: st === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'NO COMMUNICATION',
     };
 }
@@ -215,19 +231,19 @@ function mapWheels(sources, opts) {
         // sensor that answered the live block must not be shown as NO COMMUNICATION because
         // one of those slow/partial sources is missing. Without a fresh DC block, DAF0/DCD9
         // decide as before. Battery stays independent (see below).
-        let noComm = false, critical = false, invalid = false;
-        if (block && !blockFresh) noComm = true;             // a stale known sensor: no communication
+        let critical = false, invalid = false, unknown = false;
+        if (block && !blockFresh) unknown = true;            // local read age only: current RF state unknown
         if (data) {
             // DC98's own TAB_RDC_RE_STATUS is authoritative while the block is fresh.
             const e = data.electronics;
-            if (e === 0x01 || e === 0x03) noComm = true;      // mute / data not received
+            if (e === 0x01 || e === 0x03) unknown = true;      // mute / data not received (stored status)
             else if (e === 0x02) critical = true;             // defect
-            else if (e === 0xFF) invalid = true;
+            // 0xFF is "invalid" for TAB_RDC_RE_STATUS only; it does not invalidate the wheel fields.
             if (data.hardWarning === 0x01) critical = true;    // hard warning active
-            else if (data.hardWarning === 0x03) noComm = true; // gateway / antenna fault
+            else if (data.hardWarning === 0x03) unknown = true; // gateway / antenna fault (stored status)
             else if (data.hardWarning === 0x04) critical = true; // soft warning
             else if (data.hardWarning === 0xFF) invalid = true;
-            if (data.noTelegram * 5 >= noTelegramSec) noComm = true; // sustained loss, not a single gap
+            if (data.noTelegram * 5 >= noTelegramSec) unknown = true; // historical failure counter, not live proof
             // DAF0 may still add severity (Defekt/Gestoert), but its Fehlt/unknown/invalid
             // status and DCD9's rxInvalid must not override the live DC communication.
             if (status) {
@@ -238,12 +254,12 @@ function mapWheels(sources, opts) {
             // No fresh DC block: DAF0's TAB_WU_STATUS and DCD9's receive counter decide.
             if (status) {
                 const se = status.electronics;
-                if (se === 0x01) noComm = true;               // Fehlt
+                if (se === 0x01) unknown = true;              // Fehlt (stored status)
                 else if (se === 0x02 || se === 0x04) critical = true; // Defekt / Gestoert
                 else if (se === 0x03) invalid = true;         // Unbekannt
                 else if (se === 0xFF) invalid = true;
             }
-            if (life && life.rxInvalid) noComm = true;
+            if (life && life.rxInvalid) unknown = true;
         }
         const elec = data ? data.electronics : status ? status.electronics : null;
 
@@ -255,12 +271,16 @@ function mapWheels(sources, opts) {
         // vice versa. A missing/invalid DAF0 is BAT --, never 0 %.
         const battery = !invalid && status ? batteryInfo(status.batteryRaw, lowPct, criticalPct)
             : { text: null, level: 'unavailable', pct: null, raw: status ? status.batteryRaw : null, available: false };
+        // BAT on the card is the DSC block's STAT_RESTLEBENSDAUER_WERT, never DAF0's battery enum.
+        // Only a fresh DC block decides BAT: DAF0, hardWarning and wheel state do not affect it.
+        const batteryLife = data ? lifeInfo(data.remainingLife, lowPct, criticalPct)
+            : { text: null, level: 'unavailable', pct: null, raw: null, available: false };
 
         let state;
         if (invalid) { state = 'UNAVAILABLE'; pressureBar = null; }
-        else if (noComm) state = 'NO COMMUNICATION';
         else if (critical || battery.level === 'critical') state = 'CRITICAL';
         else if (battery.level === 'low') state = 'LOW';
+        else if (unknown) state = 'UNKNOWN';
         else if (!data && !life) state = 'UNAVAILABLE';       // only DAF0 (battery) left: no live wheel data
         else state = 'OK';
 
@@ -270,8 +290,10 @@ function mapWheels(sources, opts) {
         wheel.targetBar = targetBar;
         wheel.tempC = tempC;
         wheel.battery = battery;
+        wheel.batteryLife = batteryLife;
         wheel.state = state;
-        wheel.comm = state === 'UNAVAILABLE' ? 'UNAVAILABLE' : noComm ? 'NO COMMUNICATION' : 'OK';
+        wheel.comm = state === 'UNAVAILABLE' ? 'UNAVAILABLE'
+            : unknown ? 'UNKNOWN' : 'OK';
         wheel.electronics = elec;
         wheel.warnings = status ? status.warnings : null;
         wheel.rawBattery = status ? status.batteryRaw : null;
@@ -401,6 +423,6 @@ class Tpms {
 }
 
 module.exports = {
-    ECU, POSITIONS, BLOCKS, batteryInfo,
+    ECU, POSITIONS, BLOCKS, batteryInfo, lifeInfo,
     decodeBlock, decodeLife, decodeStatus, mapWheels, idText, validId, Tpms,
 };
