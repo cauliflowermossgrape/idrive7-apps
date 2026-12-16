@@ -21,6 +21,10 @@
  * VehicleStabilizationManagement.StandStillFunction statusAutoH (each new raw value logged once: not yet seen on
  * a car). Black is see-through on the glass.
  */
+const fs = require('fs');
+const path = require('path');
+const { writeAtomic } = require('./files');
+
 const SW = 120, SH = 32;
 const GREEN = '#3ddc68', GREY = '#9aa3ad';
 const COLOURS = { green: GREEN, white: '#f2f4f7', amber: '#ffb020', blue: '#4da3ff' };
@@ -49,7 +53,7 @@ function styleOf(settings) {
     const middle = pick(g('hudIndMiddle'), MIDDLES, 'hold');
     return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, middle: middle,
         clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'), w: WIDTHS[gap] + (middle === 'clock' ? CLOCK_W : 0),
-        size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0) };
+        size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0), shift: num('hudIndShift', -300, 300, 0) };
 }
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
 
@@ -84,30 +88,108 @@ function autoHoldOf(v) { const x = v && typeof v === 'object' ? v.statusAutoH : 
 
 /**
  * The car's indicators, kept from its watches: handlers() for main.js (one watch per interface, merged there),
- * value() = { turn, hold, turnAt, fast } (turnAt: when the blink's lit half began: the turn signal coming on, then
- * the car's lamp beat, so the arrows keep in step with the cluster's; fast: the failed-bulb beat).
+ * value() = { turn, hold, turnAt, fast, periodMs, beatMs, lastEdge, edges } (turnAt: when the blink's lit half
+ * began; periodMs: the car's normal blink period as measured, BLINK_MS until it is; beatMs: this signal's own, as
+ * fitted (the failed-bulb beat too), null before; lastEdge / edges: this signal's last lamp edge and their count).
+ *
+ * The blink measured, then played (#323, 2026-12-16): each time the car's lamp comes on, or the car's sync while it
+ * stays on (Light.Indicators), is an edge. A straight line through a signal's edges (the last FIT_KEEP; each one's
+ * cycle number by the period known so far; robust: fitLine) gives its period and its phase, the messages' jitter
+ * averaged out; the
+ * arrows then blink on their own from that line, redrawn on time (untilChange). A normal beat's period
+ * (PERIOD_MIN..PERIOD_MAX) is kept in opts.dataDir/blink.json, so the next drive is right from its first blink. A
+ * flash the line expects but no edge confirms within GUARD_MS is cut short (the signal ended, its message still on
+ * the way). A car that sends no edges keeps the turn signal's start and the period known; the log says which, once.
  */
+// a turn signal blinks 60 to 120 times a minute (UN R48: 90 +/- 30): 500 to 1000 ms, a little room past it
+const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10;
+/**
+ * The line through edges e (ms) at cycles k: { per, at (the line at the last cycle) }, or null. Robust (Theil-Sen):
+ * the period is the middle of every pair's, the offset the middle of the edges' (one message far late moves neither).
+ */
+function fitLine(k, e) {
+    const n = k.length, mid = (a) => { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+    if (n < 2) return null;
+    const sl = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (k[j] !== k[i]) sl.push((e[j] - e[i]) / (k[j] - k[i]));
+    if (!sl.length) return null;
+    const per = mid(sl), c = mid(e.map((x, i) => x - per * k[i]));
+    return { per, at: c + per * k[n - 1] };
+}
+/**
+ * The blink's clock (ms): steady, never set (process.hrtime); the car setting its wall clock (GPS, the network) in a
+ * turn signal would otherwise put a flash or two out. viewOf / untilChange take it; the time shown uses the wall's.
+ */
+function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
 function start(opts) {
-    const log = opts && opts.log, now = (opts && opts.now) || Date.now;
-    const v = { turn: null, hold: null, turnAt: 0, fast: false };
-    let lampOn = false;
+    const log = opts && opts.log, now = (opts && opts.now) || mono;
+    const file = opts && opts.dataDir ? path.join(opts.dataDir, 'blink.json') : null;
+    // known: a period measured (now or on an earlier drive); offs: this signal's lamp-off messages (the car toggles)
+    const v = { turn: null, hold: null, turnAt: 0, fast: false, periodMs: BLINK_MS, beatMs: null, lastEdge: 0, edges: 0, offs: 0, known: false };
+    let lampOn = false, told = false, savedMs = 0, ks = [], es = [];
+    try {
+        const k = file && JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (k && k.ms >= PERIOD_MIN && k.ms <= PERIOD_MAX) { v.periodMs = savedMs = Math.round(k.ms); v.known = true; if (log) log.info('indicators: blink every ' + v.periodMs + ' ms (measured before)'); }
+    } catch (e) { /* none yet */ }
+    const save = () => { if (file) { writeAtomic(file, JSON.stringify({ ms: v.periodMs }), log, 'indicators: save the blink'); savedMs = v.periodMs; } };
+    /** a turn signal over: say once what the car sent for it (edges or none) */
+    const tell = (t) => {
+        if (told || !v.turn) return;
+        if (v.edges >= 3 || (!v.edges && t - v.turnAt >= 3000)) {
+            told = true;
+            if (log) log.info(v.edges ? 'indicators: the lamp beat seen (' + v.edges + ' edges), blink every ' + Math.round(v.beatMs || v.periodMs) + ' ms'
+                : 'indicators: no lamp beat from the car (Indicators), blink every ' + v.periodMs + ' ms from the turn signal\'s start');
+        }
+    };
+    /** a lamp edge at t: its cycle on the signal's line, the line fitted again, the phase and period from it */
+    const edge = (t) => {
+        const guess = v.beatMs || (v.fast ? v.periodMs / 2 : v.periodMs);
+        if (es.length) {
+            const d = t - es[es.length - 1];
+            // the second edge: the gap is the period when it is one (else the period known); then by the line's
+            const per0 = es.length === 1 && !v.fast && d >= PERIOD_MIN && d <= PERIOD_MAX ? d : guess;
+            const k = ks[ks.length - 1] + Math.max(0, Math.round(d / per0));
+            if (k === ks[ks.length - 1]) return false;          // the same edge again (a message twice)
+            ks.push(k); es.push(t);
+            if (es.length > FIT_KEEP) { ks.shift(); es.shift(); }
+        } else { ks = [0]; es = [t]; }
+        const f = es.length >= 2 ? fitLine(ks, es) : null;
+        const lo = v.fast ? PERIOD_MIN / 2.5 : PERIOD_MIN, hi = v.fast ? PERIOD_MAX / 1.5 : PERIOD_MAX;
+        if (f && f.per >= lo && f.per <= hi) {
+            v.beatMs = f.per; v.turnAt = es.length >= 3 ? f.at : t; v.known = true;
+            // a normal beat over 4 or more edges: the car's period, kept when it moved 10 ms or more
+            if (!v.fast && es.length >= 4) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
+        } else v.turnAt = t;
+        v.lastEdge = t; v.edges++;
+        return true;
+    };
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
         handlers: () => ({
             'de.bmw.body.Light': {
-                StatusFunctionsIndicators: (x) => { const t = turnOf(x); if (t !== v.turn) { v.turn = t; v.turnAt = now(); } },
-                // the lamp lit again, or the car's sync: the lit half starts now
+                StatusFunctionsIndicators: (x) => {
+                    const t = turnOf(x);
+                    if (t === v.turn) return;
+                    tell(now());
+                    v.turn = t; v.turnAt = now(); v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; told = false;
+                },
+                // the lamp lit again, or the car's sync while lit: an edge of the signal's blink
                 Indicators: (x) => {
                     once('lamp', x && typeof x === 'object' ? [x.statusIndicateDirection, x.statusIndicateDirectionStop, x.frequencyIndicateDirection] : x);
-                    const l = lampOf(x);
-                    if (l.on && (!lampOn || l.sync)) v.turnAt = now();
-                    lampOn = l.on; v.fast = l.fast;
+                    const l = lampOf(x), t = now();
+                    if (l.fast !== v.fast) { v.fast = l.fast; v.beatMs = null; ks = []; es = []; }
+                    // an edge: the lamp coming on, the car's sync while lit, or (a car seen toggling) lit again most of
+                    // a period after the last edge, its lamp-off message lost on the way
+                    const missedOff = v.offs >= 2 && v.edges && t - v.lastEdge > 0.75 * beatOf(v);
+                    if (l.on && (!lampOn || l.sync || missedOff) && edge(t)) tell(t);
+                    if (!l.on && lampOn) v.offs++;
+                    lampOn = l.on;
                 },
             },
             'de.bmw.chassis.VehicleStabilizationManagement': { StandStillFunction: (x) => { once('auto hold', x && x.statusAutoH); v.hold = autoHoldOf(x); } },
         }),
-        value: () => v,
+        value: () => { tell(now()); return v; },
     };
 }
 
@@ -125,12 +207,44 @@ function clockOf(t, h12) {
 function viewOf(ind, t, st, env) {
     const mid = (st && st.middle) || 'hold', turn = (ind && ind.turn) || null;
     const hold = mid === 'hold' && ind ? ind.hold || null : null;
-    const clock = mid === 'clock' ? clockOf(t, st && st.clock12) : null;
+    // (t: the blink's clock, start's; the time of day from env.wall, the wall clock, when given)
+    const clock = mid === 'clock' ? clockOf(env && env.wall ? env.wall : t, st && st.clock12) : null;
     const out = env && env.outside, frost = mid === 'frost' && typeof out === 'number' && isFinite(out) && out <= FROST_C;
     if (!turn && !hold && !clock && !frost) return null;
-    const half = (ind && ind.fast ? BLINK_MS / 2 : BLINK_MS) / 2;
-    const lit = !!turn && Math.floor(Math.max(0, t - (ind.turnAt || 0)) / half) % 2 === 0;
+    // the signal's beat (start: fitted, or the car's period known, halved on the failed-bulb beat); st.shift: the blink
+    // that much earlier (ms; the HUD shows a little after the cluster: hudIndShift, set by eye); a flash no edge
+    // confirms within GUARD_MS: cut short
+    const half = beatOf(ind) / 2;
+    const lit = !!turn && Math.floor(Math.max(0, t + ((st && st.shift) || 0) - (ind.turnAt || 0)) / half) % 2 === 0 && !unconfirmed(ind, t);
     return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, frost: frost };
+}
+/**
+ * ms until the arrows next go on or off at time t (viewOf's blink), or null with no turn signal: hud.js redraws the
+ * strip then, not at its next frame (20 a second: up to 50 ms late, more or less each blink).
+ */
+function untilChange(ind, t, st) {
+    if (!ind || !ind.turn) return null;
+    // a flash waiting for its edge: looked at again every WAIT_POLL_MS, for up to a period and a half after the last
+    // edge (the slowest blink's period while none is known; the edge's message then lights it within that, not at
+    // the HUD's next frame)
+    if (unconfirmed(ind, t)) return t - ind.lastEdge < (ind.known ? 1.5 * beatOf(ind) : PERIOD_MAX + 100) ? WAIT_POLL_MS : null;
+    const half = beatOf(ind) / 2, ph = Math.max(0, t + ((st && st.shift) || 0) - (ind.turnAt || 0));
+    const g = !ind.edges ? Infinity : !ind.known ? ind.lastEdge + beatOf(ind) / 2 - t : ind.edges >= 2 ? ind.lastEdge + beatOf(ind) + GUARD_MS - t : Infinity;
+    return Math.max(1, Math.ceil(Math.min(half - (ph % half), g)));
+}
+/** The blink period in use for ind (ms). */
+function beatOf(ind) { return (ind && ind.beatMs) || (ind && ind.fast ? ((ind.periodMs || BLINK_MS) / 2) : ((ind && ind.periodMs) || BLINK_MS)); }
+/**
+ * A flash the arrows shouldn't show on their own: a beat known and no edge for a period and GUARD_MS (the flash the
+ * line expects isn't the car's, yet), or no period ever measured and the lamp's first half over (each flash waits
+ * for its edge: a guess at the period would light up to a third of a period off).
+ */
+function unconfirmed(ind, t) {
+    // (only a car seen sending edges: a second one, or its lamp going off; one that sends its lamp on once and
+    // nothing more is played on its own, as before)
+    if (!ind || !ind.edges || !(ind.edges >= 2 || ind.offs >= 1)) return false;
+    if (!ind.known) return t > ind.lastEdge + beatOf(ind) / 2;
+    return ind.edges >= 2 && t > ind.lastEdge + beatOf(ind) + GUARD_MS;
 }
 /** A key for what viewOf drew: nothing sent while it's the same. */
 const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || '', w.clock || '', w.frost ? 'F' : ''].join('|') : '');
@@ -177,4 +291,4 @@ function draw(cv, w, st) {
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { start, turnOf, lampOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { start, mono, untilChange, fitLine, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };

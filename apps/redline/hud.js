@@ -906,7 +906,9 @@ function start(ctx, src) {
     // edge waited up to 200 ms for the next frame, so the arrows blinked unevenly and late against the cluster's (#323)
     const SIG_FPS = 20;
     let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
-    const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
+    // (sigEdge: a redraw timed for the blink's next on / off, between the HUD's frames)
+    let sigEdge = null;
+    const dropSignals = () => { if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; } if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
     const drawSignals = (playing) => {
         // the driving mode's setup: shown or not, and its look (a mode with another look: the layer made again)
         const pv = placeView(), on = pv.get('hudIndicators') === true && src.indicators;
@@ -916,8 +918,9 @@ function start(ctx, src) {
         // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
         const st = sigLayer && sigLook ? sigLook : want;
         const ex = st.middle === 'frost' && !playing && src.extras ? src.extras() : null;
-        const env = { outside: playing ? -2 : ex && ex.outside };
-        const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), Date.now(), st, env);
+        // (the blink on its own steady clock, HudSignals.mono; the time shown from the wall's)
+        const env = { outside: playing ? -2 : ex && ex.outside, wall: Date.now() };
+        const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), playing ? Date.now() : HudSignals.mono(), st, env);
         if (!w) { if (sigLayer) dropSignals(); return; }
         if (!sigLayer) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
@@ -926,6 +929,12 @@ function start(ctx, src) {
             sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
             sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
+        }
+        // the blink's next on / off redrawn on time, not at the next frame (#323: the measured blink played)
+        const ind = playing ? null : src.indicators(), soon = HudSignals.untilChange(ind, HudSignals.mono(), st);
+        if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; }
+        if (soon !== null && soon < 1000 / fps()) {
+            sigEdge = setTimeout(() => { sigEdge = null; if (shown !== 'tach' || !sigLayer) return; try { drawSignals(false); } catch (e) { log.warn('hud: indicators: ' + (e && e.stack || e)); dropSignals(); } }, soon + 1);
         }
         const key = HudSignals.viewKey(w);
         if (key === sigLast) return;

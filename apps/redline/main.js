@@ -253,7 +253,7 @@ async function runRedline(ctx) {
         // the phone ringing: the HUD tach steps aside for BMW's call card (issue #181)
         const call = Call.start({ log });
         // the turn signals and Auto Hold for the HUD's indicators strip (issue #323, hud-signals.js)
-        const indicators = HudSignals.start({ log });
+        const indicators = HudSignals.start({ log, dataDir: ctx.dataDir });
         const merged = {};
         [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers(), indicators.handlers()].forEach((set) => {
             Object.keys(set).forEach((iface) => { merged[iface] = Object.assign(merged[iface] || {}, set[iface]); });
@@ -784,7 +784,10 @@ async function runRedline(ctx) {
                 HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - HudSignals.SH * sc / 2), iv, st);
                 const on = P.get('hudIndicators') === true;
                 const mid = { hold: 'Auto Hold holding', clock: 'the time', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
-                cv.text(on ? 'A sample: the left turn signal and ' + mid : 'Off: not shown on the HUD', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
+                // the car's own blink period once measured (hud-signals.js), and the blink earlier / later by eye
+                const per = indicators.value().periodMs, measured = per !== HudSignals.BLINK_MS;
+                cv.text(on ? 'A sample: the left turn signal and ' + mid + (measured ? '  \u00b7  your car blinks every ' + per + ' ms' : '') : 'Off: not shown on the HUD', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
+                if (on) stepButtons(cv, t, 242, 254, 'hudIndShift', [['Later', -1], ['Earlier', 1]], (v) => (v === 0 ? 'as the car' : Math.abs(v) + ' ms ' + (v > 0 ? 'early' : 'late')));
                 // shown on the HUD or not, in the preview's corner (the same switch as Gauge > Show > Indicators)
                 switches(cv, t, 60, null, [['Show on HUD', on, () => P.set('hudIndicators', !on)]], 40);
                 // the time's 12 / 24 h (Units) by it, with the time in the middle
