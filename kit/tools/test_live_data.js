@@ -353,6 +353,29 @@ async function main() {
     assert.strictEqual(val('gear', { statusGearSelectionDrive: 7 }).text, 'D3');
     assert.strictEqual(val('gear', { statusGearSelectionDrive: 'P' }).text, 'P');
     assert.strictEqual(val('gear', { statusActualStageDrive: 'D', statusActualGearDrive: 'G4' }, 1).text, 'D4', 'gear from the gearbox status');
+    // the gear the cluster shows (issue #301, a G82 manual): the gear alone, or with the position on an automatic
+    assert.strictEqual(val('gear', { dummy1: '_4_P_GANG', dummy4: 'DUNKELSCHALTUNG__AUS' }, 2).text, '4', 'a manual: the cluster gear');
+    assert.strictEqual(val('gear', { dummy1: 3, dummy4: 4 }, 2).text, 'D3', 'an automatic: D3 as the others give it');
+    assert.strictEqual(val('gear', { dummy1: 15, dummy4: 'R' }, 2).text, 'R');
+    assert.ok(val('gear', { dummy1: 'DUNKELSCHALTUNG', dummy4: 0 }, 2).bad, 'blank: no data');
+    // the gear in the cluster's display data (issue #301, a G82 manual): 3 neutral, 100 first gear ..., a fallback only
+    assert.strictEqual(val('gear', { currentGear: 100 }, 3).text, '1', 'display data 100 = first gear');
+    assert.strictEqual(val('gear', { currentGear: 103 }, 3).text, '4');
+    assert.strictEqual(val('gear', { currentGear: 3 }, 3).text, 'N');
+    assert.ok(val('gear', { currentGear: 0 }, 3).bad && val('gear', { speed: {} }, 3).bad, 'unknown numbers: no data');
+    {
+        const it = SIG.ITEMS.gear, VI = 'de.bmw.infrastructure.VehicleInformation', DDSI = 'de.bmw.infotainment.displaydataserver.DisplayDataServer';
+        const shown = (store) => { const b = SIG.pick(it, store); return b ? SIG.value(it, b.s, b.x.v) : null; };
+        const manual = { [VI + ' DataPowerTrain2']: { v: { statusGearSelectionDrive: 'INITIALISIERUNG' }, t: 1 }, [DDSI + ' functionalLibraryData']: { v: { currentGear: 101 }, t: 2 } };
+        assert.strictEqual(shown(manual).text, '2', 'a manual: the display data gear');
+        manual[VI + ' DataPowerTrain2'] = { v: { statusGearSelectionDrive: 'R' }, t: 3 };
+        assert.strictEqual(shown(manual).text, 'R', 'a manual in reverse: R from the gear selection');
+        manual[VI + ' DataPowerTrain2'].t = 1;
+        assert.strictEqual(shown(manual).text, 'R', 'a readable gear selection wins over the newer display data');
+        const auto = { [VI + ' statusGearboxDrive']: { v: { statusActualStageDrive: 'D', statusActualGearDrive: 'G5' }, t: 1 }, [DDSI + ' functionalLibraryData']: { v: { currentGear: 4 }, t: 9 } };
+        assert.strictEqual(shown(auto).text, 'D5', 'an automatic: its own gear, not the newer display data');
+        assert.strictEqual(shown({ [DDSI + ' functionalLibraryData']: { v: { currentGear: 7 }, t: 9 } }), null, 'only an unknown display number: nothing');
+    }
     assert.strictEqual(val('avgCons1', { consumptionAverage1BC1: 98, statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_L_S_100KM' }).u, 'l/100km');
     assert.strictEqual(val('tripTime', { rideDurationHours: 1, rideDurationMinutes: 5 }).text, '1:05 h');
     assert.ok(val('abs', { qualifierFunctionABS: 0x1234 }).raw, 'unknown scaling: raw');
@@ -623,6 +646,10 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(!/\{[^}]*\bDiag\b[^}]*\}\s*=\s*require\('\.\/kit\/diag'\)/.test(appSrc), 'the app does not import Diag');
     assert.ok(!/require\('\.\/kit\/dids'\)/.test(appSrc), 'nor the DID reader on a full link');
     assert.ok(/new ReadOnlyDiag\(/.test(appSrc), 'the app uses the read-only link');
+    // #293: a unit given up on (asleep before the engine started) is asked again every 30 s and when the engine starts,
+    // the engine unit included (it used to stay "not answering" until a scan)
+    assert.ok(/if \(running\) units\.concat\(\[soloDme, soloSlave\]\)\.forEach\(\(u\) => \{\s*if \(!u \|\| u\.demo \|\| !u\.silent \|\| \(!started && Date\.now\(\) - \(wokenT\[u\.addr\] \|\| 0\) < 30000\)\) return;/.test(appSrc)
+        && /u\.silent = false; link\.wake\(u\.addr\);/.test(appSrc) && /started = running && !wasRunning/.test(appSrc), 'silent units asked again: when the engine starts, then every 30 s while it runs (never with it off)');
 
     console.log('live data tests passed');
 }

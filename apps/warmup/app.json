@@ -2,7 +2,13 @@
   "id": "warmup",
   "title": "Warm-Up",
   "description": "Oil and coolant warm-up calculator (time to ready), ready for harder driving, safe rev limit, turbo cool-down, a cold start counter, and each drive summed up, compared and before / after a change",
-  "version": "1.12.11",
+  "texts": {
+    "zh-CN": {
+      "title": "暖机助手",
+      "description": "根据机油和冷却液温度估算剩余暖机时间，提示何时可提高负荷，并提供安全转速上限、涡轮冷却倒计时和冷启动计数。支持汇总并比较每次行程，以及对比调整前后的数据。"
+    }
+  },
+  "version": "1.12.13",
   "vendor": "custom",
   "loggingId": "OA9A",
   "iconGlyph": "temp",
@@ -10,6 +16,11 @@
   "mguHmi": ["ID7", "ID8"],
   "requires": { "idrive7-renderd": "2.1.15" },
   "signals": {
+    "de.bmw.infrastructure.VehicleCondition": {
+      "_optional": "the car locked and left: the diagnostic link sends nothing, so it can sleep (kit/runtime/condition.js)",
+      "VehicleCondition": "s",
+      "vehicleConditionNoCrc": "s"
+    },
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",

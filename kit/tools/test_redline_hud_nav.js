@@ -357,6 +357,14 @@ ok(lit(draw(C.SAMPLES.left, 'amber'), 0, N.NW).white === 0 && lit(draw(C.SAMPLES
     settings.set('hudNavY', -20); settings.set('hudNavX', -40); await sleep(100);
     ok(cr.layers[imgs[1]].y === 260 && cr.layers[imgs[1]].x === 432, 'Directions left / right and up / down move them');
     settings.set('hudSize', 100); settings.set('hudX', 0); settings.set('hudNavY', 0); settings.set('hudNavX', 0); await sleep(100);
+    // #307 (a Z4's smaller glass: the corner out of sight): Up moves them however far, also where that reaches the tach
+    // (it used to snap back under the tach, so the setting seemed to do nothing)
+    const ys = [0, -20, -40, -80, -120].map((dy) => { settings.set('hudNavY', dy); return Hud.navPlaceOf(settings).y; });
+    ok(ys.every((y, i) => i === 0 || y === ys[0] + [0, -20, -40, -80, -120][i]), 'Directions up / down at the tach\'s default place: every step moves them (' + ys + ')');
+    settings.set('hudNavX', -300); settings.set('hudNavY', -100);
+    const zr = Hud.navPlaceOf(settings);
+    ok(zr.x === 172 && zr.y === 180, 'far left and up: where asked (' + zr.x + ',' + zr.y + ')');
+    settings.set('hudNavY', 0); settings.set('hudNavX', 0); await sleep(100);
 
     // never over or under the tach (rev bar, gear, readouts, grade, arrows: all in its picture) or BMW's speed
     const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));

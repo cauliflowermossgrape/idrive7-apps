@@ -52,6 +52,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python3 kit/tools/build.py live_data --preview-only
+      - run: node kit/tools/test_hmi_language.js
       - run: node kit/tools/test_runtime.js
       - run: node kit/tools/test_carclock.js
       - run: node kit/tools/test_dids.js
@@ -94,6 +96,9 @@ jobs:
       - run: node kit/tools/test_redline_features.js
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js
+      - run: node kit/tools/test_diag_sleep_guard.js
+      - run: node kit/tools/test_edrive_battery_control.js
+      - run: node kit/tools/test_edrive_low_soc.js
       - run: node kit/tools/test_redline_powerbar.js
       - run: node kit/tools/test_redline_powerlog.js
       - run: node kit/tools/test_redline_shareshift.js
@@ -162,6 +167,9 @@ jobs:
       - run: node kit/tools/test_fastkw.js
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js
+      - run: node kit/tools/test_diag_sleep_guard.js
+      - run: node kit/tools/test_edrive_battery_control.js
+      - run: node kit/tools/test_edrive_low_soc.js
       - run: node kit/tools/test_redline_powerbar.js
       - run: node kit/tools/test_redline_powerlog.js
       - run: node kit/tools/test_redline_shareshift.js

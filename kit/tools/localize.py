@@ -34,6 +34,16 @@ def languages():
     return ['en'] + sorted(p.stem for p in LOCALES.glob('*.json') if p.stem != 'en')
 
 
+def discover_hmi_locales():
+    """Discover shared BMW locale descriptors with a corresponding translation catalog."""
+    descriptors = ROOT / 'kit/localization/hmi-locales'
+    return {
+        path.stem: json.loads(path.read_text(encoding='utf-8'))
+        for path in sorted(descriptors.glob('*.json'))
+        if (LOCALES / path.name).is_file()
+    }
+
+
 def load_locale(language):
     if language not in languages():
         raise ValueError('Unknown language: ' + language)

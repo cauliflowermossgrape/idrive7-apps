@@ -29,12 +29,12 @@ const tally = TH.counter(), ok = tally.ok;
 const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
 const declared = {};
 spec.settings.forEach((s) => { if (s.key) declared[s.key] = s; });
-const src = ['hud.js', 'hud-draw.js', 'main.js', 'hud-tyres.js', 'tyres.js'].map((f) => fs.readFileSync(path.join(APP, f), 'utf8')).join('\n');
+const src = ['hud.js', 'hud-draw.js', 'main.js', 'hud-tyres.js', 'tyres.js', 'hud-signals.js'].map((f) => fs.readFileSync(path.join(APP, f), 'utf8')).join('\n');
 const used = {};
 src.replace(/settings\.(?:get|set)\('(hud[A-Za-z]*)'/g, (m, k) => { used[k] = true; return m; });
 src.replace(/on\('(hud[A-Za-z]*)'\)/g, (m, k) => { used[k] = true; return m; });
 Object.keys(used).forEach((k) => ok(declared[k], 'setting ' + k + ' is used but not in app.json'));
-Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup/.test(k) && src.indexOf("'" + k + "'") >= 0,
+Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]/.test(k) && src.indexOf("'" + k + "'") >= 0,
     'setting ' + k + ' is in app.json but never read'));
 
 const settingsOf = (over) => ({
@@ -308,6 +308,165 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         const s = fs.readFileSync(path.join(APP, n), 'utf8');
         ok(!/writeFileSync\([^;]*\.tmp/.test(s) && !/function writeAtomic/.test(s), n + ': its own temp-file write (use files.js writeAtomic)');
     });
+}
+
+/* ---------- a plug-in hybrid with the engine off (issue #321) and the map on the HUD (issue #322) ---------- */
+{
+    // the reporter's Hybrid / Electric setup: Sport's engine readouts still on (oil and water cold, the cold limit,
+    // gearbox) and the electrical ones added; four fit, and the engine's used to take them all
+    const hy = Object.assign({}, optsDefault, { profile: 'hybrid', smartTemps: true, limit: true, oil: true, coolant: true, gearbox: true, hvSoc: true, hvPower: true, hvBar: false, hvTemp: true, hvVolt: true });
+    const xs = { hvSoc: 64, hvKw: -12.4, hvTemp: 21, hvVolt: 352 };
+    const cold = { rpm: 1200, oil: 18, coolant: 20 }, sp = { rpm: 4500, cold: true };
+    let rr = Hud.readoutsFor({ rpm: 1800, oil: 100, coolant: 90 }, 80, null, { rpm: 6500, cold: false }, hy, xs);
+    ok(rr.map((i) => i.label).join() === 'HV CHARGE,HV KW,HV TEMP,HV VOLTS', 'Hybrid / Electric, the engine warm and running: its electrical readouts first (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, null, sp, hy, xs);
+    ok(rr.some((i) => i.label === 'LIMIT'), 'the engine running cold: its warnings keep their place (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, 0, sp, Object.assign({}, hy, { profile: 'sport', boost: true }), Object.assign({ engineOff: true }, xs));
+    ok(!rr.some((i) => /BOOST|OIL|WATER|LIMIT|RPM/.test(i.label)) && rr[0].label === 'HV CHARGE', 'engine off: nothing of the engine\'s, the electrical first (' + rr.map((i) => i.label).join() + ')');
+    rr = Hud.readoutsFor(cold, 41, null, sp, Object.assign({}, hy, { profile: 'sport' }), xs);
+    ok(rr.some((i) => i.label === 'LIMIT') && rr[0].label !== 'HV CHARGE', 'engine running in Sport: as before');
+    // the setup followed
+    const st = (o2) => settingsOf(Object.assign({ hudHybridSeen: true }, o2));
+    ok(Hud.layoutDrive('sport', st(), true) === 'hybrid' && Hud.layoutDrive('sport', st(), false) === 'sport' && Hud.layoutDrive('comfort', st(), false) === 'comfort', 'Auto: Hybrid / Electric\'s while the engine is off, else the mode\'s');
+    ok(Hud.layoutDrive('hybrid', st({ hudLayoutPick: 'engine' }), true) === 'sport' && Hud.layoutDrive('comfort', st({ hudLayoutPick: 'engine' }), true) === 'comfort', 'Engine: never Hybrid / Electric\'s');
+    ok(Hud.layoutDrive('sport', st({ hudLayoutPick: 'electric' }), false) === 'hybrid', 'Electric: always Hybrid / Electric\'s');
+    ok(Hud.layoutDrive('sport', settingsOf(), true) === 'sport', 'a car not known to be a hybrid: its mode');
+    ok(Hud.profileOf(Hud.layoutDrive('sport', st(), true), st()) === 'hybrid', 'and that is the Hybrid / Electric profile');
+    // held: a stop at the lights doesn't swap it
+    const eo = Hud.engineOffTracker(null);
+    ok(eo(true, 1500, 0) === false && eo(true, 0, 100) === false && eo(true, 0, 100 + Hud.ELEC_ON_MS - 1) === false && eo(true, 0, 100 + Hud.ELEC_ON_MS) === true, 'engine off: the electric setup after ' + Hud.ELEC_ON_MS / 1000 + ' s');
+    ok(eo(true, 900, 10000) === true && eo(true, 900, 10000 + Hud.ELEC_OFF_MS) === false, 'running again: the engine setup after ' + Hud.ELEC_OFF_MS / 1000 + ' s');
+    ok(eo(true, 0, 20000) === false && eo(true, 1000, 21000) === false && eo(true, 0, 22000) === false, 'off for less than that: no swap');
+    ok(eo(false, 0, 99999) === false, 'not a hybrid (or the demo): never');
+    // the map on the HUD (Cluster functions): Redline's HUD shows (default), the map on a route, or the map
+    const wm = (v) => settingsOf({ hudWithMap: v });
+    ok(!Hud.yieldsToMap(settingsOf(), true, true), 'default: Redline\'s HUD shows');
+    ok(Hud.yieldsToMap(wm('route'), true, true) && !Hud.yieldsToMap(wm('route'), true, false), 'map on a route: only while one runs');
+    ok(Hud.yieldsToMap(wm('map'), true, false) && !Hud.yieldsToMap(wm('map'), false, true), 'map: whenever the map app is on the HUD, never without it');
+}
+
+/* ---------- the indicators strip under the tach (issue #323) ---------- */
+{
+    const HS = require(path.join(APP, 'hud-signals'));
+    ok(HS.turnOf({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' }) === 'left' && HS.turnOf({ activeFunctionIndicateDirection: 8 }) === 'right'
+        && HS.turnOf({ activeFunctionIndicateDirection: 'WARNBLINKEN_MANUELL' }) === 'both' && HS.turnOf({ activeFunctionIndicateDirection: 'KEINE_FUNKTION' }) === null, 'turn signals by name and number');
+    ok(HS.autoHoldOf({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' }) === 'holding' && HS.autoHoldOf({ statusAutoH: 1 }) === 'on'
+        && HS.autoHoldOf({ statusAutoH: 'AUTOH_NICHT_AKTIVIERT' }) === null && HS.autoHoldOf({ statusAutoH: 3 }) === null, 'Auto Hold: holding, on, off, no value');
+    let t = 1000;
+    const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
+    ok(Object.keys(h).join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement', 'one watch for each of its two interfaces');
+    Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f]), i + ': in app.json'));
+    ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
+    h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+    let w = HS.viewOf(ind.value(), t);
+    ok(w.left && !w.right, 'left: its arrow lit at once');
+    w = HS.viewOf(ind.value(), t + HS.BLINK_MS / 2);
+    ok(w && !w.left && !w.right, 'and dark for the blink\'s other half, the strip still there');
+    ok(HS.viewOf(ind.value(), t + HS.BLINK_MS).left, 'and lit again');
+    // the car's lamp beat (Light.Indicators, the fifth comment on #323): the lit half restarts when the lamp comes on
+    // or on the car's sync, so the arrows keep in step with the cluster; the failed-bulb beat blinks twice as fast
+    const L = h['de.bmw.body.Light'];
+    t += 200; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 - 10).left, 'the lamp lit: the blink starts again from it');
+    t += 300; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t - 300, 'the lamp still lit, no sync: the beat kept');
+    t += 100; L.Indicators({ statusIndicateDirection: 1, statusIndicateDirectionStop: 1, frequencyIndicateDirection: 1 });
+    ok(ind.value().turnAt === t, 'the car\'s sync (by number): restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER' });
+    ok(ind.value().turnAt === t - 330, 'the lamp off: nothing restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'DEFEKT_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && ind.value().fast && HS.viewOf(ind.value(), t + HS.BLINK_MS / 4 + 10).left === false && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 + 10).left, 'lit again: restarted; the failed-bulb beat twice as fast');
+    L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    L.Indicators(null); L.Indicators('x'); L.Indicators({});
+    ok(!ind.value().fast && lines.filter((l) => /indicators: lamp/.test(l)).length >= 4, 'odd values: no harm; each raw value logged once');
+    t = 1000; ind.value().turnAt = t;
+    h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
+    h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
+    ok(lines.filter((l) => /auto hold/.test(l)).length === 1, 'each Auto Hold value logged once');
+    h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'KEINE_FUNKTION' });
+    w = HS.viewOf(ind.value(), t);
+    ok(w && !w.left && !w.right && w.hold === 'holding', 'Auto Hold alone');
+    const cv = new Canvas(HS.SW, HS.SH);
+    const litIn = (x0, x1) => { let n = 0; for (let y = 0; y < HS.SH; y++) for (let x = x0; x < x1; x++) if (cv.d[(y * HS.SW + x) * 4 + 3]) n++; return n; };
+    HS.draw(cv, { left: true, right: false, hold: 'holding' });
+    ok(litIn(0, 40) > 80 && litIn(HS.SW - 40, HS.SW) === 0 && litIn(45, 75) > 80, 'drawn: the left arrow and the A, not the right arrow');
+    ok(HS.viewKey({ left: true, right: false, hold: null }) !== HS.viewKey({ left: false, right: false, hold: null }), 'the blink changes the key (sent), the same frame doesn\'t');
+    // where: under the tach, clear of BMW's speed and the directions' corner, at the default place and moved
+    const over = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    [{}, { hudY: -40 }, { hudY: 60 }, { hudX: 280 }, { hudX: -120 }, { hudSize: 70 }].forEach((pl) => {
+        const st = settingsOf(pl), r = Hud.signalsPlaceOf(st), tach = Hud.placeOf(st);
+        const win = Hud.scene().window, seen = r.x >= win.x && r.y >= win.y && r.x + r.w <= win.x + win.w && r.y + r.h <= win.y + win.h;
+        ok(seen && !over(r, Hud.BMW_SPEED) && !over(r, tach) && !over(r, Hud.navPlaceOf(st)), 'indicators at ' + JSON.stringify(pl) + ': seen, clear of the tach, BMW\'s speed and the directions (' + JSON.stringify(r) + ')');
+    });
+    const r0 = Hud.signalsPlaceOf(settingsOf()), t0 = Hud.placeOf(settingsOf());
+    ok(r0.y === t0.y + t0.h + 2 && Math.abs(r0.x + r0.w / 2 - (t0.x + t0.w / 2)) <= 1, 'default: just under the tach, centred on it');
+    ok(declared.hudIndicators && declared.hudIndicators.default === false, 'off unless switched on');
+    // its look (the second comment on #323): colour, the other arrow, the gap, size and a move
+    const sd = HS.styleOf(settingsOf());
+    ok(sd.colour === 'green' && sd.idle === 'off' && sd.gap === 'normal' && sd.w === HS.SW && sd.size === 100 && sd.x === 0 && sd.y === 0, 'the default look: as 2.1.21 had it');
+    const pxAt = (c, x, y) => { const i = (y * c.w + x) * 4; return [c.d[i], c.d[i + 1], c.d[i + 2], c.d[i + 3]]; };
+    const amber = HS.styleOf(settingsOf({ hudIndColour: 'amber', hudIndIdle: 'grey' }));
+    let c2 = new Canvas(amber.w, HS.SH);
+    HS.draw(c2, { left: true, right: false, turn: 'left', hold: 'holding' }, amber);
+    const lp = pxAt(c2, 14, HS.SH / 2), rp = pxAt(c2, amber.w - 14, HS.SH / 2);
+    ok(lp[3] === 255 && lp[0] > 200 && lp[1] > 140 && lp[2] < 80, 'amber: the blinking arrow amber (' + lp + ')');
+    ok(rp[3] === 255 && rp[0] > 40 && rp[0] < 90 && Math.abs(rp[0] - rp[2]) < 30, 'the other arrow: dim grey (' + rp + ')');
+    HS.draw(c2, { left: false, right: false, turn: 'left', hold: null }, amber);
+    ok(pxAt(c2, 14, HS.SH / 2)[0] > 40, 'the blink\'s dark half: the blinking arrow dim under it, not gone');
+    HS.draw(c2, { left: false, right: false, turn: null, hold: 'on' }, amber);
+    ok(pxAt(c2, 14, HS.SH / 2)[3] === 0, 'no turn signal: no arrows, even with the other arrow on');
+    ok(HS.viewKey({ left: false, right: false, hold: null, turn: 'left' }) !== HS.viewKey(null), 'a dark half with the other arrows shown is still sent');
+    const wide = HS.styleOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 })), rw = Hud.signalsPlaceOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 }));
+    ok(wide.w === 180 && rw.w === 270 && rw.h === 48, 'wide and 150 %: a wider picture, shown bigger (' + JSON.stringify(rw) + ')');
+    ok(HS.styleOf(settingsOf({ hudIndColour: 'pink', hudIndGap: 'x', hudIndSize: 9999 })).colour === 'green' && HS.styleOf(settingsOf({ hudIndSize: 9999 })).size === 200, 'unknown values: the defaults, the size kept in range');
+    // moved by hand: from under the tach, to the glass's top right corner
+    const mv = settingsOf({ hudIndX: 200, hudIndY: -160 }), r1 = Hud.signalsPlaceOf(mv), base = Hud.signalsPlaceOf(settingsOf());
+    ok(r1.x === base.x + 200 && r1.y === base.y - 160, 'moved: from where it goes by itself (' + JSON.stringify(r1) + ')');
+    ok(Hud.signalsPlaceOf(settingsOf({ hudIndX: 400, hudIndY: 300, hudIndSize: 200 })).x + 240 <= 800, 'moved far: kept on the scene');
+    // the middle (the third comment on #323): Auto Hold, the time, a snowflake when cold, or nothing
+    const mid = (m, o) => HS.styleOf(settingsOf(Object.assign({ hudIndMiddle: m }, o)));
+    const holding = { turn: null, hold: 'holding', turnAt: 0 };
+    ok(HS.viewOf(holding, 0, mid('hold')).hold === 'holding' && HS.viewOf(holding, 0, HS.styleOf(settingsOf())).hold === 'holding', 'Auto Hold in the middle: as before, and by default');
+    ok(HS.viewOf(holding, 0, mid('off')) === null && HS.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, 0, mid('off')).hold === null, 'Nothing: only the arrows, Auto Hold never');
+    const t1405 = new Date(2026, 11, 15, 14, 5).getTime();
+    const ck = HS.viewOf(null, t1405, mid('clock'));
+    ok(ck && ck.clock === '14:05' && !ck.left && !ck.hold, 'Time: shown with nothing else on (' + (ck && ck.clock) + ')');
+    ok(HS.viewOf(null, t1405, mid('clock', { hudClockUnit: '12' })).clock === '2:05' && HS.clockOf(new Date(2026, 0, 1, 0, 7).getTime(), true) === '12:07' && HS.clockOf(new Date(2026, 0, 1, 9, 30).getTime(), false) === '09:30', '12 h and 24 h');
+    ok(HS.viewKey(HS.viewOf(null, t1405, mid('clock'))) !== HS.viewKey(HS.viewOf(null, t1405 + 60000, mid('clock'))), 'the next minute: drawn again');
+    ok(mid('clock').w === HS.SW + HS.CLOCK_W && mid('clock', { hudIndGap: 'close' }).w === 100 + HS.CLOCK_W, 'Time: the strip wider by its room');
+    ok(HS.viewOf(null, 0, mid('frost'), { outside: 3 }).frost === true && HS.viewOf(null, 0, mid('frost'), { outside: 3.5 }) === null
+        && HS.viewOf(null, 0, mid('frost'), { outside: null }) === null, 'Snowflake: at ' + HS.FROST_C + ' \u00b0C and colder, nothing warmer or unknown');
+    [['clock', null, { hudIndMiddle: 'clock' }], ['frost', { outside: -1 }, { hudIndMiddle: 'frost' }]].forEach(([m, env, o]) => {
+        const sm = HS.styleOf(settingsOf(o)), cm = new Canvas(sm.w, HS.SH);
+        HS.draw(cm, HS.viewOf(null, t1405, sm, env), sm);
+        let n = 0; for (let y = 0; y < HS.SH; y++) for (let x = 30; x < sm.w - 30; x++) if (cm.d[(y * sm.w + x) * 4 + 3]) n++;
+        let edge = 0; for (let y = 0; y < HS.SH; y++) for (let x = 0; x < 8; x++) if (cm.d[(y * sm.w + x) * 4 + 3]) edge++;
+        ok(n > 60 && edge === 0, m + ': drawn in the middle, nothing at the arrows\' place (' + n + ' px)');
+    });
+    // the fourth comment on #323: the gap applies with the time too (the same room either side as the ring has), and
+    // the time's own colour, white by default
+    const cvs = new Canvas(10, 10), tw = cvs.textWidth('14:05', 22, { font: 'bold', literal: true });
+    ['close', 'normal', 'wide'].forEach((gp) => {
+        const sc = mid('clock', { hudIndGap: gp }), sh = mid('hold', { hudIndGap: gp });
+        const roomClock = (sc.w - 62 - tw) / 2, roomRing = (sh.w - 62 - 23) / 2;
+        ok(Math.abs(roomClock - roomRing) < 2, 'Time, gap ' + gp + ': ' + roomClock.toFixed(1) + ' px either side, as the ring (' + roomRing.toFixed(1) + ')');
+    });
+    const colourAt = (o) => {
+        const sc = mid('clock', o), cm = new Canvas(sc.w, HS.SH);
+        HS.draw(cm, HS.viewOf(null, t1405, sc), sc);
+        let best = null; for (let i = 0; i < cm.d.length; i += 4) if (cm.d[i + 3] === 255 && (!best || cm.d[i] + cm.d[i + 1] + cm.d[i + 2] > best[0] + best[1] + best[2])) best = [cm.d[i], cm.d[i + 1], cm.d[i + 2]];
+        return best;
+    };
+    const cw = colourAt({}), cg = colourAt({ hudIndClockColour: 'arrows' }), cgr = colourAt({ hudIndClockColour: 'grey' });
+    ok(mid('clock').clockColour === 'white' && cw && cw[0] > 230 && cw[1] > 230, 'Time: white by default (' + cw + ')');
+    ok(cg && cg[1] > 200 && cg[0] < 100, 'Time: as the arrows, green (' + cg + ')');
+    ok(cgr && cgr[0] < 170 && cgr[0] > 140, 'Time: grey (' + cgr + ')');
+    ok(declared.hudIndClockColour && declared.hudIndClockColour.default === 'white' && declared.hudIndClockColour.when.hudIndMiddle[0] === 'clock', 'the time\'s colour: a setting, shown with the time in the middle');
+    ok(/key === 'hudClockUnit'/.test(require('fs').readFileSync(require('path').join(__dirname, '../../apps/redline/hud.js'), 'utf8')), '12 / 24 h: the strip drawn again');
+    const sizes = declared.hudIndSize.steps;
+    ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
+    ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');
+    ['hudIndMiddle', 'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
 }
 
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */
@@ -765,6 +924,12 @@ function electricalChecks() {
     // never another app's files: no /tmp, no file reads
     const src = fs.readFileSync(path.join(APP, 'electrical.js'), 'utf8');
     ok(!/\/tmp|require\('fs'\)|readFile/.test(src), 'electrical: reads the car, never another app\'s files');
+
+    // the power read rate (setting hvPowerRate, Advanced): 1, 2 or 4 a second, 2 unless set, a change counted at the next turn
+    const rateOf = (v) => new Electrical({ log: { info() {}, warn() {} }, settings: { get: (k) => (k === 'hvPowerRate' ? v : undefined) } }, () => null).pollMs();
+    ok(rateOf(1) === 1000 && rateOf(2) === 500 && rateOf(4) === 250 && rateOf(undefined) === 500 && rateOf(10) === 500 && rateOf('x') === 500, 'electrical: power reads 1, 2 or 4 a second, else 2');
+    const rs = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')).settings.find((x) => x.key === 'hvPowerRate');
+    ok(rs && rs.default === 2 && rs.steps.join() === '1,2,4' && rs.when.advanced && rs.when.hudHybridSeen, 'electrical: the setting, Advanced, 2 a second by default, only with a hybrid battery');
 
     // decoders
     const D = Electrical.decode;

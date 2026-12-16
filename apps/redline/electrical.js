@@ -72,7 +72,8 @@ const HV_V = [
 const HV_A = [{ ecu: SME, did: 'DD69', bytes: 4, factor: 0.01, signed: true, min: -800, max: 800, timeoutMs: 600 }];
 const POWER_SIGN = -1;                // eDrive's powerSign: kW = V x A / 1000 x -1 (+ = the battery gives power)
 const VOLT_TIMEOUT_MS = 1500, PROBE_TIMEOUT_MS = 1500;
-const POLL_MS = 500;                  // HV power; the charge and the 12 V every SLOW_MS
+const POLL_MS = 500;                  // HV power (setting hvPowerRate: 1, 2 or 4 a second); the charge and the 12 V every SLOW_MS
+const RATES = [1, 2, 4];
 const SLOW_MS = 5000, V12_MS = 2000, FAIL_RETRY_MS = 60000;
 const STALE_MS = 3000, SLOW_STALE_MS = 20000, RANK = { ok: 0, new: 1, nrc: 2, bad: 2, none: 3 };
 // the car sends these signals on change only: a steady 12 V charge or pack temperature is sent once and then
@@ -145,6 +146,12 @@ class Electrical {
     /** true once this car has shown a high-voltage battery (kept across restarts). */
     hybrid() { return !!(this.settings && this.settings.get('hudHybridSeen')); }
 
+    /** A turn this often (setting hvPowerRate, reads a second; POLL_MS unless 1, 2 or 4), read at each turn: a change counts at once. */
+    pollMs() {
+        const r = Number(this.settings && this.settings.get('hvPowerRate'));
+        return RATES.includes(r) ? Math.round(1000 / r) : POLL_MS;
+    }
+
     _seen(why) {
         if (this.hybrid() || !this.settings) return;
         this.settings.set('hudHybridSeen', true);
@@ -215,13 +222,14 @@ class Electrical {
             // a new start (the HUD back on, the next drive): the units it asks are asked again, even if the link
             // gave up on them while they slept
             this._wake(V12_ECUS.concat([SME]));
-            this.timer = setInterval(() => this._poll(), POLL_MS);
+            const next = () => { this.timer = setTimeout(() => { if (!this.timer) return; this._poll(); next(); }, this.pollMs()); };
+            next();
             this._poll();
         } catch (e) { this.log.warn('electrical: ' + (e && e.message || e)); }
     }
 
     // a turn still running (a 12 V search) stops asking too: the link is shared, and the HUD is off (2026-11-10 review)
-    stop() { if (this.timer) clearInterval(this.timer); this.timer = null; this.gen++; }
+    stop() { if (this.timer) clearTimeout(this.timer); this.timer = null; this.gen++; }
 
     /** Let the link ask these units again (it stops after 5 misses in a row, until woken). */
     _wake(ecus) {

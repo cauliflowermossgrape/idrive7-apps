@@ -61,7 +61,7 @@ const formatSignature = (sig) => sig.map((p) => p[0] + '=' + hx(p[1])).join(',')
 
 class CancelHold {
     /** opts: { fire: () => Promise, armed: () => bool (xDrive control on), window: () => bool (ignition on and
-     *  stationary), now?, link? (ReadOnlyDiag-like), setTimer? } */
+     *  stationary), quiet?: () => bool (skip this poll), now?, link? (ReadOnlyDiag-like), setTimer? } */
     constructor(ctx, opts) {
         this.ctx = ctx;
         this.log = ctx.log;
@@ -69,6 +69,7 @@ class CancelHold {
         this.fire = opts.fire;
         this.armed = opts.armed || (() => true);
         this.window = opts.window || (() => true);
+        this.quiet = opts.quiet || (() => false);   // another request of this app is out: skip this poll
         this.paused = false;            // the setting is on but the ignition is off or the car moves
         this.now = opts.now || (() => Date.now());
         this.link = opts.link || null;
@@ -135,7 +136,7 @@ class CancelHold {
 
     /** One 22 D0 81 to the BDC; the reply drives learning and the hold. */
     async poll() {
-        if (this.polling || this.supported === false || !this.active()) return;
+        if (this.polling || this.supported === false || !this.active() || this.quiet()) return;
         this.polling = true;
         try {
             const link = await this._link();

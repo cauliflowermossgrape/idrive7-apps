@@ -3760,3 +3760,59 @@ Intake air temperature sensor: Short to B+	흡기 온도 센서: B+ 단락
 BDC: LED GEN2: Headlight temperature too high	BDC: LED GEN2: 헤드라이트 온도 너무 높음
 Head unit: Bluetooth/Wi-Fi aerial 1: Disconnected line	헤드 유닛: 블루투스/Wi-Fi 안테나 1: 단선
 KAFAS: camera calibration missing	KAFAS: 카메라 보정 없음
+# 2026-12 upstream: QR log, Ambient config (G11 lights, IterioDev Comfort, lever start), Live Data
+(transfer case)	(트랜스퍼 케이스)
+QR log	QR 로그
+The app's log as codes to photograph	앱 로그를 사진 찍을 코드로 보기
+Take a photo of every page and add	모든 페이지를 사진으로 찍어
+the photos to your issue on GitHub.	GitHub 이슈에 첨부하세요.
+The newest lines are on page 1.	최신 줄은 1페이지에 있습니다.
+Too hard to scan? Try Size: Large.	인식이 잘 안 되나요? 크기: 크게로 바꿔 보세요.
+Large: easiest to scan, more pages.	크게: 인식이 가장 쉽고 페이지가 늘어납니다.
+Small: more text per code, hold the phone steady.	작게: 코드마다 글자가 많으니 휴대전화를 흔들리지 않게 드세요.
+Size:	크기:
+Small	작게
+Driver front door line 2	운전석 앞문 라인 2
+Driver rear door line 2	운전석 뒤문 라인 2
+Passenger front door line 2	조수석 앞문 라인 2
+Passenger rear door line 2	조수석 뒤문 라인 2
+Driver front door top	운전석 앞문 위
+Driver front door middle	운전석 앞문 가운데
+Driver front door bottom	운전석 앞문 아래
+Driver rear door top	운전석 뒤문 위
+Driver rear door bottom	운전석 뒤문 아래
+Passenger front door top	조수석 앞문 위
+Passenger front door middle	조수석 앞문 가운데
+Passenger front door bottom	조수석 앞문 아래
+Passenger rear door top	조수석 뒤문 위
+Passenger rear door bottom	조수석 뒤문 아래
+Dash top driver	대시보드 위 운전석
+Dash bottom driver	대시보드 아래 운전석
+Dash top centre	대시보드 위 중앙
+Dash bottom centre	대시보드 아래 중앙
+Dash top passenger	대시보드 위 조수석
+Dash bottom passenger	대시보드 아래 조수석
+Another ambient app is running	다른 앰비언트 앱 실행 중
+On in the car: one colour on all lights	차량에 적용 중: 모든 조명 한 가지 색
+Turn glow	방향등 빛
+Door red	도어 빨간색
+Not available	사용할 수 없음
+Lamps:	램프:
+high beam channel	상향등 채널
+high beam not learned yet	상향등 아직 학습 안 됨
+Looking for the headlights' lamp control...	헤드라이트 램프 제어를 찾는 중...
+Flash length (tap to change)	깜빡임 길이 (눌러서 변경)
+Lever start: Off	레버로 시작: 끔
+Lever start: On	레버로 시작: 켬
+Lever start: quick flashes	레버로 시작: 빠른 깜빡임
+Lever start: flash the high beam	레버로 시작: 주차 중 상향등을
+times quickly while parked to start it. Hold the stalk on to stop it.	번 빠르게 깜빡이면 시작합니다. 레버를 켠 채로 유지하면 멈춥니다.
+IterioDev's Comfort tool is running: it writes the ambient lights too, so the colours jump between the two apps	IterioDev의 Comfort 도구가 실행 중입니다: 앰비언트 조명도 바꾸므로 두 앱 사이에서 색이 왔다 갔다 합니다
+IterioDev's Comfort tool is no longer running	IterioDev의 Comfort 도구가 더 이상 실행되지 않습니다
+IterioDev's Comfort tool is running and its settings cannot be read: it may write the ambient lights too, so this app stands aside	IterioDev의 Comfort 도구가 실행 중이고 설정을 읽을 수 없습니다: 앰비언트 조명도 바꿀 수 있어 이 앱은 물러납니다
+IterioDev's Comfort tool writes the ambient lights (its own colour or its drive-mode colours are on), so the colours jump between the two apps	IterioDev의 Comfort 도구가 앰비언트 조명을 바꿉니다(자체 색이나 주행 모드 색이 켜짐). 그래서 두 앱 사이에서 색이 왔다 갔다 합니다
+IterioDev's Comfort tool no longer writes the ambient lights	IterioDev의 Comfort 도구가 더 이상 앰비언트 조명을 바꾸지 않습니다
+IterioDev's Comfort tool has its ambient colour on and changes the same lights, so Ambient config has stopped changing them. Turn its colour and its drive-mode colours off in IterioDev's Ambient Light app (the seats keep working), or uninstall Comfort in the Store (Installed, Head-unit tools, Comfort).	IterioDev의 Comfort 도구가 앰비언트 색을 켜 두고 같은 조명을 바꾸고 있어 앰비언트 설정은 조명 변경을 멈췄습니다. IterioDev의 Ambient Light 앱에서 자체 색과 주행 모드 색을 끄거나(시트 기능은 계속 작동합니다), Store에서 Comfort를 제거하세요(Installed, Head-unit tools, Comfort).
+Misfires, all cylinders	실화, 전체 실린더
+Misfires, cylinder	실화, 실린더
+Gear (display data)	기어 (표시 데이터)

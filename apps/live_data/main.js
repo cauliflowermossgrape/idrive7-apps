@@ -58,6 +58,7 @@ const { Recorder, play } = require('./kit/record');
 const { fitText } = require('./kit/text-layout');
 const { ReadOnlyDiag, MAX_DIDS } = require('./kit/readonly-diag');
 const { hex, NRC } = require('./kit/diag');
+const { watchCondition } = require('./kit/condition');
 const { decode, format, split, SIZE } = require('./kit/sgbd');
 const { ECU } = require('./kit/ecus');
 const pack = require('./kit/pack');
@@ -226,15 +227,29 @@ mgu.run({
                 relayout();
             }, () => { cylPending = false; });
         }
-        let slaveWokenT = 0;
+        const wokenT = {};
+        let wasRunning = false, carState;
+        // the car's own state (both copies): the ignition on (diagnosis, standing: 7 and up) counts as on below
+        watchCondition(ctx.signals, log, (n) => { carState = n; });
         setInterval(() => {
             try {
                 if (!useDemo() && link.available) twin.detect().then(twinCheck, () => {});
                 twinCheck();
                 cylCheck();
-                // the second unit without a scan, given up on after misses in a row (asleep while the ignition came
-                // on): asked again every 30 s, as a scan would (the master's own unit is woken by a scan)
-                if (soloSlave && soloSlave.silent && Date.now() - slaveWokenT > 30000) { slaveWokenT = Date.now(); soloSlave.silent = false; link.wake(0x13); changed(); }
+                // a unit given up on after misses in a row (asleep while the ignition came on, or before the engine
+                // started): asked again at once when the engine starts or the ignition comes on, then every 30 s while
+                // it runs or the ignition is on (diagnosis, standing). Never with both off: requests to a car that is
+                // going to sleep could keep it awake (a parked car's sleep errors in the body module). Waking only lets
+                // it be asked: the reads themselves still happen only while a page, the widget or the trip computer
+                // wants them (#293: the engine unit stayed "not answering" with the engine running, until a scan)
+                const running = engineOn() || carState >= 7, started = running && !wasRunning;
+                wasRunning = running;
+                if (running) units.concat([soloDme, soloSlave]).forEach((u) => {
+                    if (!u || u.demo || !u.silent || (!started && Date.now() - (wokenT[u.addr] || 0) < 30000)) return;
+                    if (started || !wokenT[u.addr]) log.info('unit ' + hex(u.addr) + ': asked again ' + (started ? '(the engine started or the ignition came on)' : '(then every 30 s while it doesn\'t answer)'));
+                    wokenT[u.addr] = Date.now(); u.silent = false; link.wake(u.addr);
+                    changed();
+                });
             } catch (e) { log.warn('engine units: ' + e); }
         }, 5000);
         /** the second engine unit (0x13) of a twin-unit engine, scanned or not; null on any other car and on demo data */
@@ -465,6 +480,10 @@ mgu.run({
         // a signal shown without details: one whose scaling is known (raw numbers only with the details)
         const sigListed = (it) => details() || !it.raw;
 
+        const GEAR_PROBE = { 'de.bmw.infotainment.displaydata.DisplayDataServer2 functionalLibraryData': 'gear',
+            'de.bmw.infotainment.displaydataserver.DisplayDataServer functionalLibraryData': 'currentGear' };
+        const gearSeen = {};
+        let gearLogs = 0;
         function sigFeed(i, f, v, demo) {
             if (!v || typeof v !== 'object') return;
             const t = Date.now(), key = i + ' ' + f;
@@ -472,6 +491,9 @@ mgu.run({
             else {
                 // the first of each field to the log: what the car really sends (enum names or numbers ...)
                 if (!sigLast[key]) log.info('signal ' + SIG.short(i) + '.' + f + ': ' + JSON.stringify(v).slice(0, 400));
+                // the cluster's display gear (#301): its every new number, which the 400 characters above cut off
+                const gm = GEAR_PROBE[key];
+                if (gm && v[gm] !== gearSeen[key] && gearLogs < 60) { gearSeen[key] = v[gm]; gearLogs++; log.info('display gear: ' + SIG.short(i) + '.' + gm + ' = ' + JSON.stringify(v[gm]) + ' with ' + JSON.stringify({ speed: v.speed, rpm: v.rpm !== undefined ? v.rpm : v.pointerPositionRevolution })); }
                 sigLast[key] = { v, t }; sigAny = true;
             }
             if (f === 'statusInjectionVolume') (demo ? demoFlow : flow).feed(v.injectionVolumeFuelEngine, t);
@@ -558,8 +580,7 @@ mgu.run({
                 });
             }
             const store = sigDemo() ? sigDemoLast : sigLast;
-            let best = null;
-            SIG.sourcesOf(it).forEach((s) => { const x = store[s.i + ' ' + s.f]; if (x && (!best || x.t > best.x.t)) best = { s, x }; });
+            const best = SIG.pick(it, store);
             return best ? SIG.value(it, best.s, best.x.v) : null;
         }
         /** what a signal shows: { text, dim } */
@@ -701,10 +722,9 @@ mgu.run({
         /** a car signal as the car sent it (never the demo's), null when none came (or it is older than maxAge) */
         function realValue(id, maxAge) {
             const it = SIG.ITEMS[id];
-            let best = null;
-            SIG.sourcesOf(it).forEach((src) => { const x = sigLast[src.i + ' ' + src.f]; if (x && (!best || x.t > best.x.t)) best = { src, x }; });
+            const best = SIG.pick(it, sigLast);
             if (!best || (maxAge && Date.now() - best.x.t > maxAge)) return null;
-            const v = SIG.value(it, best.src, best.x.v);
+            const v = SIG.value(it, best.s, best.x.v);
             return v && !v.bad ? v : null;
         }
         const engineOn = () => { const r = realValue('running'); return !!r && (r.text === 'running' || r.text === 'starting'); };

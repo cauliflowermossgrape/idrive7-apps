@@ -2,6 +2,12 @@
   "id": "brake_test",
   "title": "Brake Test",
   "description": "100-0 and 200-0 braking distance, peak decel and brake-fade tracking",
+  "texts": {
+    "zh-CN": {
+      "title": "制动测试",
+      "description": "记录从 100 或 200 km/h 制动至停车的距离、峰值减速度，并跟踪制动衰退。"
+    }
+  },
   "version": "1.5.34",
   "vendor": "custom",
   "loggingId": "OA99",
