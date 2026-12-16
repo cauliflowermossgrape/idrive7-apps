@@ -337,8 +337,8 @@ At most four readouts fit the row; past that the last one gives way.
 
 | Setting | Values |
 |---|---|
-| Size | 40–130 %, scaled about the top centre |
-| Position left / right, up / down | px (left to −120, right to +280; up to −120, so Minimal's lights can sit over BMW's own rev gauge, down to +220, so a small tach fits the glass's bottom right corner); moves the layer only. HUD looks → Place warns when the tach reaches outside the part of the glass you see (as measured on one car by [bimmer-lab](https://github.com/bimmer-lab/apps), `shared/visible.js`, MIT) |
+| Size | 40–200 % (200 %: the whole width of the HUD picture), scaled about the top centre |
+| Position left / right, up / down | px (left to −120, right to +280; up to −140 (the top of the HUD picture), so Minimal's lights can sit over BMW's own rev gauge, down to +220, so a small tach fits the glass's bottom right corner); moves the layer only. HUD looks → Place warns when the tach reaches outside the part of the glass you see (as measured on one car by [bimmer-lab](https://github.com/bimmer-lab/apps), `shared/visible.js`, MIT) |
 | Frame rate | 10 / 20 / 30 fps (20); see [Performance](#performance) |
 
 ### Directions (experimental)

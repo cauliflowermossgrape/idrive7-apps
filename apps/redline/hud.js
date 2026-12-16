@@ -157,11 +157,13 @@ function reactionMs(flash, rpm) {
 /** Where the tach image shows in the HUD's scene (SCENE), from the size and position settings. */
 function placeOf(settings) {
     // (smaller, further right and further down since 2.0.27: a small tach in the glass's bottom right corner)
-    // 100 % is the scene's own size for the tach (iDrive 8's small HUD: as wide as it), never more than all of it
-    const k = Math.min(clamp(numOf(settings, 'hudSize', 100), 40, 140) / 100 * SCENE.fit, SCENE.w / IW, SCENE.h / IH);
+    // 100 % is the scene's own size for the tach (iDrive 8's small HUD: as wide as it), never more than all of it;
+    // up to 200 % (the scene's width) and Position up to -140 (the scene's top) since 2.1.26 (#325: the shift lights
+    // alone, as big and as high as a G80's over the car's own rpm bar)
+    const k = Math.min(clamp(numOf(settings, 'hudSize', 100), 40, 200) / 100 * SCENE.fit, SCENE.w / IW, SCENE.h / IH);
     const w = Math.round(IW * k), h = Math.round(IH * k);
     const x = Math.round((SCENE.w - IW) / 2) + Math.round((IW - w) / 2) + clamp(numOf(settings, 'hudX', 0), -120, 280);
-    const y = SCENE.baseY + clamp(numOf(settings, 'hudY', 0), -120, 220);
+    const y = SCENE.baseY + clamp(numOf(settings, 'hudY', 0), -140, 220);
     return { x: clamp(x, 0, SCENE.w - w), y: clamp(y, 0, SCENE.h - h), w: w, h: h };
 }
 
@@ -287,7 +289,9 @@ const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hud
     'hudShowTyres', 'hudShowFuel', 'hudShowBattSoc', 'hudShowBattVolt', 'hudShowHvSoc', 'hudShowHvPower', 'hudShowHvBar', 'hudShowHvTemp', 'hudShowHvVolt',
     'hudChip', 'hudKnockWarn', 'hudLaunch', 'hudPeak', 'hudShake',
     // size and place: a setup of its own can sit elsewhere (2026-11-10: a small one in a corner for Comfort)
-    'hudSize', 'hudX', 'hudY'];
+    'hudSize', 'hudX', 'hudY',
+    // the indicators strip, shown or not and its look (#323, 2026-12-16: Comfort's own, as the rest of a setup)
+    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'];
 /*
  * The setups besides Sport: Comfort (Comfort / Eco Pro, Adaptive) and, on a car known to be a plug-in hybrid
  * (hudHybridSeen), Hybrid (its Hybrid, Electric and battery modes; 2026-11-10: a hybrid's everyday mode, where its
@@ -904,18 +908,21 @@ function start(ctx, src) {
     let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
     const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
     const drawSignals = (playing) => {
-        const on = settings.get('hudIndicators') === true && src.indicators;
+        // the driving mode's setup: shown or not, and its look (a mode with another look: the layer made again)
+        const pv = placeView(), on = pv.get('hudIndicators') === true && src.indicators;
         if (!on) { if (sigLayer) dropSignals(); return; }
+        const want = HudSignals.styleOf(pv);
+        if (sigLayer && sigLook && JSON.stringify(want) !== JSON.stringify(sigLook)) dropSignals();
         // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
-        const st = sigLook || HudSignals.styleOf(settings);
+        const st = sigLayer && sigLook ? sigLook : want;
         const ex = st.middle === 'frost' && !playing && src.extras ? src.extras() : null;
         const env = { outside: playing ? -2 : ex && ex.outside };
         const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0 } : src.indicators(), Date.now(), st, env);
         if (!w) { if (sigLayer) dropSignals(); return; }
         if (!sigLayer) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
-            sigLook = HudSignals.styleOf(settings);
-            const r = signalsPlaceOf(placeView(), sigLook);
+            sigLook = want;
+            const r = signalsPlaceOf(pv, sigLook);
             sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
             sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
@@ -1386,6 +1393,7 @@ function start(ctx, src) {
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
         // the indicators' look: their layer made again (its size, place and colours) with the next frame
         if (/^hudInd/.test(key) || key === 'hudClockUnit') { dropSignals(); return; }
+        // (a setup's own indicators look, in hudComfortSetup / hudHybridSetup: drawSignals sees it change)
         if (HUD_KEYS.indexOf(key) < 0 && shown !== 'test') { first = true; return; }
         if (shown === 'test' && key !== 'hud') shown = '';         // redraw the pattern with the tach moved
         apply();

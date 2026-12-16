@@ -779,21 +779,21 @@ async function runRedline(ctx) {
             if (studio.panel === 'tyres' && !tyres.seen()) studio.panel = 'look';
             if (studio.panel === 'indicators') {
                 // the INDICATORS tab: the strip three times its size, a sample (left turn signal, Auto Hold holding)
-                const st = HudSignals.styleOf(settings), sc = 3;
+                const st = HudSignals.styleOf(P), sc = 3;
                 const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 });
                 HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - HudSignals.SH * sc / 2), iv, st);
-                const on = settings.get('hudIndicators') === true;
+                const on = P.get('hudIndicators') === true;
                 const mid = { hold: 'Auto Hold holding', clock: 'the time', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
                 cv.text(on ? 'A sample: the left turn signal and ' + mid : 'Off: not shown on the HUD', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
                 // shown on the HUD or not, in the preview's corner (the same switch as Gauge > Show > Indicators)
-                switches(cv, t, 60, null, [['Show on HUD', on, () => settings.set('hudIndicators', !on)]], 40);
+                switches(cv, t, 60, null, [['Show on HUD', on, () => P.set('hudIndicators', !on)]], 40);
                 // the time's 12 / 24 h (Units) by it, with the time in the middle
                 if (st.middle === 'clock') {
                     G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
                     // and its colour: white, grey or the arrows' (a tap: the next one)
                     const CC = [['white', 'Time: white'], ['grey', 'Time: grey'], ['arrows', 'Time: as arrows']];
                     const ci = Math.max(0, CC.findIndex((c) => c[0] === st.clockColour));
-                    G.button(cv, t, 440, 60, 190, 40, CC[ci][1], () => { settings.set('hudIndClockColour', CC[(ci + 1) % CC.length][0]); return render(); }, { key: 'studio_clock_colour' });
+                    G.button(cv, t, 440, 60, 190, 40, CC[ci][1], () => { P.set('hudIndClockColour', CC[(ci + 1) % CC.length][0]); return render(); }, { key: 'studio_clock_colour' });
                 }
             } else if (studio.panel === 'tyres') {
                 const w = HudTyres.widgetOf(settings), live = tyres.value();
@@ -903,8 +903,8 @@ async function runRedline(ctx) {
                     ['Rev bar', o.bar, () => P.set('hudShowBar', !o.bar)],
                     ['Gear', o.gear, () => P.set('hudShowGear', !o.gear)],
                     ['Gear mode', o.mode, () => P.set('hudShowMode', !o.mode)],
-                    // the turn signals and Auto Hold under the tach (issue #323): every setup's
-                    ['Indicators', settings.get('hudIndicators') === true, () => settings.set('hudIndicators', settings.get('hudIndicators') !== true)],
+                    // the turn signals and Auto Hold under the tach (issue #323): this setup's
+                    ['Indicators', P.get('hudIndicators') === true, () => P.set('hudIndicators', P.get('hudIndicators') !== true)],
                 ]);
                 choiceRow(cv, t, R2, 'Unlit', 'hudUnlit', o.dim ? 'dim' : 'hidden', [['dim', 'Dim'], ['hidden', 'Hidden']], o.style === 'vfd', RX, 150);
             } else if (studio.panel === 'readouts' && studio.readouts === 'electric') {
@@ -991,10 +991,11 @@ async function runRedline(ctx) {
          * arrows, the size, and a move from where the strip goes by itself (0: automatic).
          */
         function indicatorRows(cv, t, R1, R2) {
-            const st = HudSignals.styleOf(settings), on = settings.get('hudIndicators') === true;
+            // the setup being edited (Sport's, Comfort's or Hybrid's own: #323)
+            const P = studio.P || settings, st = HudSignals.styleOf(P), on = P.get('hudIndicators') === true;
             const seg = (label, lx, x, w, y, key, cur, options, disabled) => {
                 cv.text(label, lx, y + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
-                G.segment(cv, t, x, y, w, 40, options.map((op) => ({ label: op[1], run: () => { settings.set(key, op[0]); return render(); },
+                G.segment(cv, t, x, y, w, 40, options.map((op) => ({ label: op[1], run: () => { P.set(key, op[0]); return render(); },
                     on: op[0] === cur, busy: disabled, key: 'studio_' + key + '_' + op[0] })));
             };
             // (Show on HUD: the switch in the preview's corner)

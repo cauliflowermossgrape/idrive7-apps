@@ -34,7 +34,7 @@ const used = {};
 src.replace(/settings\.(?:get|set)\('(hud[A-Za-z]*)'/g, (m, k) => { used[k] = true; return m; });
 src.replace(/on\('(hud[A-Za-z]*)'\)/g, (m, k) => { used[k] = true; return m; });
 Object.keys(used).forEach((k) => ok(declared[k], 'setting ' + k + ' is used but not in app.json'));
-Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]/.test(k) && src.indexOf("'" + k + "'") >= 0,
+Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]|hudIndicators/.test(k) && src.indexOf("'" + k + "'") >= 0,
     'setting ' + k + ' is in app.json but never read'));
 
 const settingsOf = (over) => ({
@@ -463,6 +463,17 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(cgr && cgr[0] < 170 && cgr[0] > 140, 'Time: grey (' + cgr + ')');
     ok(declared.hudIndClockColour && declared.hudIndClockColour.default === 'white' && declared.hudIndClockColour.when.hudIndMiddle[0] === 'clock', 'the time\'s colour: a setting, shown with the time in the middle');
     ok(/key === 'hudClockUnit'/.test(require('fs').readFileSync(require('path').join(__dirname, '../../apps/redline/hud.js'), 'utf8')), '12 / 24 h: the strip drawn again');
+    // the sixth comment on #323: Comfort's own indicators (shown or not, and their look), Sport's kept
+    {
+        const store = { hudIndColour: 'green', hudIndicators: true, hudComfortMode: 'own' }, base = settingsOf(store);
+        const ps = { get: base.get, set: (k, v) => { store[k] = v; } };
+        const cv2 = Hud.profileView(ps, 'comfort');
+        cv2.set('hudIndColour', 'blue'); cv2.set('hudIndGap', 'close'); cv2.set('hudIndicators', false);
+        const sp = Hud.profileView(ps, 'sport');
+        ok(HS.styleOf(cv2).colour === 'blue' && HS.styleOf(cv2).gap === 'close' && cv2.get('hudIndicators') === false
+            && HS.styleOf(sp).colour === 'green' && HS.styleOf(sp).gap === 'normal' && sp.get('hudIndicators') === true, 'indicators: Comfort\'s own look and switch, Sport\'s kept');
+        ok(['hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].every((k) => Hud.PROFILE_KEYS.indexOf(k) >= 0), 'indicators: every setting a setup\'s own');
+    }
     const sizes = declared.hudIndSize.steps;
     ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
     ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');
@@ -678,6 +689,9 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         'place: down to 40 %, right to +280, down to +220 (and no further)');
     // Minimal's dots can go up over BMW's own ramp (2026-11-10, an X3 M40i): Up reaches -120, and the empty top of its
     // picture isn't counted as off the glass
+    // #325: bigger (up to 200 %: the scene's whole width) and higher (-140: the scene's top)
+    ok(at({ hudSize: 200 }).w === 800 && at({ hudSize: 200 }).x === 0 && at({ hudSize: 250 }).w === 800 && at({ hudY: -140 }).y === 0 && at({ hudY: -200 }).y === 0
+        && declared.hudSize.steps.slice(-1)[0] === 200 && declared.hudY.steps[0] === -140, 'place: up to 200 % and -140 (' + JSON.stringify(at({ hudSize: 200, hudY: -140 })) + ')');
     ok(at({ hudY: -120 }).y === 20 && Hud.outsideGlass(at({ hudY: -60 }), 'minimal').top === 11 && Hud.outsideGlass(at({ hudY: -40 }), 'minimal').top === undefined, 'place: Minimal up to -120, only its empty top (above the D / S / M letter) not counted off the glass');
     // reaction time: a slow climb takes the lead as asked; a fast one only the 800 rpm it really had
     ok(Hud.reactionMs({ rate: 1000, target: 6000, lead: 300 }, 6000) === 300, 'reaction: on time at 1000 rpm/s');
