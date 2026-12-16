@@ -27,7 +27,7 @@ const Engine = require('./kit/engine');
 const { GearGuess, selectionOf } = require('./kit/car');
 const { Diag } = require('./kit/diag');
 const { DidReader } = require('./kit/dids');
-const { Tpms, decodeBlock, decodeLife, decodeStatus } = require('./tpms');
+const { Tpms } = require('./tpms');
 const TwinDme = require('./kit/twin_dme');
 const { watchCondition } = require('./kit/condition');
 
@@ -657,64 +657,10 @@ mgu.run({
             live.lmvFront = v; lmvAt = Date.now(); lastCar = lmvAt;
             if (v > 20) markAwd();                    // torque going to the front axle
         }
-        /** Temporary TPMS trace: one line per read so a driving test keeps the full time series. */
-        function logTpmsTrace(step, r, error) {
-            try {
-                const ts = new Date().toISOString();
-                if (arguments.length >= 3) {
-                    log.info('tpms trace: ts=' + ts + ' step=' + step + ' result=error error='
-                        + JSON.stringify(String(error && error.message || error)));
-                    return;
-                }
-                if (!r) { log.info('tpms trace: ts=' + ts + ' step=' + step + ' result=null'); return; }
-                const head = 'tpms trace: ts=' + ts + ' step=' + step + ' kind=' + r.kind + ' did=' + r.did
-                    + ' ok=' + r.ok + ' len=' + (r.bytes ? r.bytes.length : 0);
-                if (!r.ok) { log.info(head + ' why=' + JSON.stringify(r.why || '')); return; }
-                const b = Array.isArray(r.bytes) ? r.bytes : [];
-                if (r.kind === 'block') {
-                    const d = decodeBlock(b);
-                    log.info(head + ' ' + JSON.stringify(d ? {
-                        id: d.id, position: d.position,
-                        pressureRaw: d.pressureRaw, pressure: d.pressureBar,
-                        tempRaw: d.tempRaw, temperature: d.tempC,
-                        goodTelegrams: d.goodTelegrams, yield: d.yield, rssi: d.rssi,
-                        remainingLife: d.remainingLife, electronics: d.electronics,
-                        hardWarning: d.hardWarning, posChanged: d.posChanged, noTelegram: d.noTelegram,
-                        maker: d.maker, sendMode: d.sendMode, type: d.telegramType,
-                    } : null));
-                } else if (r.kind === 'life') {
-                    const g = decodeLife(b);
-                    log.info(head + ' ' + JSON.stringify(g && g.map((x) => ({
-                        id: x.id, pressureRaw: x.pressureRaw, pressureBar: x.pressureBar,
-                        remainingLife: x.remainingLife, rxCounter: x.rxCounter, rxInvalid: x.rxInvalid,
-                    }))));
-                } else if (r.kind === 'status') {
-                    const g = decodeStatus(b);
-                    log.info(head + ' ' + JSON.stringify(g && g.map((x) => ({
-                        id: x.id, batteryRaw: x.batteryRaw, position: x.position,
-                        electronics: x.electronics, warnings: x.warnings,
-                    }))));
-                } else {
-                    log.info(head + ' bytes=' + JSON.stringify(b));
-                }
-            } catch (e) { /* temporary diagnostics only: never break the read */ }
-        }
         /** One TPMS read inside the same poll cycle; its raw reply goes to the log for later calibration. */
-        let tpmsDiagAt = 0, tpmsDiagThis = 'none'; const tpmsDiagLast = {};
         async function readTpms(step) {
             if (!step) return;
-            let r;
-            try {
-                r = await tpms.read(step);
-            } catch (e) {
-                logTpmsTrace(step, null, e);
-                throw e;
-            }
-            logTpmsTrace(step, r);
-            const res = r
-                ? 'ok=' + r.ok + ' did=' + r.did + ' len=' + (r.bytes ? r.bytes.length : 0) + ' why=' + (r.why || '-')
-                : 'null';
-            tpmsDiagThis = step + ': ' + res; tpmsDiagLast[step] = res;
+            const r = await tpms.read(step);
             if (!r) return;
             if (r.bytes) logRaw('TPMS ' + r.did, r.bytes);
             else if (r.why) logRaw('TPMS ' + r.did + ' reply', r.why);
@@ -724,86 +670,61 @@ mgu.run({
          * comes from the engine unit), all of them every 5 s otherwise so the history keeps filling.
          */
         async function pollFuel() {
-            let engineRuns, now, tpmsMode, tpmsStep, fast, slowRound, diagErr;
-            const diagBusy = fuelBusy, diagGap = fuelLast ? Date.now() - fuelLast : -1;
-            tpmsDiagThis = 'none';
+            let engineRuns, now, tpmsMode, tpmsStep, fast, slowRound;
+            fuelBusy = true; fuelLast = Date.now();
+            // the engine running or the ignition on (diagnosis, standing: the car's state 7 and up), or a page that
+            // shows these values on screen: else nothing is asked (a car going to sleep is kept awake by requests)
+            engineRuns = G.isNum(live.rpm) && live.rpm > 400 && Date.now() - rpmT < 5000;
+            now = Date.now(); const needBoost = boostFromDme(), needB2 = boost2Wanted();
+            // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
+            const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
+            // a value set to Hide is not asked for at all
+            const want = (k) => settings.get(SHOW[k]) !== 'off' && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
+            const onFuelPage = now - fuelSeen < 1500;
+            // transfer case: only on the Chassis page with the xDrive card shown, and only while the car's own split is missing
+            const onChassis = now - chassisSeen < 1500 && xcfg.front.length > 0 && settings.get('xdrive') !== 'off'
+                && !(G.isNum(live.splitRear) && now - splitAt < SPLIT_STALE);
+            // tyre sensors: same Chassis page, only with the tyre card/details enabled and the car active (same gate as the link poll)
+            tpmsMode = now - chassisSeen < 1500 && settings.get('showTyres') !== 'off'
+                && settings.get('showTyreDetails') !== 'off' && (engineRuns || carState >= 7);
+            tpmsStep = tpmsMode ? tpms.next(now) : null;
+            // bank 2 is compared with bank 1 from the same identifier, so the master's is read too
+            const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
+            fast = onFuelPage ? FUEL.filter(want) : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            // with tyre details on, the Chassis page needs its own ~2 s cadence; its slow DME round stays at 5 s
+            const slowDue = !fast && now - (pollFuel.slowAt || 0) >= 5000;
+            slowRound = !fast && (!tpmsMode || slowDue);
+            // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
+            pollFuel.n = (pollFuel.n || 0) + 1;
+            const misNow = want('misfire') && (fast ? (onFuelPage && pollFuel.n % 4 === 0) : slowRound);
             try {
-                fuelBusy = true; fuelLast = Date.now();
-                // the engine running or the ignition on (diagnosis, standing: the car's state 7 and up), or a page that
-                // shows these values on screen: else nothing is asked (a car going to sleep is kept awake by requests)
-                engineRuns = G.isNum(live.rpm) && live.rpm > 400 && Date.now() - rpmT < 5000;
-                now = Date.now(); const needBoost = boostFromDme(), needB2 = boost2Wanted();
-                // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
-                const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
-                // a value set to Hide is not asked for at all
-                const want = (k) => settings.get(SHOW[k]) !== 'off' && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
-                const onFuelPage = now - fuelSeen < 1500;
-                // transfer case: only on the Chassis page with the xDrive card shown, and only while the car's own split is missing
-                const onChassis = now - chassisSeen < 1500 && xcfg.front.length > 0 && settings.get('xdrive') !== 'off'
-                    && !(G.isNum(live.splitRear) && now - splitAt < SPLIT_STALE);
-                // tyre sensors: same Chassis page, only with the tyre card/details enabled and the car active (same gate as the link poll)
-                tpmsMode = now - chassisSeen < 1500 && settings.get('showTyres') !== 'off'
-                    && settings.get('showTyreDetails') !== 'off' && (engineRuns || carState >= 7);
-                tpmsStep = tpmsMode ? tpms.next(now) : null;
-                // bank 2 is compared with bank 1 from the same identifier, so the master's is read too
-                const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
-                fast = onFuelPage ? FUEL.filter(want) : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
-                // with tyre details on, the Chassis page needs its own ~2 s cadence; its slow DME round stays at 5 s
-                const slowDue = !fast && now - (pollFuel.slowAt || 0) >= 5000;
-                slowRound = !fast && (!tpmsMode || slowDue);
-                // misfire counts change slowly: every 4th fast round on its page (~2 s), every slow round otherwise
-                pollFuel.n = (pollFuel.n || 0) + 1;
-                const misNow = want('misfire') && (fast ? (onFuelPage && pollFuel.n % 4 === 0) : slowRound);
-                try {
-                    if (link.available && (fast || engineRuns || carState >= 7)) {
-                        const keys = (fast || (slowRound ? FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : []) : []))
-                            .concat(misNow ? ['misfire'] : []);
-                        if (tpmsStep) keys.push('tpms');
-                        if (!fast && slowRound) pollFuel.slowAt = now;
-                        for (const k of keys) {
-                            if (k === 'tpms') { await readTpms(tpmsStep); continue; }
-                            if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
-                            fuelTry[k] = Date.now();
-                            if (k === 'lmv') { await readLmv(); continue; }
-                            const v = k === 'boost' ? await readBoost() : k === 'boost2' ? await readBoost2() : k === 'misfire' ? await readMisfire() : PAIR[k] ? await readPair(k) : await rd.value(k, dme[k]);
-                            if (k === 'egs' || k === 'timing') { const c = dme[k][rd.pick[k] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(k === 'egs' ? 'EGS' : 'timing', r.bytes || r.why); }
-                            // the first replies of the target / actual identifiers go to the log, to check their scaling
-                            if (PAIR[k]) PAIR[k].forEach((x) => { const c = (dme[x] || [])[rd.pick[x] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(x + ' ' + DidReader.label(c), r.bytes || r.why); });
-                            if (k === 'oil' && v !== null && Date.now() - oilCarT < 15000) continue;      // the car's own value came meanwhile
-                            if (v === null) { fuelFail[k] = (fuelFail[k] || 0) + 1; continue; }
-                            fuelT[k] = Date.now(); fuelFail[k] = 0;
-                            if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; lastCar = Date.now(); remember(['misfire']); }
-                            else if (PAIR[k]) { put(PAIR[k][0], v.target); if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; }
-                            else put(k === 'boost' ? 'boostDme' : k, v);
-                        }
+                if (link.available && (fast || engineRuns || carState >= 7)) {
+                    const keys = (fast || (slowRound ? FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : []) : []))
+                        .concat(misNow ? ['misfire'] : []);
+                    if (tpmsStep) keys.push('tpms');
+                    if (!fast && slowRound) pollFuel.slowAt = now;
+                    for (const k of keys) {
+                        if (k === 'tpms') { await readTpms(tpmsStep); continue; }
+                        if ((fuelFail[k] || 0) >= 3 && Date.now() - (fuelTry[k] || 0) < 30000) continue;
+                        fuelTry[k] = Date.now();
+                        if (k === 'lmv') { await readLmv(); continue; }
+                        const v = k === 'boost' ? await readBoost() : k === 'boost2' ? await readBoost2() : k === 'misfire' ? await readMisfire() : PAIR[k] ? await readPair(k) : await rd.value(k, dme[k]);
+                        if (k === 'egs' || k === 'timing') { const c = dme[k][rd.pick[k] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(k === 'egs' ? 'EGS' : 'timing', r.bytes || r.why); }
+                        // the first replies of the target / actual identifiers go to the log, to check their scaling
+                        if (PAIR[k]) PAIR[k].forEach((x) => { const c = (dme[x] || [])[rd.pick[x] || 0], r = c && rd.raws[rd.key(c)]; if (r) logRaw(x + ' ' + DidReader.label(c), r.bytes || r.why); });
+                        if (k === 'oil' && v !== null && Date.now() - oilCarT < 15000) continue;      // the car's own value came meanwhile
+                        if (v === null) { fuelFail[k] = (fuelFail[k] || 0) + 1; continue; }
+                        fuelT[k] = Date.now(); fuelFail[k] = 0;
+                        if (k === 'misfire') { logRaw('misfires', v); live.misfire = v; lastCar = Date.now(); remember(['misfire']); }
+                        else if (PAIR[k]) { put(PAIR[k][0], v.target); if (v.actual !== null) put(PAIR[k][1], v.actual); else delete live[PAIR[k][1]]; }
+                        else put(k === 'boost' ? 'boostDme' : k, v);
                     }
-                } catch (e) { log.warn('engine unit poll: ' + e); }
-                fuelBusy = false;
-                // with tyre details on, wake at the next TPMS request; otherwise the previous 400 ms / 5 s cadence
-                const nextMs = fast ? 400 : tpmsMode ? Math.max(100, Math.min(2000, tpms.msUntil(now))) : 5000;
-                fuelTimer = setTimeout(pollFuel, nextMs);
-            } catch (e) {
-                diagErr = e;
-                throw e;
-            } finally {
-                // temporary TPMS diagnostics: never let a logging error mask the poll's own error
-                try {
-                    const logNow = Date.now();
-                    if (!tpmsDiagAt || logNow - tpmsDiagAt >= 12000) {
-                        tpmsDiagAt = logNow;
-                        const gate = !!(link.available && (fast || engineRuns || carState >= 7));
-                        log.info('tpms diag: gap=' + diagGap + 'ms busyPrev=' + diagBusy
-                            + ' linkP=' + !!link.p + ' available=' + link.available
-                            + ' engineRuns=' + engineRuns + ' carState=' + carState
-                            + ' chassisAge=' + (chassisSeen && now != null ? now - chassisSeen : '-')
-                            + ' showTyres=' + settings.get('showTyres') + ' showTyreDetails=' + settings.get('showTyreDetails')
-                            + ' tpmsMode=' + tpmsMode + ' due=' + tpmsStep
-                            + ' gate=' + gate + ' fast=' + !!fast + ' slowRound=' + slowRound
-                            + ' read=[' + tpmsDiagThis + '] last=' + JSON.stringify(tpmsDiagLast)
-                            + (diagErr ? ' err=' + String(diagErr && diagErr.message || diagErr) : ''));
-                    }
-                } catch (e) { /* diagnostics only: never mask the poll's own error */ }
-            }
+                }
+            } catch (e) { log.warn('engine unit poll: ' + e); }
+            fuelBusy = false;
+            // with tyre details on, wake at the next TPMS request; otherwise the previous 400 ms / 5 s cadence
+            const nextMs = fast ? 400 : tpmsMode ? Math.max(100, Math.min(2000, tpms.msUntil(now))) : 5000;
+            fuelTimer = setTimeout(pollFuel, nextMs);
         }
         fuelTimer = setTimeout(pollFuel, 1000);
         /** Page opened: don't wait for the slow timer. */
@@ -1313,9 +1234,9 @@ mgu.run({
             const wheels = corners.map(([k, side, ty]) => {
                 const wd = detail(k) || null;
                 // pressure / temperature: the diagnostic value when it is there, else the car's own signal
-                const prBar = wd && G.isNum(wd.pressureBar) ? wd.pressureBar : d['p' + k];
-                const tgtBar = wd && G.isNum(wd.targetBar) ? wd.targetBar : d['pt' + k];
-                const temp = wd && G.isNum(wd.tempC) ? wd.tempC : d['t' + k];
+                // the car's own tyre values first (its TPMS signal), the tyre sensor's block from the DSC while it has none
+                const own = (key, alt) => (G.isNum(d[key]) ? d[key] : wd && G.isNum(wd[alt]) ? wd[alt] : d[key]);
+                const prBar = own('p' + k, 'pressureBar'), tgtBar = own('pt' + k, 'targetBar'), temp = own('t' + k, 'tempC');
                 const pr = Pt(prBar), tgt = Pt(tgtBar);
                 // pressure: big, coloured against the target (unchanged)
                 let pc = G.isNum(pr) ? t.text : t.dim;
