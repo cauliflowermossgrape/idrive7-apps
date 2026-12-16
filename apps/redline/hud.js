@@ -898,6 +898,9 @@ function start(ctx, src) {
      * turn signal or Auto Hold is on, dropped when nothing is. Sent only when what it shows changes (the blink).
      */
     // (sigLook: its look when the layer was made; a change of it makes the layer again, settings.onChange)
+    // its pictures taken up to 20 a second (sent only on a change: about 3 a second while blinking); at 5 each blink
+    // edge waited up to 200 ms for the next frame, so the arrows blinked unevenly and late against the cluster's (#323)
+    const SIG_FPS = 20;
     let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
     const dropSignals = () => { if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
     const drawSignals = (playing) => {
@@ -913,7 +916,7 @@ function start(ctx, src) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
             sigLook = HudSignals.styleOf(settings);
             const r = signalsPlaceOf(placeView(), sigLook);
-            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: 5, sampling: 'bilinear' });
+            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
             sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
         }
@@ -1382,7 +1385,7 @@ function start(ctx, src) {
     settings.onChange(safe('setting', (key) => {
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
         // the indicators' look: their layer made again (its size, place and colours) with the next frame
-        if (/^hudInd/.test(key)) { dropSignals(); return; }
+        if (/^hudInd/.test(key) || key === 'hudClockUnit') { dropSignals(); return; }
         if (HUD_KEYS.indexOf(key) < 0 && shown !== 'test') { first = true; return; }
         if (shown === 'test' && key !== 'hud') shown = '';         // redraw the pattern with the tach moved
         apply();

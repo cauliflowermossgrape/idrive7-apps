@@ -363,6 +363,23 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     w = HS.viewOf(ind.value(), t + HS.BLINK_MS / 2);
     ok(w && !w.left && !w.right, 'and dark for the blink\'s other half, the strip still there');
     ok(HS.viewOf(ind.value(), t + HS.BLINK_MS).left, 'and lit again');
+    // the car's lamp beat (Light.Indicators, the fifth comment on #323): the lit half restarts when the lamp comes on
+    // or on the car's sync, so the arrows keep in step with the cluster; the failed-bulb beat blinks twice as fast
+    const L = h['de.bmw.body.Light'];
+    t += 200; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 - 10).left, 'the lamp lit: the blink starts again from it');
+    t += 300; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t - 300, 'the lamp still lit, no sync: the beat kept');
+    t += 100; L.Indicators({ statusIndicateDirection: 1, statusIndicateDirectionStop: 1, frequencyIndicateDirection: 1 });
+    ok(ind.value().turnAt === t, 'the car\'s sync (by number): restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER' });
+    ok(ind.value().turnAt === t - 330, 'the lamp off: nothing restarted');
+    t += 330; L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'DEFEKT_MINUS_BLINKTAKT' });
+    ok(ind.value().turnAt === t && ind.value().fast && HS.viewOf(ind.value(), t + HS.BLINK_MS / 4 + 10).left === false && HS.viewOf(ind.value(), t + HS.BLINK_MS / 2 + 10).left, 'lit again: restarted; the failed-bulb beat twice as fast');
+    L.Indicators({ statusIndicateDirection: 'BLINKER_LINKS_EIN', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+    L.Indicators(null); L.Indicators('x'); L.Indicators({});
+    ok(!ind.value().fast && lines.filter((l) => /indicators: lamp/.test(l)).length >= 4, 'odd values: no harm; each raw value logged once');
+    t = 1000; ind.value().turnAt = t;
     h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
     h['de.bmw.chassis.VehicleStabilizationManagement'].StandStillFunction({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' });
     ok(lines.filter((l) => /auto hold/.test(l)).length === 1, 'each Auto Hold value logged once');
@@ -426,6 +443,26 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         let edge = 0; for (let y = 0; y < HS.SH; y++) for (let x = 0; x < 8; x++) if (cm.d[(y * sm.w + x) * 4 + 3]) edge++;
         ok(n > 60 && edge === 0, m + ': drawn in the middle, nothing at the arrows\' place (' + n + ' px)');
     });
+    // the fourth comment on #323: the gap applies with the time too (the same room either side as the ring has), and
+    // the time's own colour, white by default
+    const cvs = new Canvas(10, 10), tw = cvs.textWidth('14:05', 22, { font: 'bold', literal: true });
+    ['close', 'normal', 'wide'].forEach((gp) => {
+        const sc = mid('clock', { hudIndGap: gp }), sh = mid('hold', { hudIndGap: gp });
+        const roomClock = (sc.w - 62 - tw) / 2, roomRing = (sh.w - 62 - 23) / 2;
+        ok(Math.abs(roomClock - roomRing) < 2, 'Time, gap ' + gp + ': ' + roomClock.toFixed(1) + ' px either side, as the ring (' + roomRing.toFixed(1) + ')');
+    });
+    const colourAt = (o) => {
+        const sc = mid('clock', o), cm = new Canvas(sc.w, HS.SH);
+        HS.draw(cm, HS.viewOf(null, t1405, sc), sc);
+        let best = null; for (let i = 0; i < cm.d.length; i += 4) if (cm.d[i + 3] === 255 && (!best || cm.d[i] + cm.d[i + 1] + cm.d[i + 2] > best[0] + best[1] + best[2])) best = [cm.d[i], cm.d[i + 1], cm.d[i + 2]];
+        return best;
+    };
+    const cw = colourAt({}), cg = colourAt({ hudIndClockColour: 'arrows' }), cgr = colourAt({ hudIndClockColour: 'grey' });
+    ok(mid('clock').clockColour === 'white' && cw && cw[0] > 230 && cw[1] > 230, 'Time: white by default (' + cw + ')');
+    ok(cg && cg[1] > 200 && cg[0] < 100, 'Time: as the arrows, green (' + cg + ')');
+    ok(cgr && cgr[0] < 170 && cgr[0] > 140, 'Time: grey (' + cgr + ')');
+    ok(declared.hudIndClockColour && declared.hudIndClockColour.default === 'white' && declared.hudIndClockColour.when.hudIndMiddle[0] === 'clock', 'the time\'s colour: a setting, shown with the time in the middle');
+    ok(/key === 'hudClockUnit'/.test(require('fs').readFileSync(require('path').join(__dirname, '../../apps/redline/hud.js'), 'utf8')), '12 / 24 h: the strip drawn again');
     const sizes = declared.hudIndSize.steps;
     ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
     ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');

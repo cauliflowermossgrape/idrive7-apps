@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.23",
+  "version": "2.1.25",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -16,7 +16,7 @@
   "mguHmi": ["ID7", "ID8"],
   "requires": { "idrive7-renderd": "2.1.15" },
   "signals": {
-    "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s"},
+    "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s", "Indicators": "s"},
     "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "the HUD's Auto Hold sign", "StandStillFunction": "s"},
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
@@ -211,6 +211,7 @@
     {"key": "hudShowMode", "label": "Gearbox mode (D / S / M)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudIndicators", "label": "Indicators under the tach (turn signals, Auto Hold)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudIndMiddle", "label": "Indicators: between the arrows", "type": "choice", "default": "hold", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["hold", "Auto Hold"], ["clock", "Time"], ["frost", "Snowflake at 3 \u00b0C or colder"], ["off", "Nothing"]]},
+    {"key": "hudIndClockColour", "label": "Indicators: colour of the time", "type": "choice", "default": "white", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true], "hudIndMiddle": ["clock"]}, "group": "HUD: indicators", "options": [["white", "White"], ["grey", "Grey"], ["arrows", "As the arrows"]]},
     {"key": "hudIndColour", "label": "Indicators: colour", "type": "choice", "default": "green", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["green", "Green"], ["white", "White"], ["amber", "Amber"], ["blue", "Blue"]]},
     {"key": "hudIndIdle", "label": "Indicators: the other arrow while one blinks", "type": "choice", "default": "off", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["off", "Off"], ["grey", "Grey"], ["white", "White"]]},
     {"key": "hudIndGap", "label": "Indicators: gap between the arrows", "type": "choice", "default": "normal", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["close", "Close"], ["normal", "Normal"], ["wide", "Wide"]]},
