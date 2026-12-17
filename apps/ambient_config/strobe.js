@@ -74,21 +74,26 @@ const F = { high: 0x05, indL: 0x06, indR: 0x07, fog: 0x08, cornL: 0x09, cornR: 0
 // a flash's length (10 ms) and the least time from one flash to the next, by rate; never more than 150 ms lit, so
 // nothing stays on if the app goes
 const FLASH = { fast: { on: 8, gap: 0 }, normal: { on: 12, gap: 120 }, slow: { on: 15, gap: 350 } };
-// police: this many high beam flashes on one side, then on the other (the other headlight held at its own lights)
-const POLICE_BURST = 4;
+// police: this many high beam flashes on one side, then on the other (the other headlight held at its own lights).
+// 2, with the order left, both, right: at ~200 ms a request, on 60 / dark 140 / on 60, then ~340 ms dark while the
+// held side changes, a side every 600 ms: the nearest the transport comes to a double flash (60 / 60 / 60, ~320 dark)
+const POLICE_BURST = 2;
 // the order of the bursts, round and round
 const POLICE_ORDERS = {
     lrb: ['left', 'right', 'both', 'right', 'left', 'both'],
     lr: ['left', 'right'],
     lbr: ['left', 'both', 'right', 'both'],
 };
+/** Police without headlight units to hold a side: the burst's high beam flashes, then one request's pause (~200 ms). */
+const fnPolice = (burst) => { const n = Math.max(1, Math.min(4, +burst || POLICE_BURST)), s = []; for (let i = 0; i < n; i++) s.push('high'); return s.concat(['pause']); };
 /** A flash of ms milliseconds in the body controller's 10 ms steps: 30 to 150 ms. */
 const flashTicks = (ms) => Math.max(3, Math.min(15, Math.round((+ms || 100) / 10)));
 // the patterns, one function a request; police and in turn only ever one side at a time (the high beam is both)
 const FN_PATTERNS = {
     // police without headlight units to hold a side: high beam bursts with a pause (cornering lights are side
     // markers on some cars)
-    police: { all: ['high', 'high', 'high', 'high', 'pause', 'pause'], high: ['high', 'high', 'high', 'high', 'pause', 'pause'] },
+    // (the burst from the Police setting: see fnPolice)
+    police: { all: ['high', 'high', 'pause'], high: ['high', 'high', 'pause'] },
     both: { all: ['high', 'fog'], high: ['high'] },
     alternate: { all: ['cornL', 'cornR'], high: ['cornL', 'cornR'] },
 };
@@ -552,7 +557,8 @@ class Strobe extends EventEmitter {
             // every: the time from one flash to the next (ms; 0 or less than a request takes: as fast as it goes)
             const flash = { on: o && o.flashMs ? flashTicks(o.flashMs) : base.on, gap: o && o.every != null ? Math.max(0, Math.min(2000, +o.every || 0)) : base.gap };
             if ((!o || !o.pattern || o.pattern === 'police') && this.mask) return this._runPolice(flash, MAX_MS, o);
-            return this._runFn(pat[o && o.lights === 'high' ? 'high' : 'all'], flash, MAX_MS, 'Strobe');
+            const seq = o && o.pattern === 'police' || !(o && o.pattern) ? fnPolice(o && o.burst) : pat[o && o.lights === 'high' ? 'high' : 'all'];
+            return this._runFn(seq, flash, MAX_MS, 'Strobe');
         }
         const head = !!this.head;
         // police: one headlight flashes, then the other, one write each (the fastest there is: ~200 ms a write)

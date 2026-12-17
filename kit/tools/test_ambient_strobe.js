@@ -124,6 +124,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
             'police without headlight units: high beam bursts, 80 ms each (' + f.slice(0, 6).map((x) => hex(x)).join(' / ') + ')');
         const offs = f.filter((x) => x[3] === 0).map((x) => x[1]).sort((a, b) => a - b).join();
         ok(offs === '5' && diag.sent[diag.sent.length - 1] === '40 10 01', 'stopped: each used light switched off (time 0), the default session');
+        ok(f.length >= 4, 'police without headlight units: flashes (' + f.length + ')');
         ok(f.every((x) => x[2] * 256 + x[3] <= 15), 'never more than 150 ms lit a request');
     }
     {
@@ -172,7 +173,23 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         ok(/ 31 02 30 00,40 2E D5 42 00 05 00 00,43 10 01,44 10 01,40 10 01$/.test(diag.sent.join()), 'stopped: let go, high beam off, every session back to default (' + diag.sent.slice(-5).join(', ') + ')');
     }
 
-    // police as it comes: 4 flashes of 80 ms, left, both, right, both
+    // police without headlight units: the Police setting's burst, then a request's pause (~200 ms dark more)
+    {
+        const { s, diag } = make('fn');
+        await s.find(); diag.sent.length = 0;
+        const ev = [];
+        const orig = diag.physical.bind(diag), sl = s.sleep;
+        diag.physical = (a, sid, d, ...r) => { if (sid === 0x2E && d[5]) ev.push('H'); return orig(a, sid, d, ...r); };
+        s.sleep = (ms) => { if (ms >= 150) ev.push('P'); return sl(ms); };
+        const run = s.start({ pattern: 'police', burst: 3, flashMs: 60 });
+        stopAfter(s, diag, 12);
+        await run;
+        const f = fns(diag).filter((x) => x[3] !== 0);
+        ok(f.length >= 6 && f.every((x) => x[1] === 5 && x[3] === 6), 'police without headlight units: 60 ms high beam flashes (' + f.length + ')');
+        ok(ev.join('').indexOf('HHHPHHHP') === 0, 'police without headlight units: 3 flashes, then a pause (' + ev.join('') + ')');
+    }
+
+    // police as it comes: 2 flashes a side (a double flash), left, both, right, both
     {
         const { s, diag } = make('fnflm');
         await s.find(); diag.sent.length = 0;
@@ -180,7 +197,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         stopAfter(s, diag, 40);
         await run;
         const seq = diag.sent.filter((x) => / 31 0[12] 30 00|2E D5 42 00 05 00 08/.test(x)).map((x) => /2E D5 42/.test(x) ? 'H' : x.slice(0, 2) + (/ 31 01/.test(x) ? 'hold' : 'free'));
-        ok(seq.slice(0, 17).join() === '44hold,H,H,H,H,44free,H,H,H,H,43hold,H,H,H,H,43free,H', 'police by default: 4 flashes of 80 ms, left, both, right, both (' + seq.join() + ')');
+        ok(seq.slice(0, 11).join() === '44hold,H,H,44free,H,H,43hold,H,H,43free,H', 'police by default: 2 flashes a side, left, both, right, both (' + seq.join() + ')');
     }
     // hot headlights stop police too
     {
@@ -580,6 +597,15 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         await b.s.find();
         await b.s.start({});
         ok(asked.has('strobe') && /held for the test/.test(b.s.note), 'the strobe asks for strobe');
+    }
+    // the Strobe tab's police line and its three double flashes (main.js policeLook, at ~200 ms a request)
+    {
+        const src = require('fs').readFileSync(require('path').join(__dirname, '../../apps/ambient_config/main.js'), 'utf8');
+        const policeLook = new Function(src.slice(src.indexOf('const REQ_MS'), src.indexOf('/* The strobe\'s options')) + '; return policeLook;')();
+        ok(policeLook(2, 60, 'lbr') === 'On 60 · dark 140 · on 60 ms a side, then 340 ms dark', 'Sharp: ' + policeLook(2, 60, 'lbr'));
+        ok(policeLook(2, 100, 'lbr') === 'On 100 · dark 100 · on 100 ms a side, then 300 ms dark', 'Even: ' + policeLook(2, 100, 'lbr'));
+        ok(policeLook(2, 150, 'lbr') === 'On 150 · dark 50 · on 150 ms a side, then 250 ms dark', 'Short gap: ' + policeLook(2, 150, 'lbr'));
+        ok(/then 540 ms dark$/.test(policeLook(2, 60, 'lr')) && /then 340-540 ms dark$/.test(policeLook(3, 60, 'lrb')), 'left / right only: two requests a change');
     }
     console.log('ambient strobe: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);
