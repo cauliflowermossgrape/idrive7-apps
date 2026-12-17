@@ -503,7 +503,8 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         bh3.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
         t3 = 3500; b3.value(); b3.value();
         ok(ll3.filter((l) => /no lamp beat/.test(l)).length === 1 && b3.value().periodMs === HS.BLINK_MS, 'no edges from the car: ' + HS.BLINK_MS + ' ms from the start, said once');
-        fs.rmSync(dir, { recursive: true, force: true });
+        // (Node 8, the car's: no fs.rmSync)
+        fs.readdirSync(dir).forEach((f) => fs.unlinkSync(path.join(dir, f))); fs.rmdirSync(dir);
     }
     const sizes = declared.hudIndSize.steps;
     ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
