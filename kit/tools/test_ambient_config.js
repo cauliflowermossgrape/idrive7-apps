@@ -80,6 +80,44 @@ const tick = () => new Promise((res) => setImmediate(res));
     mode('ADAPTIVE'); await tick();
     ok(a.mode() === 'adaptive', 'Adaptive');
     ok(mo('PHEV_ADAPTIVE_NEW') === 'adaptive' && mo('SOMETHING_ELSE') === null, 'an unknown name by its words');
+
+    // an M car (#330): the driving mode stays Comfort, M Setup's engine mode moves; whichever changed last counts
+    {
+        const subs2 = {}, w2 = [], v2 = { carKind: 'ice', follow: true, sport: 3, comfort: 7, eco: 5, adaptive: 0, hybrid: 0, electric: 9, restore: true };
+        let t2 = 1000;
+        const b = new Ambient({ settings: { get: (k) => v2[k], set: (k, v) => { v2[k] = v; } }, log, now: () => t2,
+            signals: { watch: async (iface, inst, h) => { subs2[iface] = h; return { proxy: {}, error: null }; },
+                set: async (p, field, v) => { w2.push(slotOf(v.controlMenuAmbientePanoramicRoofInteriorLighting)); } } });
+        await b.start();
+        const fes = (m) => subs2['de.bmw.infotainment.drivingexcitement.FES'].statusFESVehicleDynamicSwitchHMI({ actualValueModeDrivingExperience: m });
+        const ms = (m) => subs2['de.bmw.infotainment.misc.MDrive'].controlDisplayMSystems({ controlDisplayEngineMode: m });
+        ok(!!subs2['de.bmw.infotainment.misc.MDrive'], 'M Setup watched (MDrive controlDisplayMSystems)');
+        fes('COMFORT'); await tick();
+        ok(b.mode() === 'comfort', 'M car: Comfort from the driving mode');
+        t2 += 5000; ms('SPORT'); await tick();
+        ok(b.mode() === 'sport', 'M Setup engine Sport: Sport, though the driving mode still says Comfort');
+        t2 += 5000; ms(3); await tick();
+        ok(b.mode() === 'sport', 'Sport Plus (by its number) is Sport');
+        t2 += 5000; ms('KOMFORT'); await tick();
+        ok(b.mode() === 'comfort', 'M Setup back to Komfort: Comfort');
+        t2 += 5000; ms('SIGNAL_UNBEFUELLT'); await tick();
+        ok(b.mode() === 'comfort', 'a switch-off value keeps the mode');
+        t2 += 5000; fes('SPORT_DYNAMIC'); await tick();
+        ok(b.mode() === 'sport', 'the driving mode changed last: it counts');
+        t2 += 5000; fes('COMFORT'); await tick();
+        ok(b.mode() === 'comfort', 'and back');
+        b.stop();
+    }
+    {
+        // a car without MDrive: as before
+        const subs3 = {}, v3 = { carKind: 'ice', follow: true, sport: 3, comfort: 0 };
+        const c = new Ambient({ settings: { get: (k) => v3[k], set: () => {} }, log, now: () => 0,
+            signals: { watch: async (iface, inst, h) => { subs3[iface] = h; return /MDrive/.test(iface) ? { proxy: null, error: 'not on this car' } : { proxy: {}, error: null }; }, set: async () => {} } });
+        await c.start();
+        subs3['de.bmw.infotainment.drivingexcitement.FES'].statusFESVehicleDynamicSwitchHMI({ actualValueModeDrivingExperience: 'SPORT_DYNAMIC' }); await tick();
+        ok(c.mode() === 'sport', 'no M Setup on the car: the driving mode as before');
+        c.stop();
+    }
     a.stop();
     console.log('ambient config: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);

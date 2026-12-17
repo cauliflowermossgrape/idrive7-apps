@@ -12,6 +12,9 @@
  * Adaptive. A plug-in hybrid is known from the first PHEV mode the car reports (setting carKind, kept). Each mode
  * value the car sends is logged once.
  * Driving mode (FES statusFESVehicleDynamicSwitchHMI): when it changes to a mode with a colour set, that colour;
+ * M cars (#330): their M Setup's engine mode (MDrive controlDisplayMSystems.controlDisplayEngineMode: Komfort, Sport,
+ * Sport Plus) too, as Redline's HUD reads it, since there the driving mode stays Comfort; whichever of the two changed
+ * last is the mode (M1 / M2 or the mode button may move one and not the other);
  * to one set to "Leave as is", the driver's own colour back (setting "restore"). The driver's own colour is the
  * last one not set by this app's driving modes: one chosen in BMW's menu or by hand here. One write at a time, at
  * most one each 1.5 s, and only a colour the car does not show already.
@@ -25,6 +28,7 @@ const EventEmitter = require('events');
 
 const LIGHT = 'de.bmw.infotainment.misc.ComfortFunctionIuK';
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
+const MDRIVE = 'de.bmw.infotainment.misc.MDrive';
 const SLOTS = 12;
 const MIN_GAP_MS = 1500;
 const MODES = ['sport', 'comfort', 'hybrid', 'electric', 'eco', 'adaptive'];
@@ -54,6 +58,18 @@ function modeOf(raw) {
         return mode ? { mode, phev: /PHEV|HYBRID|ELECTRIC/.test(w) } : null;
     }
     return { mode: BY_NUMBER[n] || null, phev: PHEV.indexOf(n) >= 0 };
+}
+
+/* M Setup's engine mode (controlDisplayEngineMode, a name or its wire number) -> 'comfort' | 'sport' | null (Redline's
+ * hud.js mSetupEngineModeOf). */
+function mSetupModeOf(raw) {
+    const value = raw && typeof raw === 'object' ? (raw.name === undefined ? raw.value : raw.name) : raw;
+    switch (value) {
+    case 1: case '1': case 'KOMFORT': return 'comfort';
+    case 2: case '2': case 'SPORT':
+    case 3: case '3': case 'SPORT_PLUS': return 'sport';
+    default: return null;
+    }
 }
 
 /* statusMenuAmbientePanoramicRoofInteriorLighting: FARBAUSWAHL_n or n -> n (1..SLOTS), or null. */
@@ -87,6 +103,8 @@ class Ambient extends EventEmitter {
         this.now = o.now || Date.now;
         this._slot = null;
         this._mode = null;
+        this._fes = { mode: null, at: 0 };     // the driving mode, and when it last changed
+        this._mset = { mode: null, at: 0 };    // an M car's M Setup engine mode, and when it last changed
         this._own = null;
         this._ours = null;         // the slot this app's driving modes last set, until the car shows another
         this._proxy = null;
@@ -110,6 +128,8 @@ class Ambient extends EventEmitter {
         if (light.error) { this.error = light.error; this.log.warn('ambient light: ' + light.error); }
         const fes = await this.signals.watch(FES, '1', { statusFESVehicleDynamicSwitchHMI: (v) => this.drive(v) }, this.log);
         if (fes.error) this.log.warn('driving mode: ' + fes.error);
+        const md = await this.signals.watch(MDRIVE, '1', { controlDisplayMSystems: (v) => this.mSetup(v) }, this.log);
+        if (md.error) this.log.info('M Setup engine mode: ' + md.error);
         this.emit('change');
     }
 
@@ -137,8 +157,26 @@ class Ambient extends EventEmitter {
             this.log.info('ambient: a plug-in hybrid\'s driving modes');
             this.settings.set('carKind', 'hybrid');
         }
-        const m = got.mode;
-        if (m === null || m === this._mode) return;
+        // a value that isn't a mode (the car switching off) keeps the last one
+        if (got.mode === null || got.mode === this._fes.mode) return;
+        this._fes = { mode: got.mode, at: this.now() };
+        this._pick();
+    }
+
+    /* An M car's M Setup (MDrive controlDisplayMSystems): its engine mode, Komfort / Sport / Sport Plus. */
+    mSetup(v) {
+        const raw = v && v.controlDisplayEngineMode, m = mSetupModeOf(raw);
+        if (!m || m === this._mset.mode) return;
+        this._mset = { mode: m, at: this.now() };
+        this.log.info('ambient: M Setup engine mode ' + JSON.stringify(raw) + ' -> ' + m);
+        this._pick();
+    }
+
+    /* The mode: the driving mode's or M Setup's, whichever changed last (either alone). */
+    _pick() {
+        const f = this._fes, ms = this._mset;
+        const m = ms.mode && (!f.mode || ms.at >= f.at) ? ms.mode : f.mode;
+        if (!m || m === this._mode) return;
         this._mode = m;
         this.log.info('ambient: driving mode ' + m);
         this.follow();
@@ -191,4 +229,4 @@ class Ambient extends EventEmitter {
     stop() { clearTimeout(this._timer); this._timer = null; }
 }
 
-module.exports = { Ambient, modeOf, slotOf, request, MODES, KIND_MODES, SLOTS, MIN_GAP_MS };
+module.exports = { mSetupModeOf, Ambient, modeOf, slotOf, request, MODES, KIND_MODES, SLOTS, MIN_GAP_MS };
