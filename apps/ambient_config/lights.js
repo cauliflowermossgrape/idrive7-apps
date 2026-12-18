@@ -32,7 +32,7 @@
  *   l.at(light) -> what the light shows now ({ rgb, bright })     l.rate -> writes a second
  */
 const EventEmitter = require('events');
-const { BDC, BUSES, BDC_G11, parseStatus, writeFrame, releaseFrame } = require('./lin');
+const { BDC, BUSES, BDC_G11, recordSize, parseStatus, writeFrame, releaseFrame } = require('./lin');
 const S = require('./scenes');
 
 const HOLD_S = 60, RENEW_MS = 40000, MOVE_HOLD_S = 5, MOVE_RENEW_MS = 3000;
@@ -177,6 +177,8 @@ class Lights extends EventEmitter {
             }
             if (reply && reply[0] === 0x62 && this.kind === undefined) await this._kind();
             const got = reply ? parseStatus(bus, reply, this.kind) : null;
+            // (the reply's size and its records': a body module whose records are not BMW's 10 bytes shows here)
+            if (got) this.log.info('lights: bus ' + (bus + 1) + ' reply ' + reply.length + ' bytes, records of ' + recordSize(reply));
             if (got) { found.push.apply(found, got); continue; }
             silent.push(bus);
             if (!reply || (reply[0] === 0x7f && (reply[2] === 0x21 || reply[2] === 0x78))) hung++;

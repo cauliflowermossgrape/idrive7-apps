@@ -46,6 +46,23 @@ ok(g11.slice(0, 5).every((l) => l.part === 'lower') && g11[5].part === 'upper' &
 const g05 = L.parseStatus(0, reply([0xda, 0x5f], [0x0a, 0x18]));
 ok(g05.every((l) => l.part === 'upper') && /decor/i.test(g05[1].name), 'BDC_G05 (no index): the same codes stay decor lines');
 ok(L.parseStatus(0, [0x7f, 0x22, 0x31]) === null && L.parseStatus(1, reply([0xda, 0x5f], [1])) === null, 'status: a refusal or another bus\'s reply is none');
+// a G20 M340i's body module (0F2680): records of 11 (one byte more after the faults, 03), empty ones
+// FF FF FF FF 7F 03 07 07 07 07 03. Read as 10 they gave the car's log: 40 "lights", "Light 0", "Light 7F" ...
+const reply11 = (did, locs) => {
+    let b = [0x62].concat(did);
+    for (let i = 0; i < 26; i++) b = b.concat(locs[i] !== undefined ? [locs[i], 0x78, 0, 0xfe, 0x64, 0, 0, 0, 0, 0, 3] : [0xff, 0xff, 0xff, 0xff, 0x7f, 3, 7, 7, 7, 7, 3]);
+    return b.concat([2]);
+};
+const m1 = reply11([0xda, 0x5f], [0x0f, 0x0e, 0x0c, 0x12, 0x22, 0x10, 0x04]);
+const m2 = reply11([0xe3, 0xd1], [0x15, 0x17, 0x13, 0x1d, 0x03, 0x08, 0x07, 0x05, 0x0b, 0x01, 0x21, 0x09, 0x02]);
+const asTen = (b) => { const o = []; for (let i = 0; i < 26; i++) { const r = b.slice(3 + i * 10, 13 + i * 10); if (r.length === 10 && r[0] !== 0xff) o.push(r[0]); } return o; };
+ok(asTen(m1).join() === [0x0f, 3, 0, 0, 0, 0, 0, 0x64, 3, 7, 7, 7, 7, 3, 0x7f, 3, 7, 7].join(), 'records of 11 read as 10: the M340i\'s log (the fixture is its reply)');
+ok(L.recordSize(m1) === 11 && L.recordSize(m2) === 11, 'records of 11 seen as 11');
+const p1 = L.parseStatus(0, m1), p2 = L.parseStatus(1, m2);
+ok(p1.length === 7 && p2.length === 13 && p1.concat(p2).every((l) => !l.fault && l.bright === 100 && l.rgb.join() === '254,0,120'), 'records of 11: 20 lights, colour, brightness, no faults');
+ok(p2[0].name === 'Dash line centre' && p2[1].name === 'Dash line passenger' && p2[1].nad === 2 && p2[1].part === 'upper', 'records of 11: the dash\'s passenger half an upper light at NAD 2');
+ok(p1.map((l) => l.nad).join() === '1,2,3,4,5,6,7' && p2[12].nad === 13 && p2[12].name === 'Footwell driver rear', 'records of 11: NAD = the record\'s place');
+ok(L.recordSize(reply([0xda, 0x5f], [0x0f, 0x0e, 0x0c])) === 10 && L.recordSize(reply([0xda, 0x5f], [0x0f, 0x23, 0x5a])) === 10 && L.recordSize(reply([0xda, 0x5f], [])) === 10, 'records of 10 (with unknown codes, or none) stay 10');
 ok(L.writeFrame(0, 3, [255, 0, 300], 120, 400).join() === [0xda, 0x5e, 3, 1, 100, 0xfe, 0, 0xfe, 254].join(), 'write: colours stop at FE, brightness 100, 254 s');
 ok(L.writeFrame(1, 1, [10, 20, 30], 50, 5).slice(0, 2).join() === [0xe3, 0xd1].join() && L.releaseFrame(1, 4).join() === [0xe3, 0xd1, 4, 0, 0, 0, 0, 0, 0].join(), 'bus 2 write; give back');
 ok(L.sample().length === 19, 'the picture\'s G20 before the car answers');
