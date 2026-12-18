@@ -727,7 +727,13 @@ async function runInner(impl) {
         .then(() => log.info('registered active (' + upMs() + ' ms)')).catch((e) => log.warn('registerActive: ' + e));
     app.on('appStatusProxyReady', active);
     // (a stop MainApp asked for is no failed start for safe boot: CONFIG_STATE starts and quick sleeps end this way)
-    app.on('shutdown', () => { log.info('shutdown requested by MainApp'); if (safeBoot) safeBoot.stopped(); setTimeout(() => process.exit(0), 200); });
+    // (its reason, as MainApp gives it: STOP_REQUEST, MEMORY_LIMIT_REACHED, CPU_LIMIT_REACHED or UNKNOWN, #331)
+    app.on('shutdown', (p) => {
+        const r = p && p.reason, why = r && typeof r === 'object' ? (r.name || JSON.stringify(r)) : r;
+        log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : ''));
+        if (safeBoot) safeBoot.stopped();
+        setTimeout(() => process.exit(0), 200);
+    });
     // home-screen widget: MainApp hands it over (now or whenever one is placed)
     const widget = new Widget(SPEC.startWidget);
     if (SPEC.startWidget) {
