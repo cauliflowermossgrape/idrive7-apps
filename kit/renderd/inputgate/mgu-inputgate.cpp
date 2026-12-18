@@ -28,6 +28,15 @@
 // The HMI's position stays within 0..0xfffe (it counts the steps between two positions without
 // wrapping, and 0xffff is "invalid").
 //
+// The steering wheel (a second, separate gate, for menus on the HUD): while /run/mgu-renderd/wheelgate is
+// fresh, the HMI doesn't get the right-hand roller and the menu button of SteeringWheelPushButton (service
+// 0xb505): statusSpecialFunctionButton (0x8005, the menu button: KEINE_AKTION), statusRotarySteps (0x8007:
+// 127, no step) and statusRotaryPress (0x8008: not pressed). "Signal invalid" (3; steps 255) passes as it is.
+// Apps read the wheel over their own SOME/IP connection. mgu-renderd touches the file while a connected app
+// asks for the wheel (X_WHEEL): an app that stops, crashes or loses the renderer gives it back within GATE_MS.
+// The words "menu", "roller" (steps and press) in the file name what is held; empty: both. The phone, voice,
+// volume and skip buttons are never touched. Idea: WoodyCode23's wheel gate (discussion #190).
+//
 // The hooks: CommonAPI-SomeIP's Connection::handleProxyReceive (every notification for the HMI's
 // proxies passes there; called through the PLT, so the preloaded definition is the one used) and
 // Connection::sendMessageWithReplyAsync (the HMI's setter calls; a virtual whose vtable slot is
@@ -52,18 +61,29 @@
 
 namespace {
 
-const char *GATE_FILE = "/run/mgu-renderd/inputgate";
+#ifndef MGU_GATE_DIR
+#define MGU_GATE_DIR "/run/mgu-renderd"
+#endif
+const char *GATE_FILE = MGU_GATE_DIR "/inputgate";
+const char *WHEEL_FILE = MGU_GATE_DIR "/wheelgate";
 const long GATE_MS = 700;           // file older than this: gate open (HMI has the controller)
 const uint16_t SVC_CCU = 0xb508, EVT_ROTARY = 0x8002, SET_ROTARY_CONTROL = 3;
 const uint16_t KNOB_MID = 0x7fff;    // the knob's position after a re-centre
 // the parts of the controller the gate can hold from the HMI
 const unsigned HOLD_KNOB = 1, HOLD_PRESS = 2, HOLD_TILT = 4, HOLD_ALL = 7;
+// the steering wheel's parts (SteeringWheelPushButton)
+const uint16_t SVC_WHEEL = 0xb505, EVT_MENU = 0x8005, EVT_STEPS = 0x8007, EVT_ROLLER_PRESS = 0x8008;
+const uint8_t STEPS_REST = 127, WHEEL_INVALID = 3, STEPS_INVALID = 255;
+const unsigned WHEEL_MENU = 1, WHEEL_ROLLER = 2, WHEEL_ALL = 3;
 
 }  // namespace
 
 // For renderers to find in the loaded library (/proc/<HMI>/maps): this gate reads the hold words.
 extern "C" __attribute__((visibility("default"), used))
 const char mgu_inputgate_hold[] = "mgu-inputgate-hold: knob press tilt";
+// ... and holds the steering wheel's menu button and roller while /run/mgu-renderd/wheelgate is fresh
+extern "C" __attribute__((visibility("default"), used))
+const char mgu_inputgate_wheel[] = "mgu-inputgate-wheel: menu roller";
 
 namespace {
 
@@ -113,6 +133,66 @@ unsigned gate_held()
     return h;
 }
 
+// file age in ms (-1: none, or from the future: a clock jump backwards opens the gate, the safe side)
+long file_age(const char *path, off_t *size)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    timespec rt; clock_gettime(CLOCK_REALTIME, &rt);
+    long age = (rt.tv_sec - st.st_mtim.tv_sec) * 1000L + (rt.tv_nsec - st.st_mtim.tv_nsec) / 1000000L;
+    if (size) *size = st.st_size;
+    return age;
+}
+
+// the steering wheel's parts held from the HMI (0 = none), looked up at most every 50 ms
+unsigned wheel_held()
+{
+    static std::atomic<long> checked{-1000};
+    static std::atomic<unsigned> held{0};
+    long now = mono_ms();
+    if (now - checked.load() < 50) return held.load();
+    checked.store(now);
+    off_t size = 0;
+    long age = file_age(WHEEL_FILE, &size);
+    unsigned h = 0;
+    if (age >= 0 && age < GATE_MS) {
+        h = WHEEL_ALL;
+        char buf[64];
+        int fd = size > 0 ? open(WHEEL_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK) : -1;
+        if (fd >= 0) {
+            ssize_t n = read(fd, buf, sizeof buf - 1);
+            close(fd);
+            if (n > 0) {
+                buf[n] = 0;
+                unsigned w = (strstr(buf, "menu") ? WHEEL_MENU : 0) | (strstr(buf, "roller") ? WHEEL_ROLLER : 0);
+                if (w) h = w;
+            }
+        }
+    }
+    held.store(h);
+    return h;
+}
+
+// the HMI's copy of the wheel's menu button and roller, while an app holds them
+void wheel_filter(const std::shared_ptr<vsomeip::message> &msg)
+{
+    uint16_t evt = msg->get_method();
+    if (evt != EVT_MENU && evt != EVT_STEPS && evt != EVT_ROLLER_PRESS) return;
+    std::shared_ptr<vsomeip::payload> pl = msg->get_payload();
+    if (!pl || pl->get_length() < 1) return;
+    unsigned held = wheel_held();
+    if (!(held & (evt == EVT_MENU ? WHEEL_MENU : WHEEL_ROLLER))) return;
+    uint8_t v = pl->get_data()[0], to;
+    if (evt == EVT_STEPS) { if (v == STEPS_INVALID || v == STEPS_REST) return; to = STEPS_REST; }
+    else { if (v == WHEEL_INVALID || v == 0) return; to = 0; }
+    uint8_t d[16];
+    uint32_t n = pl->get_length();
+    if (n > sizeof d) return;
+    memcpy(d, pl->get_data(), n);
+    d[0] = to;
+    pl->set_data(d, n);
+}
+
 // the real event -> mgu-renderd (best effort, never blocks)
 void forward(const uint8_t *d, uint32_t n)
 {
@@ -142,6 +222,7 @@ void recentred()
 
 void filter(const std::shared_ptr<vsomeip::message> &msg)
 {
+    if (msg && msg->get_service() == SVC_WHEEL) { wheel_filter(msg); return; }
     if (!msg || msg->get_service() != SVC_CCU || msg->get_method() != EVT_ROTARY) return;
     std::shared_ptr<vsomeip::payload> pl = msg->get_payload();
     if (!pl || pl->get_length() < 5) return;

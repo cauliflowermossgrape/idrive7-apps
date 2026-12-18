@@ -39,6 +39,7 @@ void cfg_defaults(struct cfg *c)
     snprintf(c->touch_table, sizeof c->touch_table, "idrive7_render");
     snprintf(c->controller_gate, sizeof c->controller_gate, "/run/mgu-renderd/inputgate");
     snprintf(c->controller_lib, sizeof c->controller_lib, "mgu-inputgate");
+    snprintf(c->wheel_gate, sizeof c->wheel_gate, "/run/mgu-renderd/wheelgate");
 }
 
 static int str(char *dst, size_t n, const char *v, const char *key)
@@ -89,6 +90,7 @@ int cfg_set(struct cfg *c, const char *key, const char *value)
     STR("touch_table", touch_table);
     STR("controller_gate", controller_gate);
     STR("controller_lib", controller_lib);
+    STR("wheel_gate", wheel_gate);
     STR("record_dir", record_dir);
     if (!strcmp(key, "embed_area")) {
         if (rect(c->embed_area, value) == 0 && c->embed_area[2] > 0 && c->embed_area[3] > 0)

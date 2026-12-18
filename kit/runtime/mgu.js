@@ -813,6 +813,11 @@ async function runInner(impl) {
         // as FrontCCU.statusRotaryEncoderState, enums as numbers)
         controller: { grab(on) { display.grab(on); }, onInput(fn) { display.onCcu = fn; } },
         /**
+         * wheel.hold(on), wheel.onInput(fn), wheel.available(): the steering wheel's right roller and menu button
+         * for the app's own menu (on the HUD), the car's own list kept shut while held. See kit/runtime/wheel.js.
+         */
+        wheel: require('./wheel').create(display, require('./signals'), log),
+        /**
          * onTab(fn): fn(i) when page tab i is tapped on the touchscreen (renderer with touch
          * routing), or pressed with the controller after turning onto it. Where the kit runs the
          * screen, fn(i, true) when that tap or press closed a sheet (Settings) over the page.

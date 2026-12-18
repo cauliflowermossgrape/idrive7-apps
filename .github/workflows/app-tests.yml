@@ -112,6 +112,7 @@ jobs:
       - run: node kit/tools/test_coldstarts.js
       - run: node kit/tools/test_drivelog.js
       - run: node kit/tools/test_wheelspin.js
+      - run: node kit/tools/test_wheel.js
       - run: node kit/tools/test_ambient_others.js
       - run: node kit/tools/test_ambient_strobe.js
       - run: node kit/tools/test_ambient_lamps.js
@@ -165,6 +166,7 @@ jobs:
       - run: node kit/tools/test_ambient_rgb.js
       - run: node kit/tools/test_coldstarts.js
       - run: node kit/tools/test_wheelspin.js
+      - run: node kit/tools/test_wheel.js
       - run: node kit/tools/test_fastkw.js
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js

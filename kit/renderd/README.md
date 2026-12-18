@@ -258,6 +258,18 @@ touches it every 0.2 s while an app that is shown and not hung has sent `GRAB 1`
 1.5 s (`ctx.controller.grab(true)` repeats it). Anything else (`GRAB 0`, the app closing or
 crashing, the renderer stopping, a clock jump backwards) opens it.
 
+**Steering wheel (gate 1.3.0).** A second, separate gate, for menus on the HUD worked with the
+steering wheel's right roller: while `/run/mgu-renderd/wheelgate` is younger than 0.7 s, the HMI
+gets SteeringWheelPushButton (service 0xb505) without the menu button (event 0x8005: not pressed),
+the roller's steps (0x8007: 127, no step) and its press (0x8008: not pressed), so the car doesn't
+open its own list. "Signal invalid" passes as it is; the phone, voice, volume and skip buttons are
+never touched. Apps read the wheel over their own SOME/IP connection (`ctx.wheel`, kit/runtime/wheel.js).
+The renderer touches the file while a connected app repeats `X_WHEEL 1` (shown or not: the menu is
+on the HUD), the words `menu` / `roller` in it name what is held (empty: both). Only the renderer
+(root) writes `/run/mgu-renderd`. The library carries `mgu-inputgate-wheel:`, which the renderer
+looks for before offering it (cap 64). The idea is WoodyCode23's (discussion #190); this is our own
+implementation of it. Tested off the car (`test/test_inputgate.cpp`), not yet in a car.
+
 ```sh
 sh mgu-app-install.sh inputgate             # copy next to the renderer + boot guard: loads at the next head-unit start
 sh mgu-app-install.sh inputgate --now       # VM / bench only: restart the HMI with it now (on a car that reboots the unit)

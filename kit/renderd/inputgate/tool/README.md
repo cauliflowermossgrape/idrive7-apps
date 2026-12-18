@@ -21,3 +21,7 @@ with the words `knob`, `press`, `tilt`; the parts not named stay the HMI's. An e
 words, holds all three. Renderers that only touch the file, the older gates and the apps in this repository (they
 never name parts) keep holding the whole controller, as before. The library carries `mgu-inputgate-hold:` so
 mgu-store's mgu-render can offer `controllerHold` to the apps that want it.
+
+The steering wheel (1.3.0): while `/run/mgu-renderd/wheelgate` is fresh (an app sent `X_WHEEL 1` to mgu-renderd),
+the HMI doesn't get the wheel's menu button and right roller (SteeringWheelPushButton 0x8005, 0x8007, 0x8008), so a
+menu on the HUD can use them without the car's own list opening. The library carries `mgu-inputgate-wheel:`.

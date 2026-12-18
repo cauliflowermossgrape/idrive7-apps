@@ -35,7 +35,7 @@ const E = { READY: 101, TICK: 102, ERROR: 103, STATS: 104, CCU: 105 };
 // touch (mgu-render, IterioDev's mgu-renderd): message 9 is CLAIM there; 105 and 106 come back as TOUCH and CLOSED
 const CLAIM = 9, TOUCH = 105, CLOSED = 106;
 // mgu-render/1 (mgu-store native/mgu-render/PROTOCOL.md)
-const X = { MODE: 0x4d520001, GRAB: 0x4d520002, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
+const X = { MODE: 0x4d520001, GRAB: 0x4d520002, WHEEL: 0x4d520006, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
 const X_MODE_LAYER = 1;
 
 function msg(type, payload) {
@@ -146,6 +146,20 @@ class RenderClient extends EventEmitter {
         if (on) this.grabTimer = setInterval(() => { if (this.connected) this._sendGrab(1); }, 500);
         if (this.connected) this._sendGrab(on ? 1 : 0);
     }
+    /**
+     * Hold the steering wheel's menu button and right roller from the HMI (its list stays shut; apps read the wheel
+     * over SOME/IP, SteeringWheelPushButton), shown or not: for a menu on the HUD. Needs mgu-renderd and a
+     * mgu-inputgate.so with the wheel part in the HMI (info.wheel). Repeated every 0.5 s; the renderer lets go 1.5 s
+     * after the last, and at once with wheel(false) or when this connection ends.
+     */
+    wheel(on) {
+        on = !!on;
+        if (on === !!this.wheeling) return;
+        this.wheeling = on;
+        if (this.wheelTimer) { clearInterval(this.wheelTimer); this.wheelTimer = null; }
+        if (on) this.wheelTimer = setInterval(() => { if (this.native) this._write(this._u32msg(X.WHEEL, [1])); }, 500);
+        if (this.native) this._write(this._u32msg(X.WHEEL, [on ? 1 : 0]));
+    }
     _sendGrab(on) {
         if (this.native) this._write(this._u32msg(X.GRAB, [on]));
         // mgu-render/1 asked for: wait for READY, which tells the dialect (upstream GRAB is IMAGE there)
@@ -175,6 +189,7 @@ class RenderClient extends EventEmitter {
     }
     close() {
         this.grab(false);
+        this.wheel(false);
         this.closed = true;
         if (this.retry) clearTimeout(this.retry);
         if (this.sock) this.sock.destroy();
@@ -213,7 +228,7 @@ class RenderClient extends EventEmitter {
             if (type === X.READY && p.length >= 12) {
                 const caps = p.readUInt32LE(8);
                 this.native = true;
-                this.info = { touch: !!(caps & 1), controller: !!(caps & 2), frontGate: !!(caps & 4) };
+                this.info = { touch: !!(caps & 1), controller: !!(caps & 2), frontGate: !!(caps & 4), wheel: !!(caps & 64) };
                 // the app area (where the HMI leaves room for apps, in screen px): after the embed box
                 this.area = p.length >= 44 ? { x: p.readInt32LE(28), y: p.readInt32LE(32), w: p.readInt32LE(36), h: p.readInt32LE(40) } : null;
             } else if (type === E.READY) {
@@ -230,6 +245,7 @@ class RenderClient extends EventEmitter {
                 if (this.placement) this._sendPlace();
                 if (this.visible) this._write(this._u32msg(M.SHOW, [1]));
                 if (this.native && this.grabbing) this._sendGrab(1);
+                if (this.native && this.wheeling) this._write(this._u32msg(X.WHEEL, [1]));
             } else if (this.native && type === X.STATE && p.length >= 12) {
                 const on = !!p.readUInt32LE(4), front = !!p.readUInt32LE(8);
                 if (on !== this.onScreen) this.log.info('renderd: ' + (on ? 'on screen' : 'not on screen') + (front ? '' : ' (not in front)'));
