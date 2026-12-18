@@ -352,6 +352,9 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         && HS.turnOf({ activeFunctionIndicateDirection: 'WARNBLINKEN_MANUELL' }) === 'both' && HS.turnOf({ activeFunctionIndicateDirection: 'KEINE_FUNKTION' }) === null, 'turn signals by name and number');
     ok(HS.autoHoldOf({ statusAutoH: 'AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG' }) === 'holding' && HS.autoHoldOf({ statusAutoH: 1 }) === 'on'
         && HS.autoHoldOf({ statusAutoH: 'AUTOH_NICHT_AKTIVIERT' }) === null && HS.autoHoldOf({ statusAutoH: 3 }) === null, 'Auto Hold: holding, on, off, no value');
+    ok(HS.turnOf({ activeFunctionIndicateDirection: 'RECHTS' }) === 'right' && HS.turnOf({ activeFunctionIndicateDirection: 'DAUERBLINKEN', controlIndicateDirection: 'DAUER_BLINKEN_LINKS_EIN' }) === 'left'
+        && HS.turnOf({ activeFunctionIndicateDirection: 'WARNBLINKEN' }) === 'both' && HS.turnOf({ activeFunctionIndicateDirection: 'BLINKEN', controlIndicateDirection: 4 }) === null
+        && HS.turnOf({ activeFunctionIndicateDirection: 'ANKUENDIGUNGSBLINKEN' }) === null, 'turn signals by shortened names (#330, #331: iDrive 8): the side from the name or the stalk');
     let t = 1000;
     const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
     ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.infotainment.vehicle.CDS2', 'its three interfaces, merged into the app\'s one watch each (main.js)');
