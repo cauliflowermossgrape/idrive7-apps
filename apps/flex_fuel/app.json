@@ -1,0 +1,74 @@
+{
+  "id": "flex_fuel",
+  "title": "Flex Fuel",
+  "description": "The ethanol content of your fuel (E%) live from the engine unit (MHD, bootmod3 or any flex fuel kit that feeds the DME), how much E85 and pump fuel to fill for a target blend (litres or gallons), and its history. Read only",
+  "version": "0.11.2",
+  "vendor": "custom",
+  "loggingId": "OAA5",
+  "iconGlyph": "E%",
+  "mguHmi": ["ID7"],
+  "requires": { "idrive7-renderd": "2.1.18", "mgu-inputgate": "1.1.0" },
+  "signals": {
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": ["sendTasuRequest"],
+      "_broadcasts": ["sendTasuResponse"]
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "the fuel in the tank for the fill-up planner (set by hand without it)",
+      "statusRangeTankStatus": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Flex Fuel",
+      "buttons": [
+        ["BTN_PAGE", "Next page"],
+        ["BTN_PROBE", "Check sources again"],
+        ["BTN_SETTINGS", "Settings"]
+      ]
+    }
+  ],
+  "settings": [
+    {"key": "source", "label": "Read E% from", "type": "choice", "default": "auto",
+     "options": [["auto", "Auto (the source that answers)"], ["550D", "DME identifier 550D"], ["OBD52", "OBD-II PID 52"],
+       ["RAM", "bootmod3 RAM channel (its address set in bm3_ram.js)"], ["manual", "By hand (your tune doesn't report it: set it from your flex gauge)"]]},
+    {"key": "interval", "label": "Read every", "type": "number", "unit": "s", "default": 5, "markDefault": true,
+     "steps": [2, 5, 10, 30]},
+    {"key": "target", "label": "Target ethanol", "type": "number", "unit": "%", "default": 30,
+     "steps": [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85]},
+    {"key": "volumeUnit", "label": "Volume unit", "type": "choice", "default": "l",
+     "options": [["l", "Litres"], ["gal", "US gallons"]]},
+    {"key": "tankMode", "label": "Fuel tank size", "type": "choice", "default": "auto",
+     "options": [["auto", "Auto (learned from the car's fuel level after a fill-up)"], ["manual", "Set by hand"]]},
+    {"key": "tankSize", "label": "Tank size by hand (Auto: until learned)", "type": "number", "unit": "l", "default": 60, "when": {"volumeUnit": ["l"]},
+     "steps": [40, 42, 45, 50, 52, 55, 57, 59, 60, 63, 65, 68, 70, 74, 78, 80, 85, 90, 100]},
+    {"key": "tankSizeGal", "label": "Tank size by hand (Auto: until learned)", "type": "number", "unit": "gal", "default": 15.9, "when": {"volumeUnit": ["gal"]},
+     "labels": {"13.2": "13.2 gal (50 l)", "15.6": "15.6 gal (59 l: G20, G80)", "15.9": "15.9 gal (60 l)", "18": "18 gal (68 l)", "21.9": "21.9 gal (83 l: G05)"},
+     "steps": [10, 11, 12, 13, 13.2, 14, 15, 15.6, 15.9, 16, 17, 18, 19, 20, 21, 21.9, 22, 23, 24, 25, 26]},
+    {"key": "fillMode", "label": "Fill up", "type": "choice", "default": "full",
+     "options": [["full", "A full tank"], ["to", "To an amount in the tank (Fill amount)"], ["add", "Adding an amount (Fill amount)"]]},
+    {"key": "fillAmount", "label": "Fill amount (in the volume unit)", "type": "number", "default": 10, "when": {"fillMode": ["to", "add"]},
+     "steps": [1,  2,  3,  4,  5,  6,  7,  8,  9,  10,  11,  12,  13,  14,  15,  16,  17,  18,  19,  20,  22,  24,  26,  28,  30,  32,  34,  36,  38,  40,  45,  50,  55,  60,  65,  70,  75,  80,  85,  90,  95,  100]},
+    {"key": "e85Share", "label": "Ethanol in the station's E85", "type": "number", "unit": "%", "default": 85,
+     "steps": [60, 65, 70, 75, 80, 85]},
+    {"key": "pumpName", "label": "Pump fuel you mix with", "type": "choice", "default": "pump",
+     "options": [["pump", "Pump fuel"], ["93", "93 octane"], ["91", "91 octane"], ["95", "95 (Super)"], ["98", "98 (Super Plus)"]]},
+    {"key": "pumpShare", "label": "Ethanol in the pump fuel", "type": "number", "unit": "%", "default": 10,
+     "labels": {"0": "0 % (E0)", "5": "5 % (E5)", "10": "10 % (E10)"}, "steps": [0, 5, 10]},
+    {"key": "manualE", "label": "Ethanol in the tank, by hand", "type": "number", "unit": "%", "default": 10, "when": {"source": ["manual"]},
+     "steps": [0, 5, 8, 9, 10, 11, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85]},
+    {"key": "historyDays", "label": "History shows", "type": "number", "unit": "days", "default": 30,
+     "steps": [1, 7, 30, 90, 365]},
+    {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour",
+     "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]]},
+    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full",
+     "options": [["full", "Full screen"], ["standard", "Standard"]]},
+    {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto",
+     "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]]},
+    {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto",
+     "options": [["auto", "Auto (without a diagnostic link)"], ["on", "Always"], ["off", "Never"]]}
+  ]
+}

@@ -9,6 +9,12 @@
  *   0x22 F1 50      the same to all units at once (functional 0xDF): which units are there,
  *                   and their SGBD index (what BMW's diagnostic tools identify a unit by)
  *   0x01 / 0x09     OBD-II current data / vehicle information, one PID, to one unit
+ *   0x23 14 <a a a a> <n>   ReadMemoryByAddress: ONLY inside the memory the app listed when it made the link
+ *                   (opts.memory, frozen then: at most MAX_MEMORY entries, each to one unit, either an exact read
+ *                   { target, address, size } of 1 to MAX_MEMORY_BYTES bytes, or a range { target, from, length,
+ *                   piece } of at most MAX_RANGE bytes read at most `piece` (<= MAX_PIECE) bytes at a time): what a
+ *                   tune keeps in its own memory (Flex Fuel: bootmod3's marker and control block). No other
+ *                   address, and no 23 at all without that list.
  *
  * Anything else throws before it reaches the transport: sessions (10), resets (11), clearing
  * faults (14), security access (27), communication control (28), dynamic identifiers (2C),
@@ -34,15 +40,48 @@ const { Diag, hex, NRC, ALL } = require('./diag');
 
 const READ = Object.freeze({ 0x22: 'ReadDataByIdentifier', 0x01: 'OBD current data', 0x09: 'OBD vehicle information' });
 const MAX_DIDS = 8;                   // identifiers in one 22 request
+const MAX_MEMORY = 12, MAX_MEMORY_BYTES = 8;  // the memory an app may list, and an exact read's size
+const MAX_RANGE = 0x1000, MAX_PIECE = 0x40;   // a listed range's size, and the most one read of it takes
+const ALFID = 0x14;                   // 23's format: a 1-byte size, a 4-byte address
 const DISCOVER = Object.freeze([0xF1, 0x50]);
 const LINKS = new WeakMap();          // ReadOnlyDiag -> its Diag, out of reach of the app
+const MEMORY = new WeakMap();         // ReadOnlyDiag -> its memory reads, fixed when it was made
 
 const byte = (b) => Number.isInteger(b) && b >= 0 && b <= 0xFF;
 const show = (n) => (Number.isInteger(n) ? hex(n) : String(n));
 
-/** Throws unless the request only reads (see the top of this file). Exported for the tests. */
-function check(target, sid, data, functional) {
+/** The memory the list allows: each { target, from, to (exclusive), piece }, frozen. */
+function memoryRequests(list) {
+    if (list === undefined || list === null) return Object.freeze([]);
+    if (!Array.isArray(list) || list.length > MAX_MEMORY) throw new Error('read-only: at most ' + MAX_MEMORY + ' memory entries');
+    const addr = (a) => Number.isInteger(a) && a >= 0 && a <= 0xFFFFFFFF;
+    return Object.freeze(list.map((m) => {
+        if (!m || !byte(m.target) || m.target === ALL) throw new Error('read-only: a memory read needs one unit');
+        if (m.from !== undefined) {
+            if (!addr(m.from) || !(Number.isInteger(m.length) && m.length >= 1 && m.length <= MAX_RANGE) || !addr(m.from + m.length - 1)) {
+                throw new Error('read-only: a memory range is 1 to ' + MAX_RANGE + ' bytes');
+            }
+            if (!(Number.isInteger(m.piece) && m.piece >= 1 && m.piece <= MAX_PIECE)) throw new Error('read-only: a range is read 1 to ' + MAX_PIECE + ' bytes at a time');
+            return Object.freeze({ target: m.target, from: m.from, to: m.from + m.length, piece: m.piece });
+        }
+        const a = m.address, n = m.size;
+        if (!addr(a)) throw new Error('read-only: bad memory address');
+        if (!(Number.isInteger(n) && n >= 1 && n <= MAX_MEMORY_BYTES)) throw new Error('read-only: a memory read is 1 to ' + MAX_MEMORY_BYTES + ' bytes');
+        return Object.freeze({ target: m.target, from: a, to: a + n, piece: n });
+    }));
+}
+
+/** Throws unless the request only reads (see the top of this file). Exported for the tests. memory: memoryRequests() */
+function check(target, sid, data, functional, memory) {
     if (!Array.isArray(data) || !data.every(byte)) throw new Error('read-only: bad request bytes');
+    if (sid === 0x23) {
+        // 23 14 <4-byte address> <1-byte size>, wholly inside one listed entry of that unit, no bigger than its piece
+        const a = data.length === 6 && data[0] === ALFID ? ((data[1] << 24) | (data[2] << 16) | (data[3] << 8) | data[4]) >>> 0 : null, n = data[5];
+        if (functional || a === null || !(n >= 1) || !(memory || []).some((m) => m.target === target && a >= m.from && a + n <= m.to && n <= m.piece)) {
+            throw new Error('read-only: service ' + show(sid) + ' is not allowed (23 only inside the memory listed when the link was made)');
+        }
+        return;
+    }
     if (!byte(sid) || !READ[sid]) throw new Error('read-only: service ' + show(sid) + ' is not allowed');
     if (!byte(target)) throw new Error('read-only: bad address ' + show(target));
     if (sid === 0x22 && (data.length < 2 || data.length > 2 * MAX_DIDS || data.length % 2)) throw new Error('read-only: 22 takes 1 to ' + MAX_DIDS + ' identifiers');
@@ -57,6 +96,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class ReadOnlyDiag {
     constructor(signals, log, opts) {
+        const memory = memoryRequests(opts && opts.memory);       // (throws on a bad list: no link at all)
         const diag = new Diag(signals, log);
         diag.quiet = true;            // polling: the requests aren't logged one by one
         // the transport is busy now and then (other apps and BMW's own services use it too): try again
@@ -64,6 +104,7 @@ class ReadOnlyDiag {
         diag.busyMs = (opts && opts.busyMs) || 100;
         diag.busyLog = false;
         LINKS.set(this, diag);
+        MEMORY.set(this, memory);
         this.log = log;
         this.gapMs = (opts && opts.gapMs) || 25;
         this.silentAfter = (opts && opts.silentAfter) || 5;
@@ -91,7 +132,7 @@ class ReadOnlyDiag {
     /** Physical request (kit/dids.js calls this): the unit's reply bytes, or null. */
     physical(target, sid, data, timeoutMs, accept) {
         const d = Array.isArray(data) ? data.slice() : data;          // checked = sent: no change after the check
-        try { check(target, sid, d, false); } catch (e) { return this.blocked(e); }
+        try { check(target, sid, d, false, MEMORY.get(this)); } catch (e) { return this.blocked(e); }
         if (this.silent(target)) return Promise.resolve(null);
         return this.queue(async () => {
             this.stats.sent++;
@@ -168,4 +209,4 @@ class ReadOnlyDiag {
     }
 }
 
-module.exports = { ReadOnlyDiag, check, READ, NRC, MAX_DIDS };
+module.exports = { ReadOnlyDiag, check, memoryRequests, READ, NRC, MAX_DIDS, MAX_MEMORY_BYTES, MAX_RANGE, MAX_PIECE };
