@@ -127,8 +127,15 @@ function start(opts) {
     // known: a period measured (now or on an earlier drive); offs: this signal's lamp-off messages (the car toggles)
     const v = { turn: null, hold: null, turnAt: 0, fast: false, periodMs: BLINK_MS, beatMs: null, lastEdge: 0, edges: 0, offs: 0, known: false };
     // src: where this signal's edges come from, the first that gave one ('lamp': Light.Indicators, 'cds2': CDS2's
-    // statusIndicate, for a car that sends no lamp message, #323), the other one left alone for it
-    let lampOn = false, cdsOn = false, src = null, told = false, savedMs = 0, ks = [], es = [];
+    // statusIndicate, for a car that sends no lamp message, #323), the other one left alone for it; 'rep': the turn
+    // signal's own value sent again at each flash start (StatusFunctionsIndicators2, and ~80 ms later once more: a
+    // G06's, a G20's with neither of the others, #323), given up for the lamp or CDS2 when one of them comes
+    let lampOn = false, cdsOn = false, src = null, told = false, savedMs = 0, ks = [], es = [], reps = 0;
+    const take = (s) => {
+        if (src === s || src === null) return true;
+        if (src !== 'rep' || s === 'rep') return false;
+        ks = []; es = []; v.beatMs = null; v.offs = 0; return true;
+    };
     try {
         const k = file && JSON.parse(fs.readFileSync(file, 'utf8'));
         if (k && k.ms >= PERIOD_MIN && k.ms <= PERIOD_MAX) { v.periodMs = savedMs = Math.round(k.ms); v.known = true; if (log) log.info('indicators: blink every ' + v.periodMs + ' ms (measured before)'); }
@@ -139,8 +146,8 @@ function start(opts) {
         if (told || !v.turn) return;
         if (v.edges >= 3 || (!v.edges && t - v.turnAt >= 3000)) {
             told = true;
-            if (log) log.info(v.edges ? 'indicators: the lamp beat seen (' + v.edges + ' edges), blink every ' + Math.round(v.beatMs || v.periodMs) + ' ms'
-                : 'indicators: no lamp beat from the car (Indicators, CDS2), blink every ' + v.periodMs + ' ms from the turn signal\'s start');
+            if (log) log.info(v.edges ? 'indicators: the lamp beat seen (' + v.edges + ' edges, from ' + ({ lamp: 'Indicators', cds2: 'CDS2', rep: 'the repeated turn signal' })[src] + '), blink every ' + Math.round(v.beatMs || v.periodMs) + ' ms'
+                : 'indicators: no lamp beat from the car (Indicators, CDS2, ' + reps + ' turn signal repeats), blink every ' + v.periodMs + ' ms from the turn signal\'s start');
         }
     };
     /** a lamp edge at t: its cycle on the signal's line, the line fitted again, the phase and period from it */
@@ -165,17 +172,40 @@ function start(opts) {
         v.lastEdge = t; v.edges++;
         return true;
     };
+    /** a turn signal message (either field): a new signal starts over (StatusFunctionsIndicators2's own change: the
+     * first flash's start); the same one again is a flash's start when it comes 0.4 of a beat or more after the last
+     * (the ~80 ms repeat not), or soon after the signal's start before any (the first flash). A gap of about half the
+     * period: the failed-bulb beat (no lamp message to say it; a lost message makes a gap longer, never shorter); two
+     * of about the period in a row: the normal one again. */
+    let votes = 0, lastStart = 0;      // lastStart: the last flash start taken (an edge or not: the fit may merge it)
+    const turnMsg = (x, two) => {
+        const t = turnOf(x), at = now();
+        if (t !== v.turn) {
+            tell(at);
+            v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; told = false;
+            if (t && two) { lastStart = at; if (take('rep') && edge(at)) src = 'rep'; }
+            return;
+        }
+        if (!t) return;
+        reps++;
+        const g = at - (lastStart || v.turnAt), first = !lastStart && g < 0.25 * beatOf(v);
+        // the ~80 ms repeat: none of a flash's start, but a sign the car sends its beat (as the lamp's off: wait for the next)
+        if (!first && g < 0.4 * beatOf(v)) { if (src === 'rep') v.offs++; return; }
+        const had = lastStart; lastStart = at;
+        if (had && (src === 'rep' || src === null)) {
+            const r = g / v.periodMs, flip = v.fast ? r > 0.8 && r < 1.25 : r > 0.35 && r < 0.65;
+            votes = flip ? votes + 1 : 0;
+            if (votes >= (v.fast ? 2 : 1)) { v.fast = !v.fast; v.beatMs = null; ks = []; es = []; votes = 0; }
+        }
+        if (take('rep') && edge(at)) { src = 'rep'; tell(at); }
+    };
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
         handlers: () => ({
             'de.bmw.body.Light': {
-                StatusFunctionsIndicators: (x) => {
-                    const t = turnOf(x);
-                    if (t === v.turn) return;
-                    tell(now());
-                    v.turn = t; v.turnAt = now(); v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; told = false;
-                },
+                StatusFunctionsIndicators: (x) => turnMsg(x),
+                StatusFunctionsIndicators2: (x) => { once('turn signal (2)', x && typeof x === 'object' ? [x.controlIndicateDirection, x.activeFunctionIndicateDirection] : x); turnMsg(x, true); },
                 // the lamp lit again, or the car's sync while lit: an edge of the signal's blink
                 Indicators: (x) => {
                     once('lamp', x && typeof x === 'object' ? [x.statusIndicateDirection, x.statusIndicateDirectionStop, x.frequencyIndicateDirection] : x);
@@ -184,8 +214,8 @@ function start(opts) {
                     // an edge: the lamp coming on, the car's sync while lit, or (a car seen toggling) lit again most of
                     // a period after the last edge, its lamp-off message lost on the way
                     const missedOff = v.offs >= 2 && v.edges && t - v.lastEdge > 0.75 * beatOf(v);
-                    if (l.on && (!lampOn || l.sync || missedOff) && src !== 'cds2' && edge(t)) { src = 'lamp'; tell(t); }
-                    if (!l.on && lampOn && src !== 'cds2') v.offs++;
+                    if (l.on && (!lampOn || l.sync || missedOff) && take('lamp') && edge(t)) { src = 'lamp'; tell(t); }
+                    if (!l.on && lampOn && src === 'lamp') v.offs++;
                     lampOn = l.on;
                 },
             },
@@ -199,8 +229,8 @@ function start(opts) {
                     if (!(n >= 0 && n <= 3)) return;
                     const on = n > 0, t = now();
                     const missedOff = v.offs >= 2 && v.edges && t - v.lastEdge > 0.75 * beatOf(v);
-                    if (on && (!cdsOn || missedOff) && src !== 'lamp' && edge(t)) { src = 'cds2'; tell(t); }
-                    if (!on && cdsOn && src !== 'lamp') v.offs++;
+                    if (on && (!cdsOn || missedOff) && take('cds2') && edge(t)) { src = 'cds2'; tell(t); }
+                    if (!on && cdsOn && src === 'cds2') v.offs++;
                     cdsOn = on;
                 },
             },

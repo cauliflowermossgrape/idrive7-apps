@@ -525,6 +525,35 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
             [0, 740, 740, 740].forEach((d) => { t4 += d; lamp5(true); t4 += 120; cds5(2); t4 += 250; lamp5(false); cds5(0); t4 -= 370; });
             ok(b5.value().edges === 4 && Math.abs(b5.value().lastEdge - t4) < 1, 'both sent: the lamp message\'s edges only (' + b5.value().edges + ')');
         }
+        // a car with neither (#323, a G20's log on 2.1.28): the turn signal sent again at each flash start and ~80 ms
+        // later (StatusFunctionsIndicators2, as on a G06): its beat from those
+        {
+            const l6 = []; let t6 = 20000;
+            const b6 = HS.start({ log: { info: (l) => l6.push(l) }, now: () => t6 }), h6 = b6.handlers()['de.bmw.body.Light'];
+            const s2 = () => h6.StatusFunctionsIndicators2({ controlIndicateDirection: 'DAUER_BLINKEN_LINKS_EIN', activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+            h6.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' }); s2();
+            t6 += 80; s2();
+            for (let i = 1; i <= 6; i++) { t6 += 560 + (i % 2 ? 2 : -2); if (i !== 4) s2(); t6 += 80; s2(); }   // the 4th flash's start lost: its repeat 80 ms late
+            ok(Math.abs(b6.value().periodMs - 640) <= 4, 'repeats: the car\'s period (' + b6.value().periodMs + ' ms; the 80 ms repeats and one late repeat ignored)');
+            ok(b6.value().edges === 7, 'repeats: one edge a flash (the first: the signal start) (' + b6.value().edges + ')');
+            const at6 = b6.value().turnAt;
+            ok(Math.abs(at6 - (t6 - 80)) <= 6, 'repeats: played from the last flash start (' + Math.round(at6 - (t6 - 80)) + ' ms off)');
+            ok(HS.viewOf(b6.value(), at6 + 300, HS.styleOf(settingsOf())).left && !HS.viewOf(b6.value(), at6 + 340, HS.styleOf(settingsOf())).left, 'repeats: lit for half of it');
+            ok(l6.some((l) => /lamp beat seen.*repeated turn signal/.test(l)) && l6.some((l) => /turn signal \(2\)/.test(l)), 'repeats: the source in the log');
+            // the lamp message, when it comes, takes over from the repeats (its edges are the lamp's own)
+            const b7 = HS.start({ now: () => t6 }), h7 = b7.handlers()['de.bmw.body.Light'];
+            h7.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_RECHTS' });
+            t6 += 700; h7.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_RECHTS' });
+            ok(b7.value().edges === 1, 'a repeat: an edge');
+            const lamp7 = (on) => h7.Indicators({ statusIndicateDirection: on ? 'BLINKER_RECHTS_EIN' : 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+            [30, 740, 740, 740].forEach((d) => { t6 += d; lamp7(true); h7.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_RECHTS' }); t6 += 370; lamp7(false); t6 -= 370; });
+            ok(Math.abs(b7.value().periodMs - 740) <= 3 && b7.value().lastEdge === t6, 'the lamp takes over from the repeats (' + b7.value().periodMs + ' ms)');
+            // a silent car: the log counts the repeats (none)
+            const l8 = []; let t8 = 0; const b8 = HS.start({ log: { info: (l) => l8.push(l) }, now: () => t8 });
+            b8.handlers()['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+            t8 = 3500; b8.value();
+            ok(l8.some((l) => /no lamp beat .*0 turn signal repeats/.test(l)), 'none: said, with the repeats counted');
+        }
         // (Node 8, the car's: no fs.rmSync)
         fs.readdirSync(dir).forEach((f) => fs.unlinkSync(path.join(dir, f))); fs.rmdirSync(dir);
     }
