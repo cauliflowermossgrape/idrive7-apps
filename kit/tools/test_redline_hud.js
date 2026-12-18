@@ -548,6 +548,14 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
             const lamp7 = (on) => h7.Indicators({ statusIndicateDirection: on ? 'BLINKER_RECHTS_EIN' : 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
             [30, 740, 740, 740].forEach((d) => { t6 += d; lamp7(true); h7.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_RECHTS' }); t6 += 370; lamp7(false); t6 -= 370; });
             ok(Math.abs(b7.value().periodMs - 740) <= 3 && b7.value().lastEdge === t6, 'the lamp takes over from the repeats (' + b7.value().periodMs + ' ms)');
+            // a tap becoming a held signal mid-cycle (shakhid's log, #323): a changed message, not a flash; no fast beat
+            {
+                let t9 = 50000; const b9 = HS.start({ now: () => t9 }), h9 = b9.handlers()['de.bmw.body.Light'];
+                const m9 = (c) => h9.StatusFunctionsIndicators2({ controlIndicateDirection: c, activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+                m9('TIPP_BLINKEN_LINKS_EIN');
+                for (let i = 1; i <= 8; i++) { t9 += 645; m9(i < 3 ? 'TIPP_BLINKEN_LINKS_EIN' : 'DAUER_BLINKEN_LINKS_EIN'); if (i === 2) { t9 += 290; m9('DAUER_BLINKEN_LINKS_EIN'); t9 -= 290; } }
+                ok(!b9.value().fast && Math.abs(b9.value().periodMs - 645) <= 3 && b9.value().edges === 9, 'tap to held mid-cycle: no extra flash, no fast beat (' + b9.value().edges + ' edges, ' + b9.value().periodMs + ' ms, fast ' + b9.value().fast + ')');
+            }
             // a silent car: the log counts the repeats (none)
             const l8 = []; let t8 = 0; const b8 = HS.start({ log: { info: (l) => l8.push(l) }, now: () => t8 });
             b8.handlers()['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
@@ -561,6 +569,13 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
     ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');
     ['hudIndMiddle', 'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
+}
+
+/* ---------- the gearbox mode letter (M / S / D) beside a driving gear only, not P, R or N (#333) ---------- */
+{
+    ok(!Hud.driving({ stage: 'R', gear: -1 }) && !Hud.driving({ stage: 'N', gear: 0 }) && !Hud.driving({ stage: 'P', gear: 0 }) && !Hud.driving({ gear: -1 }),
+        'no mode letter beside P, R or N');
+    ok(Hud.driving({ stage: 'D', gear: 3 }) && Hud.driving({ gear: 5 }) && Hud.driving({ stage: 'D' }), 'beside a gear or D');
 }
 
 /* ---------- the HUD looks page has every HUD setting (Settings shows them only with "All HUD options here") ---------- */

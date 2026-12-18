@@ -58,6 +58,8 @@ const START_LOOK_MS = 30000;
 const ELEC_ON_MS = 3000, ELEC_OFF_MS = 2000;   // a hybrid's engine off this long: the electric setup; running this long: back     // after a head-unit start: how long the standing HUD app is looked for
 // the flash's on / off rhythm in ms (5 Hz), from the clock, so it looks the same at any frame rate
 const BLINK_MS = 100;
+/* The gearbox mode letter beside the gear only in a driving gear: not beside P, R or N (#333). */
+const driving = (d) => ['P', 'R', 'N'].indexOf(Draw.gearText(d || {})) < 0;
 // the redline shake: offsets (px) stepped every 100 ms while on the limiter. Each step moves the whole
 // picture, so the whole frame goes out (~2 MB/s at 10 steps a second): off by default
 const SHAKE = [[2, 1], [-2, -1], [1, -1], [-1, 1], [2, -1], [-2, 1]];
@@ -693,7 +695,7 @@ function demoFrame(tMs, o, cueState, lead, now) {
         chip: dm.chip && o.chip !== 'off' && dm.chipAge < 1500 ? { verdict: dm.chip.verdict, age: dm.chipAge, burst: o.chip === 'burst' } : null,
         shake: o.shake && cue.limiter ? SHAKE[Math.floor(now / 100) % SHAKE.length] : null,
         readouts: readoutsFor(d, dm.gearbox, dm.boost, sp, o, dm),
-        mode: o.mode && (dm.mode === 'M' || dm.mode === 'S' || dm.mode === 'D') ? dm.mode : null,
+        mode: o.mode && (dm.mode === 'M' || dm.mode === 'S' || dm.mode === 'D') && driving(d) ? dm.mode : null,
         opts: o,
     };
 }
@@ -1063,7 +1065,7 @@ function start(ctx, src) {
             chip: chipNow(o, now),
             shake: o.shake && cue.limiter ? SHAKE[Math.floor(now / 100) % SHAKE.length] : null,
             readouts: readouts(d, gb, sp, o),
-            mode: o.mode && (mode === 'M' || mode === 'S' || mode === 'D') ? mode : null,
+            mode: o.mode && (mode === 'M' || mode === 'S' || mode === 'D') && driving(d) ? mode : null,
             opts: o,
         };
     }
@@ -1475,4 +1477,4 @@ function start(ctx, src) {
 }
 
 // writeAtomic: kept here too (it moved to files.js in 2.0) for code that calls Hud.writeAtomic
-module.exports = { signalsPlaceOf, layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
+module.exports = { signalsPlaceOf, layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown, driving };
