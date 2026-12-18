@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.27",
+  "version": "2.1.28",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -38,9 +38,10 @@
       "DataPowerTrain2": "s"
     },
     "de.bmw.infotainment.vehicle.CDS2": {
-      "_optional": "g-force on the HUD",
+      "_optional": "g-force on the HUD, and the turn signal's beat where the car has no lamp message",
       "statusLongitudinalAccelerationMassCenter": "rs",
-      "statusLateralAccelerationMassCenter": "rs"
+      "statusLateralAccelerationMassCenter": "rs",
+      "statusIndicate": "s"
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "_optional": "outside temperature on the HUD",

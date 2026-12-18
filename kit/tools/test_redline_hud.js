@@ -354,7 +354,7 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         && HS.autoHoldOf({ statusAutoH: 'AUTOH_NICHT_AKTIVIERT' }) === null && HS.autoHoldOf({ statusAutoH: 3 }) === null, 'Auto Hold: holding, on, off, no value');
     let t = 1000;
     const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
-    ok(Object.keys(h).join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement', 'one watch for each of its two interfaces');
+    ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.infotainment.vehicle.CDS2', 'its three interfaces, merged into the app\'s one watch each (main.js)');
     Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f]), i + ': in app.json'));
     ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
     h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
@@ -503,6 +503,28 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         bh3.StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
         t3 = 3500; b3.value(); b3.value();
         ok(ll3.filter((l) => /no lamp beat/.test(l)).length === 1 && b3.value().periodMs === HS.BLINK_MS, 'no edges from the car: ' + HS.BLINK_MS + ' ms from the start, said once');
+        // a car with no lamp message but CDS2's statusIndicate (#323): its beat measured the same way
+        {
+            const l4 = []; let t4 = 10000;
+            const b4 = HS.start({ log: { info: (l) => l4.push(l) }, now: () => t4 }), h4 = b4.handlers();
+            ok(!!(h4['de.bmw.infotainment.vehicle.CDS2'] && h4['de.bmw.infotainment.vehicle.CDS2'].statusIndicate), 'CDS2 statusIndicate watched (merged with the g-force fields in main.js)');
+            h4['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+            const cds = (n) => h4['de.bmw.infotainment.vehicle.CDS2'].statusIndicate({ statusIndicateDirection: n });
+            [0, 690, 692, 688, 690, 691].forEach((d) => { t4 += d; cds(1); t4 += 345; cds(0); t4 -= 345; });
+            ok(Math.abs(b4.value().periodMs - 690) <= 3 && b4.value().edges === 6, 'CDS2: the car\'s period from its on / off (' + b4.value().periodMs + ' ms, ' + b4.value().edges + ' edges)');
+            const at4 = b4.value().turnAt;
+            ok(HS.viewOf(b4.value(), at4 + 330, HS.styleOf(settingsOf())).left && !HS.viewOf(b4.value(), at4 + 360, HS.styleOf(settingsOf())).left, 'CDS2: played in step with it');
+            t4 += 100; cds(255);
+            ok(b4.value().edges === 6, 'CDS2 255 (no value): nothing');
+            ok(l4.some((l) => /lamp \(CDS2\) 1/.test(l)) && l4.some((l) => /lamp beat seen/.test(l)), 'CDS2: its values and the beat in the log');
+            // a car sending both: the first source of a signal is used, the other left alone (no mixed delays)
+            const b5 = HS.start({ now: () => t4 }), h5 = b5.handlers();
+            h5['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_RECHTS' });
+            const lamp5 = (on) => h5['de.bmw.body.Light'].Indicators({ statusIndicateDirection: on ? 'BLINKER_RECHTS_EIN' : 'BEIDE_BLINKER_AUS', statusIndicateDirectionStop: 'BLINKTAKT_LAEUFT_WEITER', frequencyIndicateDirection: 'NORMAL_MINUS_BLINKTAKT' });
+            const cds5 = (n) => h5['de.bmw.infotainment.vehicle.CDS2'].statusIndicate({ statusIndicateDirection: n });
+            [0, 740, 740, 740].forEach((d) => { t4 += d; lamp5(true); t4 += 120; cds5(2); t4 += 250; lamp5(false); cds5(0); t4 -= 370; });
+            ok(b5.value().edges === 4 && Math.abs(b5.value().lastEdge - t4) < 1, 'both sent: the lamp message\'s edges only (' + b5.value().edges + ')');
+        }
         // (Node 8, the car's: no fs.rmSync)
         fs.readdirSync(dir).forEach((f) => fs.unlinkSync(path.join(dir, f))); fs.rmdirSync(dir);
     }

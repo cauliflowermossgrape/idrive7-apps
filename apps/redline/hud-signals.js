@@ -126,7 +126,9 @@ function start(opts) {
     const file = opts && opts.dataDir ? path.join(opts.dataDir, 'blink.json') : null;
     // known: a period measured (now or on an earlier drive); offs: this signal's lamp-off messages (the car toggles)
     const v = { turn: null, hold: null, turnAt: 0, fast: false, periodMs: BLINK_MS, beatMs: null, lastEdge: 0, edges: 0, offs: 0, known: false };
-    let lampOn = false, told = false, savedMs = 0, ks = [], es = [];
+    // src: where this signal's edges come from, the first that gave one ('lamp': Light.Indicators, 'cds2': CDS2's
+    // statusIndicate, for a car that sends no lamp message, #323), the other one left alone for it
+    let lampOn = false, cdsOn = false, src = null, told = false, savedMs = 0, ks = [], es = [];
     try {
         const k = file && JSON.parse(fs.readFileSync(file, 'utf8'));
         if (k && k.ms >= PERIOD_MIN && k.ms <= PERIOD_MAX) { v.periodMs = savedMs = Math.round(k.ms); v.known = true; if (log) log.info('indicators: blink every ' + v.periodMs + ' ms (measured before)'); }
@@ -138,7 +140,7 @@ function start(opts) {
         if (v.edges >= 3 || (!v.edges && t - v.turnAt >= 3000)) {
             told = true;
             if (log) log.info(v.edges ? 'indicators: the lamp beat seen (' + v.edges + ' edges), blink every ' + Math.round(v.beatMs || v.periodMs) + ' ms'
-                : 'indicators: no lamp beat from the car (Indicators), blink every ' + v.periodMs + ' ms from the turn signal\'s start');
+                : 'indicators: no lamp beat from the car (Indicators, CDS2), blink every ' + v.periodMs + ' ms from the turn signal\'s start');
         }
     };
     /** a lamp edge at t: its cycle on the signal's line, the line fitted again, the phase and period from it */
@@ -172,7 +174,7 @@ function start(opts) {
                     const t = turnOf(x);
                     if (t === v.turn) return;
                     tell(now());
-                    v.turn = t; v.turnAt = now(); v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; told = false;
+                    v.turn = t; v.turnAt = now(); v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; told = false;
                 },
                 // the lamp lit again, or the car's sync while lit: an edge of the signal's blink
                 Indicators: (x) => {
@@ -182,9 +184,24 @@ function start(opts) {
                     // an edge: the lamp coming on, the car's sync while lit, or (a car seen toggling) lit again most of
                     // a period after the last edge, its lamp-off message lost on the way
                     const missedOff = v.offs >= 2 && v.edges && t - v.lastEdge > 0.75 * beatOf(v);
-                    if (l.on && (!lampOn || l.sync || missedOff) && edge(t)) tell(t);
-                    if (!l.on && lampOn) v.offs++;
+                    if (l.on && (!lampOn || l.sync || missedOff) && src !== 'cds2' && edge(t)) { src = 'lamp'; tell(t); }
+                    if (!l.on && lampOn && src !== 'cds2') v.offs++;
                     lampOn = l.on;
+                },
+            },
+            // the direction lit now (0 off, 1 left, 2 right, 3 both; 255: no value), on a car that sends no lamp
+            // message (#323): the same edges, from its own beat
+            'de.bmw.infotainment.vehicle.CDS2': {
+                statusIndicate: (x) => {
+                    const raw = x && typeof x === 'object' ? x.statusIndicateDirection : x;
+                    once('lamp (CDS2)', raw);
+                    const n = Number(raw);
+                    if (!(n >= 0 && n <= 3)) return;
+                    const on = n > 0, t = now();
+                    const missedOff = v.offs >= 2 && v.edges && t - v.lastEdge > 0.75 * beatOf(v);
+                    if (on && (!cdsOn || missedOff) && src !== 'lamp' && edge(t)) { src = 'cds2'; tell(t); }
+                    if (!on && cdsOn && src !== 'lamp') v.offs++;
+                    cdsOn = on;
                 },
             },
             'de.bmw.chassis.VehicleStabilizationManagement': { StandStillFunction: (x) => { once('auto hold', x && x.statusAutoH); v.hold = autoHoldOf(x); } },
