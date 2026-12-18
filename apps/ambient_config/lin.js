@@ -126,6 +126,15 @@ function writeFrame(bus, nad, rgb, bright, secs) {
     return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), Math.max(1, Math.min(254, Math.round(secs)))]);
 }
 
+/**
+ * The write that sets the brightness alone (colour bytes FF), for modules that show a colour of ours already. The
+ * comment above has FF as "no change", but BMW's description gives the colours 0-255 and the car has not shown it
+ * yet: an FF taken as 255 would show white, so the lights use it only when asked (keepColour).
+ */
+function brightFrame(bus, nad, bright, secs) {
+    return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), 0xff, 0xff, 0xff, Math.max(1, Math.min(254, Math.round(secs)))]);
+}
+
 /** The write that gives one module back to the car's own colour at once. */
 function releaseFrame(bus, nad) { return BUSES[bus].write.concat([nad, 0, 0, 0, 0, 0, 0]); }
 
@@ -137,4 +146,4 @@ const sample = () => {
     return G20.map(([bus, loc]) => Object.assign(place(loc), { bus, nad: ++n[bus], rgb: [120, 60, 254], bright: 100, fault: false }));
 };
 
-module.exports = { BDC, BUSES, PLACES, G11, BDC_G11, place, recordSize, parseStatus, writeFrame, releaseFrame, sample };
+module.exports = { BDC, BUSES, PLACES, G11, BDC_G11, place, recordSize, parseStatus, writeFrame, brightFrame, releaseFrame, sample };
