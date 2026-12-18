@@ -176,31 +176,35 @@ function start(opts) {
      * first flash's start); the same one again is a flash's start when it comes 0.4 of a beat or more after the last
      * (the ~80 ms repeat not), or soon after the signal's start before any (the first flash). Only the very same
      * message again is a repeat: one that changed with the side staying (a tap becoming a held signal, #323) comes when
-     * it happens, not at a flash. Two gaps in a row of about half the period: the failed-bulb beat (no lamp message to
-     * say it); two of about the period: the normal one again. */
-    let votes = 0, lastStart = 0, lastMsg = {};      // lastStart: the last flash start taken (an edge or not: the fit may merge it)
+     * it happens, not at a flash. A changed message has its own ~80 ms echo (#323,
+     * 2.1.30's log): the first message 0.3 of a beat or less after a changed one is none. Three gaps in
+     * a row of about half the period: the failed-bulb beat; two of about the period: the normal one again. */
+    let votes = 0, lastStart = 0, lastMsg = {}, changedAt = 0;      // lastStart: the last flash start taken (an edge or not: the fit may merge it)
     const turnMsg = (x, two) => {
         const t = turnOf(x), at = now(), field = two ? 2 : 1;
         const key = JSON.stringify(x && typeof x === 'object' ? [x.controlIndicateDirection, x.activeFunctionIndicateDirection] : x);
         if (t !== v.turn) {
             tell(at);
-            v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; told = false;
+            v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; changedAt = 0; told = false;
             lastMsg = { [field]: key };
             if (t && two) { lastStart = at; if (take('rep') && edge(at)) src = 'rep'; }
             return;
         }
         const same = lastMsg[field] === undefined || lastMsg[field] === key;      // (this field's first: sent at a flash too)
         lastMsg[field] = key;
+        if (!same) changedAt = at;
+        const echo = same && changedAt && at - changedAt < 0.3 * beatOf(v);
+        if (same) changedAt = 0;
         if (!t || !same) return;
         reps++;
         const g = at - (lastStart || v.turnAt), first = !lastStart && g < 0.25 * beatOf(v);
         // the ~80 ms repeat: none of a flash's start, but a sign the car sends its beat (as the lamp's off: wait for the next)
-        if (!first && g < 0.4 * beatOf(v)) { if (src === 'rep') v.offs++; return; }
+        if (!first && (g < 0.4 * beatOf(v) || echo)) { if (src === 'rep') v.offs++; return; }
         const had = lastStart; lastStart = at;
         if (had && (src === 'rep' || src === null)) {
             const r = g / v.periodMs, flip = v.fast ? r > 0.8 && r < 1.25 : r > 0.35 && r < 0.65;
             votes = flip ? votes + 1 : 0;
-            if (votes >= 2) { v.fast = !v.fast; v.beatMs = null; ks = []; es = []; votes = 0; }
+            if (votes >= (v.fast ? 2 : 3)) { v.fast = !v.fast; v.beatMs = null; ks = []; es = []; votes = 0; }
         }
         if (take('rep') && edge(at)) { src = 'rep'; tell(at); }
     };

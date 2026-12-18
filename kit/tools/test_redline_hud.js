@@ -556,6 +556,16 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
                 for (let i = 1; i <= 8; i++) { t9 += 645; m9(i < 3 ? 'TIPP_BLINKEN_LINKS_EIN' : 'DAUER_BLINKEN_LINKS_EIN'); if (i === 2) { t9 += 290; m9('DAUER_BLINKEN_LINKS_EIN'); t9 -= 290; } }
                 ok(!b9.value().fast && Math.abs(b9.value().periodMs - 645) <= 3 && b9.value().edges === 9, 'tap to held mid-cycle: no extra flash, no fast beat (' + b9.value().edges + ' edges, ' + b9.value().periodMs + ' ms, fast ' + b9.value().fast + ')');
             }
+            // 2.1.30's log (#323): each change with its own ~80 ms echo, inside the first cycle: "blink every 321 ms" then
+            {
+                let ta = 70000; const ba = HS.start({ now: () => ta }), ha = ba.handlers()['de.bmw.body.Light'];
+                const ma = (c, a) => ha.StatusFunctionsIndicators2({ controlIndicateDirection: c, activeFunctionIndicateDirection: a });
+                const at0 = ta; ma('TIPP_BLINKEN_LINKS_EIN', 'TIPPBLINKEN_LINKS'); ta += 80; ma('TIPP_BLINKEN_LINKS_EIN', 'TIPPBLINKEN_LINKS');
+                ta = at0 + 260; ma('TIPP_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS'); ta += 80; ma('TIPP_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS');
+                ta = at0 + 450; ma('DAUER_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS'); ta += 80; ma('DAUER_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS');
+                for (let i = 1; i <= 10; i++) { ta = at0 + i * 645; ma('DAUER_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS'); ta += 80; ma('DAUER_BLINKEN_LINKS_EIN', 'DAUERBLINKEN_LINKS'); }
+                ok(!ba.value().fast && Math.abs(ba.value().periodMs - 645) <= 3 && ba.value().edges === 11, 'changes with their echoes: no half beat (' + ba.value().edges + ' edges, ' + ba.value().periodMs + ' ms, fast ' + ba.value().fast + ')');
+            }
             // a silent car: the log counts the repeats (none)
             const l8 = []; let t8 = 0; const b8 = HS.start({ log: { info: (l) => l8.push(l) }, now: () => t8 });
             b8.handlers()['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
