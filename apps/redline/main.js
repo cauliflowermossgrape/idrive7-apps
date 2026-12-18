@@ -748,7 +748,7 @@ async function runRedline(ctx) {
                 HudDraw.drawLayer(HudDraw.scaled(r, TILE_K, 0, 0), {
                     d: { rpm: 5000, gear: 3, stage: 'D' }, shift: 5550, redline: 6550, max: 8000, blink: true, down: 0, peak: o.peak ? 6100 : 0, chip: null,
                     cue: { from: 4050, at: 5550, shift: false, limiter: false }, readouts: [{ label: 'BOOST', value: '1.2', tone: 'text' }],
-                    opts: Object.assign({}, o, { style: style, gearFont: font }),
+                    opts: Object.assign({}, o, { style: style, gearFont: font, roApart: false }),
                 });
             });
         }
@@ -803,7 +803,9 @@ async function runRedline(ctx) {
                 HudTyres.drawWidget(HudDraw.scaled(cv, 3, 432 - HudTyres.TW * 1.5, 172 - HudTyres.TH * 1.5), live || HudTyres.SAMPLE, w, o.style === 'vfd' ? 'vfd' : o.palette);
                 const note = w.show === 'off' ? 'Off: not shown on the HUD' : (live ? 'Your tyres now' : 'A sample') + (w.show === 'low' ? '; on the HUD only while a tyre is low' : '');
                 cv.text(note, 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
-            } else HudDraw.drawLayer(HudDraw.scaled(cv, 2, px + sh[0] * 2, py + sh[1] * 2), f);
+            } else if (studio.panel === 'place') drawPlaceMap(cv, t, P, f);
+            // (the readouts in the tach's row here, also when they have a place of their own: Place shows that)
+            else HudDraw.drawLayer(HudDraw.scaled(cv, 2, px + sh[0] * 2, py + sh[1] * 2), Object.assign({}, f, { opts: Object.assign({}, f.opts, { roApart: false }) }));
             // Comfort / Eco Pro on Don't show: say so over the preview (the setup under it stays)
             if (comfort && cmode === 'hide') {
                 cv.roundRect(24, 48, 816, 276, 12, withAlpha('#000000', 0.9));
@@ -971,23 +973,70 @@ async function runRedline(ctx) {
                     ['Target', w.target, () => settings.set('hudTyreTarget', !w.target)],
                     ['Temperature', w.temp, () => settings.set('hudTyreTemp', !w.temp)],
                 ]);
-                // (two step groups need ~380 px each: from just after the parts, not from the right column)
-                cv.text('Move', 615, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
-                const corner = (v) => (v === 0 ? 'corner' : (v > 0 ? '+' : '') + v);
-                stepButtons(cv, t, 700, R2, 'hudNavX', [['Left', -1], ['Right', 1]], corner);
-                stepButtons(cv, t, 1090, R2, 'hudNavY', [['Up', -1], ['Down', 1]], corner);
+                // (its corner, the directions': Place > Directions, with the other parts', #325)
+                cv.text('Its corner: Place > Directions', 615, R2 + 27, 16, t.dim, { font: 'bold' });
             } else {
-                // size and position, a step at a time through each setting's own steps (live on the glass)
-                cv.text('Size', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
-                stepButtons(cv, t, 200, R1, 'hudSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
-                // with Cluster functions' map on the HUD: Redline's HUD, or the map while a route runs, or the map (issue #322)
-                const wm = settings.get('hudWithMap');
-                choiceRow(cv, t, R1, 'With map', 'hudWithMap', wm === 'route' || wm === 'map' ? wm : 'redline', [['redline', 'Redline'], ['route', 'Map on a route'], ['map', 'Map']], false, RX, 150);
-                cv.text('Move', 40, R2 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
-                stepButtons(cv, t, 200, R2, 'hudX', [['Left', -1], ['Right', 1]], (v) => (v === 0 ? 'centre' : (v > 0 ? '+' : '') + v + ' px'));
-                stepButtons(cv, t, 700, R2, 'hudY', [['Up', -1], ['Down', 1]], (v) => (v === 0 ? 'default' : (v > 0 ? '+' : '') + v + ' px'));
-                G.button(cv, t, 1200, R2, 160, 40, 'Reset', () => { P.set('hudSize', 100); P.set('hudX', 0); P.set('hudY', 0); return render(); }, { key: 'studio_place_reset' });
+                // PLACE (#325): each part's size and position, a step at a time through each setting's own steps (live
+                // on the glass): the gauge, the readouts (in a place of their own), the indicators, the directions
+                const part = studio.part || 'gauge', apartOk = HudDraw.RO_STYLES.indexOf(o.style) >= 0;
+                cv.text('Part', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
+                G.segment(cv, t, 130, R1, 620, 40, [['gauge', 'Gauge'], ['readouts', 'Readouts'], ['indicators', 'Indicators'], ['directions', 'Directions']].map((op) => ({
+                    label: op[1], run: () => { studio.part = op[0]; return render(); }, on: op[0] === part, key: 'studio_part_' + op[0] })));
+                const px0 = (v) => (v > 0 ? '+' : '') + v + ' px', pct = (v) => v + ' %', auto = (v) => (v === 0 ? 'auto' : (v > 0 ? '+' : '') + v);
+                const steps3 = (size, x, y, fx, fy, reset) => {
+                    if (size) stepButtons(cv, t, 40, R2, size, [['Smaller', -1], ['Bigger', 1]], pct);
+                    const x0 = size ? 430 : 40;
+                    stepButtons(cv, t, x0, R2, x, [['Left', -1], ['Right', 1]], fx);
+                    stepButtons(cv, t, x0 + 390, R2, y, [['Up', -1], ['Down', 1]], fy);
+                    G.button(cv, t, x0 + 780, R2, 160, 40, 'Reset', () => { reset.forEach((k) => P.set(k[0], k[1])); return render(); }, { key: 'studio_place_reset_' + part });
+                };
+                if (part === 'gauge') {
+                    // with Cluster functions' map on the HUD: Redline's HUD, or the map while a route runs, or the map (issue #322)
+                    const wm = settings.get('hudWithMap');
+                    choiceRow(cv, t, R1, 'With map', 'hudWithMap', wm === 'route' || wm === 'map' ? wm : 'redline', [['redline', 'Redline'], ['route', 'Map on a route'], ['map', 'Map']], false, RX, 150);
+                    steps3('hudSize', 'hudX', 'hudY', (v) => (v === 0 ? 'centre' : px0(v)), (v) => (v === 0 ? 'default' : px0(v)), [['hudSize', 100], ['hudX', 0], ['hudY', 0]]);
+                } else if (part === 'readouts') {
+                    // their own place: only on the layouts with a readouts row (the M layouts build theirs in)
+                    const apart = P.get('hudRoApart') === true;
+                    if (apartOk) switches(cv, t, R1, null, [['Own size and place', apart, () => P.set('hudRoApart', !apart)]], RX);
+                    else cv.text('This layout keeps its readouts in the gauge', RX, R1 + 27, 16, t.dim, { font: 'bold' });
+                    if (apartOk && apart) steps3('hudRoSize', 'hudRoX', 'hudRoY', (v) => (v === 0 ? 'as in gauge' : px0(v)), (v) => (v === 0 ? 'as in gauge' : px0(v)), [['hudRoSize', 100], ['hudRoX', 0], ['hudRoY', 0]]);
+                    else if (apartOk) cv.text('Switch on to size and move the readouts apart from the gauge', 40, R2 + 27, 16, t.dim, { font: 'bold' });
+                } else if (part === 'indicators') {
+                    const on = P.get('hudIndicators') === true;
+                    switches(cv, t, R1, null, [['Show on HUD', on, () => P.set('hudIndicators', !on)]], RX);
+                    steps3('hudIndSize', 'hudIndX', 'hudIndY', auto, auto, [['hudIndSize', 100], ['hudIndX', 0], ['hudIndY', 0]]);
+                } else {
+                    // the directions' corner (and the tyre widget's, which shows there when the directions have no turn)
+                    cv.text('The turn-by-turn directions; the tyre widget shows there too', RX, R1 + 27, 16, t.dim, { font: 'bold' });
+                    const corner = (v) => (v === 0 ? 'corner' : (v > 0 ? '+' : '') + v);
+                    steps3(null, 'hudNavX', 'hudNavY', corner, corner, [['hudNavX', 0], ['hudNavY', 0]]);
+                }
             }
+        }
+        /**
+         * PLACE's preview (#325): the whole HUD picture small, each part where it goes at its size (the gauge, the
+         * readouts when they have their own place, the indicators, the directions' corner), the part being edited
+         * outlined. The glass's seen part dashed.
+         */
+        function drawPlaceMap(cv, t, P, f) {
+            const sc = Hud.scene(), k = Math.min(780 / sc.w, 252 / sc.h), ox = Math.round(432 - sc.w * k / 2), oy = Math.round(186 - sc.h * k / 2);
+            const box = (r) => [ox + r.x * k, oy + r.y * k, r.w * k, r.h * k];
+            cv.strokeRoundRect(ox, oy, sc.w * k, sc.h * k, 4, 1, withAlpha(t.dim, 0.6));
+            if (sc.window && (sc.window.w !== sc.w || sc.window.h !== sc.h)) { const b = box(sc.window); cv.strokeRoundRect(b[0], b[1], b[2], b[3], 4, 1, withAlpha(t.dim, 0.35)); }
+            const o = f.opts, tr = Hud.placeOf(P), part = studio.part || 'gauge', rects = { gauge: tr };
+            HudDraw.drawLayer(HudDraw.scaled(cv, k * tr.w / HudDraw.IW, ox + tr.x * k, oy + tr.y * k), f);
+            if (o.roApart) { const rr = Hud.readoutsPlaceOf(P, o.style); rects.readouts = rr; HudDraw.drawReadoutsBox(HudDraw.scaled(cv, k * rr.w / HudDraw.RW, ox + rr.x * k, oy + rr.y * k), f); }
+            if (P.get('hudIndicators') === true) {
+                const st = HudSignals.styleOf(P), ir = Hud.signalsPlaceOf(P, st); rects.indicators = ir;
+                HudSignals.draw(HudDraw.scaled(cv, k * ir.w / st.w, ox + ir.x * k, oy + ir.y * k), HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 }), st);
+            }
+            const nr = Hud.navPlaceOf(P); rects.directions = nr;
+            const nb = box(nr);
+            cv.strokeRoundRect(nb[0], nb[1], nb[2], nb[3], 4, 1, withAlpha(t.dim, 0.5));
+            cv.text('Directions', nb[0] + nb[2] / 2, nb[1] + nb[3] / 2 + 5, 13, withAlpha(t.dim, 0.8), { align: 'center', font: 'bold' });
+            const sel = rects[part];
+            if (sel) { const b = box(sel); cv.strokeRoundRect(b[0] - 3, b[1] - 3, b[2] + 6, b[3] + 6, 6, 2, t.accent); }
         }
         /**
          * INDICATORS (issue #323): what goes between the arrows, the colour, the other arrow while one blinks; the gap between the
@@ -1006,10 +1055,8 @@ async function runRedline(ctx) {
             seg('Colour', 590, 680, 350, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
             seg('Other arrow', 1050, 1170, 406, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
             seg('Gap', 40, 130, 330, R2, 'hudIndGap', st.gap, [['close', 'Close'], ['normal', 'Normal'], ['wide', 'Wide']], !on);
-            stepButtons(cv, t, 490, R2, 'hudIndSize', [['Smaller', -1], ['Bigger', 1]], (v) => v + ' %');
-            const auto = (v) => (v === 0 ? 'auto' : (v > 0 ? '+' : '') + v);
-            stepButtons(cv, t, 880, R2, 'hudIndX', [['Left', -1], ['Right', 1]], auto);
-            stepButtons(cv, t, 1230, R2, 'hudIndY', [['Up', -1], ['Down', 1]], auto);
+            // (their size and place: Place > Indicators, with the other parts', #325)
+            cv.text('Size and place: Place > Indicators', 490, R2 + 27, 16, t.dim, { font: 'bold' });
         }
         /** READOUTS has two sets of switches: engine and temperatures, or electrical (12 V, hybrid battery). */
         function readoutsPick(cv, t) {
@@ -1021,9 +1068,9 @@ async function runRedline(ctx) {
             gauge: 'The shift lights and their colours (the screen uses them too); tap a part to show or hide it',
             readouts: 'Up to four show, in this order; a cold or hot one keeps its place. Units: Settings',
             alerts: 'After an upshift, on knock, after a standing start; Shake: on the limiter. And the downshift arrows',
-            indicators: 'The turn signals and Auto Hold, under the tach unless moved; Left / Right, Up / Down from there',
+            indicators: 'The turn signals and Auto Hold, under the tach unless moved on Place',
             tyres: 'Where the directions go, when they have no turn; it moves with them. Shown big here',
-            place: 'Where the HUD of this setup sits on the glass',
+            place: 'Each part\'s size and place on the glass, for this setup; the part you edit is outlined',
         };
         /**
          * A segmented switch: [value, text] options in one quiet pill, the current one white (not red like the choice

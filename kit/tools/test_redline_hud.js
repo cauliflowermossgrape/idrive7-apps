@@ -34,7 +34,7 @@ const used = {};
 src.replace(/settings\.(?:get|set)\('(hud[A-Za-z]*)'/g, (m, k) => { used[k] = true; return m; });
 src.replace(/on\('(hud[A-Za-z]*)'\)/g, (m, k) => { used[k] = true; return m; });
 Object.keys(used).forEach((k) => ok(declared[k], 'setting ' + k + ' is used but not in app.json'));
-Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]|hudIndicators/.test(k) && src.indexOf("'" + k + "'") >= 0,
+Object.keys(declared).filter((k) => /^hud/.test(k)).forEach((k) => ok(used[k] || k === 'hudAll' || /hudLead|hudFps|hudSize|hudX|hudY|hudUnlit|hudStyle|hudPalette|hudChip|hudPeak|hudShake|hudLightStyle|hudTempsMode|hudTempUnit|hudBoostUnit|hudTorqueUnit|hudPowerUnit|hudHybridMode|hudHybridSetup|hudInd[A-Z]|hudIndicators|hudRo[A-Z]/.test(k) && src.indexOf("'" + k + "'") >= 0,
     'setting ' + k + ' is in app.json but never read'));
 
 const settingsOf = (over) => ({
@@ -582,6 +582,44 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(sizes[0] === 50 && sizes[sizes.length - 1] === 200 && sizes.every((v, i) => !i || v - sizes[i - 1] === 10), 'size: 50 to 200 % in steps of 10');
     ok(declared.hudClockUnit && declared.hudClockUnit.group === 'Units' && declared.hudClockUnit.default === '24', 'the time: 24 h unless Units says 12 h');
     ['hudIndMiddle', 'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'].forEach((k) => ok(declared[k] && declared[k].group === 'HUD: indicators' && declared[k].when.hudIndicators, k + ': on the Indicators tab, shown with Indicators on'));
+}
+
+/* ---------- the readouts in a place of their own (#325): their size and place apart from the gauge's ---------- */
+{
+    const D = Draw;
+    Hud.useScene('');
+    const S = (o) => settingsOf(Object.assign({ hudStyle: 'standard' }, o));
+    ok(Hud.optsFrom(S({ hudRoApart: true })).roApart === true && Hud.optsFrom(S({ hudRoApart: true, hudStyle: 'ramp' })).roApart === false && Hud.optsFrom(S()).roApart === false,
+        'own place: off by default, only on the layouts with a readouts row');
+    const t = Hud.placeOf(S()), r = Hud.readoutsPlaceOf(S(), 'standard'), k = t.w / D.IW;
+    ok(Math.abs(r.x - (t.x + D.TEMP_X * k)) <= 1 && Math.abs(r.y - (t.y + 66 * k)) <= 1 && Math.abs(r.w - D.RW * k) <= 1, 'at 100 % and no move: where the row is in the gauge (turning it on moves nothing)');
+    const big = Hud.readoutsPlaceOf(S({ hudRoSize: 150 }), 'standard');
+    ok(Math.abs(big.w - r.w * 1.5) <= 1 && big.x === r.x && big.y === r.y, 'its size: from its top left corner (' + r.w + ' -> ' + big.w + ' px)');
+    const moved = Hud.readoutsPlaceOf(S({ hudRoX: 40, hudRoY: -20 }), 'standard');
+    ok(moved.x === r.x + 40 && moved.y === r.y - 20, 'left / right, up / down: from there');
+    const g = Hud.readoutsPlaceOf(S({ hudSize: 160 }), 'standard');
+    ok(g.w === r.w && g.x === r.x && g.y === r.y, 'the gauge\'s size neither scales nor moves them (#325: the boost no longer lands on the gear)');
+    const f = (o) => ({ d: { rpm: 5000, gear: 3, stage: 'D' }, shift: 6000, redline: 7000, max: 8000, blink: true, down: 0, peak: 0, chip: null,
+        cue: { from: 4000, at: 6000, shift: false, limiter: false }, readouts: [{ label: 'BOOST', value: '1.2', tone: 'text' }, { label: 'OIL', value: '96', tone: 'text' }], opts: Hud.optsFrom(S(o)) });
+    const lit = (cv, x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (cv.d[(y * cv.w + x) * 4 + 3] > 0) n++; return n; };
+    const a = new Canvas(D.IW, D.IH), b = new Canvas(D.IW, D.IH);
+    D.drawHud(a, f({})); D.drawHud(b, f({ hudRoApart: true }));
+    ok(lit(a, D.TEMP_X, 66, D.IW, D.IH) > 200 && lit(b, D.TEMP_X, 66, D.IW, D.IH) === 0, 'own place: the gauge\'s picture leaves its readouts row empty');
+    const box = new Canvas(D.RW, D.RH); D.drawReadoutsBox(box, f({ hudRoApart: true }));
+    ok(lit(box, 0, 0, D.RW, D.RH) > 200, 'and their own picture has them');
+    const chip = new Canvas(D.RW, D.RH); D.drawReadoutsBox(chip, Object.assign(f({ hudRoApart: true }), { chip: { verdict: 'GOOD', age: 0, burst: false } }));
+    ok(lit(chip, 0, 0, D.RW, D.RH) > 50, 'the shift grade goes with them');
+    // moved into the directions' corner: the directions and the indicators keep clear of them, as of the tach
+    {
+        const ov = (p, q) => p.x < q.x + q.w && p.x + p.w > q.x && p.y < q.y + q.h && p.y + p.h > q.y;
+        const corner = Hud.navPlaceOf(S()), into = S({ hudRoApart: true, hudRoX: corner.x - r.x, hudRoY: Math.min(300, corner.y - r.y) });
+        const ro = Hud.readoutsPlaceOf(into, 'standard');
+        ok(ov(ro, corner) && !ov(Hud.navPlaceOf(into), ro), 'the directions move out of the readouts\' way');
+        const sp0 = Hud.signalsPlaceOf(S()), under = S({ hudRoApart: true, hudRoX: Math.round((sp0.x - r.x) / 20) * 20, hudRoY: sp0.y - r.y });
+        const ro2 = Hud.readoutsPlaceOf(under, 'standard'), sp1 = Hud.signalsPlaceOf(under);
+        ok(ov(ro2, sp0) && !ov(sp1, ro2), 'the indicators leave the readouts\' spot under the tach (' + sp0.x + ',' + sp0.y + ' -> ' + sp1.x + ',' + sp1.y + ')');
+    }
+    ok(declared.hudRoApart.when.hudStyle.join() === D.RO_STYLES.join() && declared.hudRoSize.steps[0] === 50 && declared.hudRoSize.steps.slice(-1)[0] === 200, 'Settings: on those layouts, 50 to 200 %');
 }
 
 /* ---------- the gearbox mode letter (M / S / D) beside a driving gear only, not P, R or N (#333) ---------- */

@@ -39,6 +39,8 @@ const NOT_ON = {
     hudShowOil: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
     hudShowWater: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
     hudShowGearbox: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
+    // the readouts in their own place (#325): only the layouts with a readouts row of their own
+    hudRoApart: { layouts: ['minimal', 'wings', 'arc', 'ramp', 'dial', 'pill'], why: 'no readouts row of their own' },
     hudShowOutside: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
     hudShowKnock: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
     hudShowLimit: { layouts: ['minimal', 'wings'], why: 'no readouts row' },
@@ -110,7 +112,7 @@ const SKIP = ['hudHybridSeen', 'hudTyresSeen', 'hudTyreWidget', 'hudTyreCar', 'h
     // the hybrid's setup: only with hudHybridSeen (test_redline_hud.js, the hybrid and the map)
     'hudIndicators', 'hudWithMap', 'hudLayoutPick',
     // the indicators strip's look: its own layer too (test_redline_hud.js)
-    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour', 'hudIndShift'];
+    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour', 'hudIndShift', 'hudRoSize', 'hudRoX', 'hudRoY'];
 const variants = [];
 spec.settings.filter((s) => s.key && (/^hud/.test(s.key) || s.key === 'lights') && SKIP.indexOf(s.key) < 0).forEach((s) => {
     if (s.type === 'bool') variants.push([s.key, !s.default]);

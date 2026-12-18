@@ -340,6 +340,10 @@ At most four readouts fit the row; past that the last one gives way.
 | Size | 40–200 % (200 %: the whole width of the HUD picture), scaled about the top centre |
 | Position left / right, up / down | px (left to −120, right to +280; up to −140 (the top of the HUD picture), so Minimal's lights can sit over BMW's own rev gauge, down to +220, so a small tach fits the glass's bottom right corner); moves the layer only. HUD looks → Place warns when the tach reaches outside the part of the glass you see (as measured on one car by [bimmer-lab](https://github.com/bimmer-lab/apps), `shared/visible.js`, MIT) |
 | Frame rate | 10 / 20 / 30 fps (20); see [Performance](#performance) |
+| Readouts: a place of their own | off by default; on the layouts with a readouts row (Standard, Vector arcade, 80s digital dash, VFD glow): the readouts (and the shift grade) leave the gauge and get their own size (50–200 %) and position, so a big gauge (G80-sized shift lights over BMW's rev bar) no longer puts the boost on the gear (issue #325). At 100 % and no move they sit where they were in the gauge. The directions and the indicators keep clear of them |
+
+*HUD looks → Place* has each part's size and position in one place: pick *Gauge*, *Readouts*, *Indicators* or
+*Directions*; the preview shows the whole HUD picture with every part where it goes, the one you edit outlined.
 
 ### Directions (experimental)
 
