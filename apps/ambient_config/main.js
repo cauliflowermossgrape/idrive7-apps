@@ -188,8 +188,17 @@ async function background(bg) {
     }, 30000);
     // the turn signals: that side's door lines blink green; an open door: its line red (settings turnGlow, doorRed, both off
     // until switched on)
-    signals.watch('de.bmw.body.Light', '1', { StatusFunctionsIndicators: (v) => control.turn(turnOf(v)) }, log)
-        .catch((e) => log.warn('turn signals: ' + (e && e.message || e)));
+    // each value the car sends logged once (#330: why a glow doesn't come on), with the settings that show it
+    const turnSeen = [];
+    signals.watch('de.bmw.body.Light', '1', { StatusFunctionsIndicators: (v) => {
+        const raw = v && typeof v === 'object' ? v.activeFunctionIndicateDirection : v, side = turnOf(v);
+        if (turnSeen.length < 16 && turnSeen.indexOf(String(raw)) < 0) {
+            turnSeen.push(String(raw));
+            log.info('turn signals: the car sends ' + JSON.stringify(raw) + ' -> ' + (side || 'none')
+                + ' (Turn signal glow ' + (settings.get('turnGlow') === true ? 'on' : 'off') + ', Hazard red ' + (settings.get('hazardRed') === true ? 'on' : 'off') + ')');
+        }
+        control.turn(side);
+    } }, log).then((r) => { if (r && r.error) log.warn('turn signals: ' + r.error); }, (e) => log.warn('turn signals: ' + (e && e.message || e)));
     signals.watch('de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => control.doors(doorsOf(v)) }, log)
         .catch((e) => log.warn('doors: ' + (e && e.message || e)));
     settings.onChange((key) => {
