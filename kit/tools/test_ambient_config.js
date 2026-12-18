@@ -118,6 +118,17 @@ const tick = () => new Promise((res) => setImmediate(res));
         ok(c.mode() === 'sport', 'no M Setup on the car: the driving mode as before');
         c.stop();
     }
+    // the turn signals as a head unit gives them shortened (#330, a G80 on iDrive 8): the side from the stalk's field
+    {
+        const src = require('fs').readFileSync(require('path').join(__dirname, '../../apps/ambient_config/main.js'), 'utf8');
+        const turnOf = new Function(src.slice(src.indexOf('const TURN = '), src.indexOf('/* The doors')) + '; return turnOf;')();
+        const T = (a, c) => turnOf({ activeFunctionIndicateDirection: a, controlIndicateDirection: c });
+        ok(T('DAUERBLINKEN_LINKS') === 'left' && T(8) === 'right' && T('WARNBLINKEN_MANUELL') === 'both' && T('BLINKEN_AUS') === null, 'the full names and numbers as before');
+        ok(T('RECHTS') === 'right' && T('RECH') === 'right' && T('DAUERBLINKEN', 'DAUER_BLINKEN_RECHTS_EIN') === 'right' && T('TIPPBLINKEN', 'TIPP_BLINKEN_LINKS_EIN') === 'left' && T('TIPPBLINKEN', 1) === 'left',
+            'shortened names: the side from the name or the stalk');
+        ok(T('WARNBLINKEN', 'BLINKEN_AUS') === 'both' && T('BLINKEN', 'DAUER_BLINKEN_RECHTS_EIN') === null && T('DAUERBLINKEN') === null, 'hazards both; BLINKEN off; no side known: none');
+        ok(T('ANKUENDIGUNGSBLINKEN', 'BLINKEN_AUS') === null && T('DWA_BLINKEN', 4) === null && T('QUITTIERUNGSBLINKEN') === null, 'lock and alarm flashes: none');
+    }
     a.stop();
     console.log('ambient config: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);

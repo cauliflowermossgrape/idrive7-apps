@@ -62,7 +62,21 @@ const TURN = { DAUERBLINKEN_LINKS: 'left', TIPPBLINKEN_LINKS: 'left', DAUERBLINK
     FAS_RICHTUNGSBLINKEN_LOWPRIO_RECHTS: 'right', FAS_RICHTUNGSBLINKEN_MIDPRIO_RECHTS: 'right', FAS_RICHTUNGSBLINKEN_HIGHPRIO_RECHTS: 'right' };
 const TURN_NO = { 1: 'both', 6: 'both', 7: 'left', 8: 'right', 9: 'left', 10: 'right', 12: 'both', 13: 'both', 16: 'both', 18: 'left', 19: 'right',
     20: 'left', 21: 'right', 22: 'left', 23: 'right', 24: 'both', 25: 'both' };
-const turnOf = (v) => { const x = v && typeof v === 'object' ? v.activeFunctionIndicateDirection : v; return (typeof x === 'number' ? TURN_NO[x] : TURN[x]) || null; };
+/* A name the catalog doesn't have: some head units give these names shortened (#330, a G80 on iDrive 8: "RECHTS",
+ * "DAUERBLINKEN", "WARNBLINKEN", "BLINKEN"): the hazards by WARN / CRASH, the side from the stalk's own field
+ * (controlIndicateDirection: TIPP_ / DAUER_BLINKEN_LINKS_EIN 1 / 3, ..._RECHTS_EIN 2 / 4, BEIDSEITIGES_BLINKEN_EIN 8),
+ * else from the name; BLINKEN (BLINKEN_AUS), the lock and alarm flashes and the rest are none. */
+const CONTROL_NO = { 1: 'left', 3: 'left', 2: 'right', 4: 'right', 8: 'both' };
+const sideOf = (s) => (/BEIDSEITIG/.test(s) ? 'both' : /RECH/.test(s) ? 'right' : /(^|_)LINK/.test(s) ? 'left' : null);   // (BLINKEN has LINK in it)
+function turnByName(v, x) {
+    // (off, and the lock, alarm, announcement and reversing flashes: none)
+    if (typeof x !== 'string' || /AUS$|^BLINKEN$|ANKUEND|QUITT|DWA|REVERS|UEBERFALL/.test(x)) return null;
+    if (/WARN|CRASH/.test(x)) return 'both';
+    const c = v && typeof v === 'object' ? v.controlIndicateDirection : undefined;
+    const byStalk = typeof c === 'number' ? CONTROL_NO[c] || null : typeof c === 'string' ? sideOf(c) : null;
+    return byStalk || (/BLINKEN|RECH|LINK/.test(x) ? sideOf(x) : null);
+}
+const turnOf = (v) => { const x = v && typeof v === 'object' ? v.activeFunctionIndicateDirection : v; return (typeof x === 'number' ? TURN_NO[x] : TURN[x]) || turnByName(v, x); };
 /* The doors (DoorsWindowsRoofMirrors.CentralLockingSystemAndPanelStatus): each door's switch, open = 1 or ..._OFFEN. */
 const DOOR_FIELDS = { statusDoorSwitchDRD: 'driver front', statusDoorSwitchPSD: 'passenger front', statusDoorSwitchDRDR: 'driver rear',
     statusDoorSwitchPSDR: 'passenger rear' };
@@ -195,7 +209,7 @@ async function background(bg) {
     // each value the car sends logged once (#330: why a glow doesn't come on), with the settings that show it
     const turnSeen = [];
     signals.watch('de.bmw.body.Light', '1', { StatusFunctionsIndicators: (v) => {
-        const raw = v && typeof v === 'object' ? v.activeFunctionIndicateDirection : v, side = turnOf(v);
+        const raw = v && typeof v === 'object' ? [v.controlIndicateDirection, v.activeFunctionIndicateDirection] : v, side = turnOf(v);
         if (turnSeen.length < 16 && turnSeen.indexOf(String(raw)) < 0) {
             turnSeen.push(String(raw));
             log.info('turn signals: the car sends ' + JSON.stringify(raw) + ' -> ' + (side || 'none')
