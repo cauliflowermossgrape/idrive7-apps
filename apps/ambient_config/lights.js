@@ -150,6 +150,32 @@ class Lights extends EventEmitter {
         this.log.info('lights: body module ' + (this.kind ? this.kind + (this.kind === BDC_G11 ? ' (BDC_G11: its light names)' : '') : 'index not read'));
     }
 
+    // BCP_SP21 configuration can list locations missing from the colour status. A configuration
+    // slot is evidence for the log only, never a new address to write.
+    async _inventory(found) {
+        if (!this._loggedInventory) this._loggedInventory = new Set();
+        for (let bus = 0; bus < BUSES.length; bus++) {
+            if (this._stopped || this._holds.size) return;
+            const did = [0xe3, 0xd3 + bus], prefix = 'lights: LIN ' + (bus + 1);
+            const rows = found.filter((l) => l.bus === bus);
+            if (!rows.length || this._loggedInventory.has(bus)) continue;
+            this._loggedInventory.add(bus);
+            this.log.info(prefix + ' status NAD=location(hex): ' + rows.map((l) => l.nad + '=' + l.loc.toString(16)).join(' '));
+            let r;
+            try { r = await this.diag.physical(this.bdc, 0x22, did, 3000, echo(0x22, did), { maxRetries: 0 }); }
+            catch (e) { this.log.info(prefix + ' configuration: ' + e); return; }
+            if (!r || r.length !== 55 || r[0] !== 0x62 || r[1] !== did[0] || r[2] !== did[1]) {
+                this.log.info(prefix + ' configuration: ' + (r ? 'unexpected reply (' + r.length + ' bytes)' : 'no answer'));
+                continue;
+            }
+            const slots = [];
+            for (let i = 3; i < r.length; i += 2) {
+                if (r[i + 1] !== 0xff) slots.push((1 + (i - 3) / 2) + '=' + r[i + 1].toString(16) + '/' + r[i]);
+            }
+            this.log.info(prefix + ' configured slot=location(hex)/check: ' + slots.join(' '));
+        }
+    }
+
     /** Reads which lights the car has (the ones known so far stay while it reads, and when nothing answers). */
     async find(opts) {
         const force = !!(opts && opts.force);
@@ -197,6 +223,7 @@ class Lights extends EventEmitter {
                 this.log.info('lights: bus ' + (bus + 1) + ' no answer after ' + Math.round((this.now() - t0) / 1000) + ' s: ' + how + (this.error ? ' (' + this.error + ')' : ''));
             }
         }
+        if (this.kind === '0F28B0' && found.length) await this._inventory(found);
         // every bus silent: is the body module there at all? One read every module answers (its session, 22 F186),
         // once a start, says whether the light reads alone go unanswered or nothing reaches it (#197)
         if (!found.length && silent.length === BUSES.length && !this._probed) {
