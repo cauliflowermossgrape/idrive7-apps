@@ -89,6 +89,29 @@ ok(S.moves(look('wave')) && !S.moves(look('solid')) && S.lasts(look('welcome')) 
 ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,255,0', 'hue');
 
 (async () => {
+    const inventory = [], requests = [];
+    let lin1 = false;
+    const bcp = new Lights({ log: { info: (m) => inventory.push(m), warn() {} }, diag: {
+        physical: async (target, sid, did) => {
+            requests.push([sid, ...did]);
+            if (did[0] === 0xf1) return [0x62, ...did, 0x0f, 0x28, 0xb0];
+            if (did[1] === 0xd3) return [0x62, ...did, 1, 0x05, 255, 255, 0, 0x6f].concat(Array(46).fill(255));
+            if (did[1] === 0xd4) return [0x62, ...did, 1, 0x70];
+            if (did[0] === 0xda && !lin1) return null;
+            return reply(did, [0x05]);
+        },
+    } });
+    await bcp.find();
+    ok(inventory.some((m) => /LIN 2 status NAD=location.*1=5/.test(m)) && !requests.some((r) => r[2] === 0xd3),
+        'a silent first bus does not suppress status on the second or trigger configuration reads on the first');
+    lin1 = true;
+    await bcp.find();
+    await bcp.find();
+    ok(requests.every((r) => r[0] === 0x22) && requests.filter((r) => r[2] === 0xd3 || r[2] === 0xd4).length === 2, 'BCP inventory: read once per bus');
+    ok(inventory.some((m) => m.endsWith('1=5/1 3=6f/0')) && inventory.some((m) => /LIN 2 configuration: unexpected/.test(m)),
+        'BCP inventory: sparse slots keep their numbers, discard a truncated reply');
+    ok(bcp.lights.length === 2 && bcp.lights.every((l) => l.loc === 5), 'configuration-only hubs never become writable lights');
+    bcp.stop();
     // a body controller (as the car's, BDC_G05): remembers each light's colour, NAD 0 colours every light of its bus,
     // reads report what the lights show; drop: the next write to that NAD is answered but not taken (as the car does)
     const BUS = [[0x0f, 0x0c], [0x15, 0x01, 0x05, 0x13]];
