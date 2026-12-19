@@ -403,6 +403,20 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     amb._m = 'comfort'; amb.emit('change');
     ok(fake.scene === null, 'car colour back, Comfort Leave as is: the car\'s colour');
     c.setLook({ upper: { rgb: [0, 255, 0], bright: 70 } });
+    // Sport's kinds (#335): Sport Plus with no look of its own shows Sport's; with one, its own
+    {
+        values.sportPulse = false;
+        c.setModeLook('sport', look('breathing'));
+        amb._m = 'sport'; amb.variant = () => 'sportPlus'; amb.emit('change');
+        ok(fake.scene && fake.scene.kind === 'breathing', 'Sport Plus, nothing of its own: Sport\'s look');
+        c.setModeLook('sportPlus', look('rainbow'));
+        ok(fake.scene && fake.scene.kind === 'rainbow', 'Sport Plus with a look of its own: that one');
+        c.setModeLook('sportPlus', 'original');
+        ok(fake.scene === null, 'Sport Plus on Original colour: BMW\'s');
+        c.setModeLook('sportPlus', null);
+        amb.variant = () => null; amb._m = 'comfort'; amb.emit('change');
+        values.sportPulse = true;
+    }
     c.setModeLook('comfort', 'original');
     ok(fake.scene === null && c.modeOriginal('comfort'), 'Comfort on Original colour: BMW\'s colour, the Colour tab\'s colour on');
     c.setModeLook('comfort', null);

@@ -59,7 +59,7 @@ const valid = (l) => !!l && typeof l === 'object' && !!l.upper && Array.isArray(
 class Control {
     constructor(o) {
         this.settings = o.settings; this.lights = o.lights; this.ambient = o.ambient; this.log = o.log;
-        this._mode = null; this._night = false; this._away = false; this._shown = null; this._flashAt = 0; this._poll = null;
+        this._mode = null; this._sub = null; this._night = false; this._away = false; this._shown = null; this._flashAt = 0; this._poll = null;
         this._turn = null; this._doors = [];
         this._carDoors = {}; this._carDoorTimer = null; this._carDoorNo = false; this._carOwn = ''; this._fw = '';
     }
@@ -74,8 +74,10 @@ class Control {
     target() {
         if (this._away) return { look: null, why: 'away' };
         const follow = this.settings.get('follow') !== false && this._mode;
-        if (follow && this.modeOriginal(this._mode)) return { look: null, why: 'mode' };
-        const m = follow ? this.modeLook(this._mode) : null;
+        // Sport's kind (Sport Plus, Sport Individual) with a look of its own, else the mode's (#335)
+        const key = this._sub && (this.modeLook(this._sub) || this.modeOriginal(this._sub)) ? this._sub : this._mode;
+        if (follow && this.modeOriginal(key)) return { look: null, why: 'mode' };
+        const m = follow ? this.modeLook(key) : null;
         if (m) return { look: m, why: 'mode' };
         return this.on() ? { look: this.look(), why: 'own' } : { look: null, why: 'car' };
     }
@@ -83,20 +85,23 @@ class Control {
     start() {
         if (this.settings.get('keep') === false) this.settings.set('on', false);
         this._mode = this.ambient ? this.ambient.mode() : null;
+        this._sub = this.ambient && this.ambient.variant ? this.ambient.variant() : null;
         const t = this.target();
         if (this.settings.get('welcome') && t.look) this._show(Object.assign(copy(t.look), { kind: 'welcome', then: t.look }));
         else this.apply();
-        if (this.ambient) this.ambient.on('change', () => this.mode(this.ambient.mode()));
+        if (this.ambient) this.ambient.on('change', () => this.mode(this.ambient.mode(), this.ambient.variant ? this.ambient.variant() : null));
         this._poll = setInterval(() => this._flashFile(), 300);
     }
 
     stop() { clearInterval(this._poll); clearTimeout(this._carDoorTimer); }
 
     /** The driving mode changed. */
-    mode(m) {
-        if (m === this._mode) return;
+    mode(m, sub) {
+        sub = sub || null;
+        if (m === this._mode && sub === this._sub) return;
         const was = this._mode;
         this._mode = m;
+        this._sub = sub;
         const t = this.target();
         if (m === 'sport' && was && was !== 'sport' && this.settings.get('sportPulse')) {
             this._show(Object.assign(copy(t.look || this.look()), { kind: 'pulse', then: t.look }));

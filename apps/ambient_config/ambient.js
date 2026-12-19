@@ -45,6 +45,10 @@ const BY_NAME = {
 const BY_NUMBER = { 1: 'sport', 2: 'sport', 3: 'sport', 4: 'comfort', 5: 'comfort', 6: 'comfort', 7: 'eco', 8: 'eco', 9: 'eco', 10: 'adaptive',
     15: 'sport', 16: 'sport', 23: 'sport', 28: 'sport', 17: 'hybrid', 18: 'hybrid', 19: 'hybrid', 20: 'electric', 21: 'electric' };
 const PHEV = [15, 16, 17, 18, 19, 20, 21, 22, 23];
+// Sport's own kinds (#335): a row of their own on the Driving modes tab once the car has sent them (SPORT_EXPERT is
+// Sport Plus, as in Live Data); with no look of their own they take Sport's
+const SUB_BY_NUMBER = { 2: 'sportPlus', 23: 'sportPlus', 28: 'sportPlus', 3: 'sportInd', 16: 'sportInd' };
+const SUBS = ['sportPlus', 'sportInd'];
 
 /* actualValueModeDrivingExperience: a name or its wire number -> { mode (one of MODES or null), phev }, or null. */
 function modeOf(raw) {
@@ -55,9 +59,10 @@ function modeOf(raw) {
         const w = String(raw).toUpperCase();
         const mode = /ADAPTIV/.test(w) ? 'adaptive' : /ELECTRIC|ELEKTR/.test(w) ? 'electric' : /HYBRID/.test(w) ? 'hybrid' : /SPORT|BOOST/.test(w) ? 'sport'
             : /COMFORT/.test(w) ? 'comfort' : /ECO/.test(w) ? 'eco' : null;
-        return mode ? { mode, phev: /PHEV|HYBRID|ELECTRIC/.test(w) } : null;
+        const sub = mode !== 'sport' ? null : /PLUS|BOOST|EXPERT/.test(w) ? 'sportPlus' : /INDIVIDUAL/.test(w) ? 'sportInd' : null;
+        return mode ? { mode, phev: /PHEV|HYBRID|ELECTRIC/.test(w), sub } : null;
     }
-    return { mode: BY_NUMBER[n] || null, phev: PHEV.indexOf(n) >= 0 };
+    return { mode: BY_NUMBER[n] || null, phev: PHEV.indexOf(n) >= 0, sub: SUB_BY_NUMBER[n] || null };
 }
 
 /* M Setup's engine mode (controlDisplayEngineMode, a name or its wire number) -> 'comfort' | 'sport' | null (Redline's
@@ -103,8 +108,9 @@ class Ambient extends EventEmitter {
         this.now = o.now || Date.now;
         this._slot = null;
         this._mode = null;
-        this._fes = { mode: null, at: 0 };     // the driving mode, and when it last changed
-        this._mset = { mode: null, at: 0 };    // an M car's M Setup engine mode, and when it last changed
+        this._fes = { mode: null, sub: null, at: 0 };     // the driving mode (and Sport's kind), and when it last changed
+        this._mset = { mode: null, sub: null, at: 0 };    // an M car's M Setup engine mode, and when it last changed
+        this._sub = null;          // Sport's kind (SUBS) while the mode is Sport, else null
         this._own = null;
         this._ours = null;         // the slot this app's driving modes last set, until the car shows another
         this._proxy = null;
@@ -117,8 +123,22 @@ class Ambient extends EventEmitter {
     }
 
     slot() { return this._slot; }
-    modes() { return KIND_MODES[this.settings.get('carKind') === 'hybrid' ? 'hybrid' : 'ice']; }
+    /* the Driving modes tab's rows: the car kind's modes, and Sport's kinds the car has sent (after Sport) */
+    modes() {
+        const base = KIND_MODES[this.settings.get('carKind') === 'hybrid' ? 'hybrid' : 'ice'], seen = this.seenSubs();
+        const out = [];
+        base.forEach((m) => { out.push(m); if (m === 'sport') SUBS.forEach((s) => { if (seen.indexOf(s) >= 0) out.push(s); }); });
+        return out;
+    }
+    seenSubs() { const s = this.settings.get('modesSeen'); return Array.isArray(s) ? s.filter((x) => SUBS.indexOf(x) >= 0) : []; }
+    _sawSub(sub) {
+        if (!sub || this.seenSubs().indexOf(sub) >= 0) return;
+        this.settings.set('modesSeen', this.seenSubs().concat([sub]));
+        this.log.info('ambient: the car has ' + sub + ': a row of its own on the Driving modes tab');
+    }
     mode() { return this._mode; }
+    /* Sport's kind while the mode is Sport ('sportPlus', 'sportInd'), else null */
+    variant() { return this._mode === 'sport' ? this._sub : null; }
     own() { return this._own; }
 
     async start() {
@@ -158,16 +178,22 @@ class Ambient extends EventEmitter {
             this.settings.set('carKind', 'hybrid');
         }
         // a value that isn't a mode (the car switching off) keeps the last one
-        if (got.mode === null || got.mode === this._fes.mode) return;
-        this._fes = { mode: got.mode, at: this.now() };
+        if (got.mode === null) return;
+        this._sawSub(got.sub);
+        if (got.mode === this._fes.mode && got.sub === this._fes.sub) return;
+        this._fes = { mode: got.mode, sub: got.sub, at: this.now() };
         this._pick();
     }
 
     /* An M car's M Setup (MDrive controlDisplayMSystems): its engine mode, Komfort / Sport / Sport Plus. */
     mSetup(v) {
         const raw = v && v.controlDisplayEngineMode, m = mSetupModeOf(raw);
-        if (!m || m === this._mset.mode) return;
-        this._mset = { mode: m, at: this.now() };
+        const value = raw && typeof raw === 'object' ? (raw.name === undefined ? raw.value : raw.name) : raw;
+        const sub = value === 3 || value === '3' || value === 'SPORT_PLUS' ? 'sportPlus' : null;
+        if (!m) return;
+        this._sawSub(sub);
+        if (m === this._mset.mode && sub === this._mset.sub) return;
+        this._mset = { mode: m, sub, at: this.now() };
         this.log.info('ambient: M Setup engine mode ' + JSON.stringify(raw) + ' -> ' + m);
         this._pick();
     }
@@ -175,10 +201,11 @@ class Ambient extends EventEmitter {
     /* The mode: the driving mode's or M Setup's, whichever changed last (either alone). */
     _pick() {
         const f = this._fes, ms = this._mset;
-        const m = ms.mode && (!f.mode || ms.at >= f.at) ? ms.mode : f.mode;
-        if (!m || m === this._mode) return;
+        const from = ms.mode && (!f.mode || ms.at >= f.at) ? ms : f, m = from.mode, sub = m === 'sport' ? from.sub : null;
+        if (!m || (m === this._mode && sub === this._sub)) return;
         this._mode = m;
-        this.log.info('ambient: driving mode ' + m);
+        this._sub = sub;
+        this.log.info('ambient: driving mode ' + m + (sub ? ' (' + sub + ')' : ''));
         this.follow();
         this.emit('change');
     }
@@ -187,7 +214,7 @@ class Ambient extends EventEmitter {
      * is possible (slotsOff: the driving modes have looks of their own then, main.js). */
     follow() {
         if (this.slotsOff || !this.settings.get('follow') || !this._mode) return;
-        const n = Number(this.settings.get(this._mode)) || 0;
+        const sub = this.variant(), n = (sub && Number(this.settings.get(sub))) || Number(this.settings.get(this._mode)) || 0;
         if (n >= 1 && n <= SLOTS) this._write(n, 'mode');
         else if (this.settings.get('restore') !== false && this._ours !== null && this._own !== null) this._write(this._own, 'own');
     }
@@ -229,4 +256,4 @@ class Ambient extends EventEmitter {
     stop() { clearTimeout(this._timer); this._timer = null; }
 }
 
-module.exports = { mSetupModeOf, Ambient, modeOf, slotOf, request, MODES, KIND_MODES, SLOTS, MIN_GAP_MS };
+module.exports = { mSetupModeOf, Ambient, modeOf, slotOf, request, MODES, KIND_MODES, SUBS, SLOTS, MIN_GAP_MS };

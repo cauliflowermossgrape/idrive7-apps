@@ -125,7 +125,9 @@ const log = {};
 // crashes otherwise only reach DLT; keep the reason next to the app's log (and with the start marker: safeboot.js)
 let safeBoot = null;
 process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); if (safeBoot) safeBoot.fail(e); process.exit(1); });
-process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB'));
+// the app's memory in MB: rss, the JS heap used / held, and outside the heap (Buffers: pictures, frames)
+const memNow = () => { const m = process.memoryUsage(), mb = (x) => Math.round((x || 0) / 1048576); return 'rss=' + mb(m.rss) + 'MB heap=' + mb(m.heapUsed) + '/' + mb(m.heapTotal) + 'MB external=' + mb(m.external) + 'MB'; };
+process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' ' + memNow()));
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */
 class Settings {
@@ -730,7 +732,7 @@ async function runInner(impl) {
     // (its reason, as MainApp gives it: STOP_REQUEST, MEMORY_LIMIT_REACHED, CPU_LIMIT_REACHED or UNKNOWN, #331)
     app.on('shutdown', (p) => {
         const r = p && p.reason, why = r && typeof r === 'object' ? (r.name || JSON.stringify(r)) : r;
-        log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : ''));
+        log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : '') + ', ' + memNow());
         if (safeBoot) safeBoot.stopped();
         setTimeout(() => process.exit(0), 200);
     });
@@ -742,6 +744,17 @@ async function runInner(impl) {
     }
     await app.start();
     active();
+    // the head unit's memory level for its apps (MEMORY_AVAILABLE / MEMORY_LOW / MEMORY_OUT), with ours at that moment:
+    // iDrive 8 closed Redline with MEMORY_OUT at 106 MB, under its own allowance (#331). Logging only.
+    try {
+        const ocl = app._oapControllerListener, px = ocl && ocl.oapControllerSomeipProxy;
+        if (px && px.memoryLevelChanged && px.memoryLevelChanged.subscribe) {
+            px.memoryLevelChanged.subscribe((v) => {
+                const lv = v && typeof v === 'object' ? (v.memory && v.memory.name) || v.memory || JSON.stringify(v) : v;
+                log.info('memory level of the head unit\'s apps: ' + lv + ', ours ' + memNow());
+            }).catch((e) => log.info('memory level: ' + (e && e.message || e)));
+        }
+    } catch (e) { log.info('memory level: ' + (e && e.message || e)); }
     // safe boot (safeboot.js): two failed starts in a row and this one is safe mode: no background work, the
     // settings' defaults in memory only, a page saying what failed
     safeBoot = new SafeBoot(DATA_DIR);

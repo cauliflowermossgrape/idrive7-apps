@@ -8,7 +8,7 @@
  *   Animations     Solid, Breathing, Rainbow, Smooth fade, Colour wave, how fast, shown moving on the car picture;
  *                  Turn signal glow (that side's door lines blink green with it), Open door red (its line blinking) and
  *                  Hazard red (every light pulses red while the hazards are on), each off until switched on
- *   Driving modes  for each driving mode the car has: Choose colour (the Colour and Animations tabs change that mode's
+ *   Driving modes  for each driving mode the car has (Sport Plus and Sport Individual once the car has sent them): Choose colour (the Colour and Animations tabs change that mode's
  *                  look until Done), the animation button stepping through them, or Original colour (BMW's); with
  *                  nothing chosen, the Colour tab's colour; welcome sweep, Sport pulse, Redline's shift flash
  *   Favourites     six saved looks: tap to put one on
@@ -43,7 +43,8 @@ const S = require('./scenes');
 
 const W = 1600, H = 520;
 const TABS = ['Colour', 'Animations', 'Driving modes', 'Favourites'];
-const MODE_NAMES = { sport: 'Sport', comfort: 'Comfort', eco: 'Eco Pro', adaptive: 'Adaptive', hybrid: 'Hybrid', electric: 'Electric' };
+const MODE_NAMES = { sport: 'Sport', comfort: 'Comfort', eco: 'Eco Pro', adaptive: 'Adaptive', hybrid: 'Hybrid', electric: 'Electric',
+    sportPlus: 'Sport Plus', sportInd: 'Sport Individual' };
 const QUICK = [['Red', [255, 0, 0]], ['Orange', [255, 100, 0]], ['Amber', [255, 170, 0]], ['Yellow', [255, 235, 0]], ['Green', [0, 255, 60]],
     ['Cyan', [0, 230, 255]], ['Blue', [0, 70, 255]], ['Violet', [120, 60, 255]], ['Pink', [255, 40, 170]], ['White', [255, 255, 255]]];
 const RING = { cx: 290, cy: 288, R: 186, r: 136 }, DIAL = { cx: 655, cy: 400, R: 54, r: 43 };
@@ -512,14 +513,18 @@ mgu.run({
 
         function drawModes(cv, t) {
             G.panel(cv, t, 24, 44, 1552, 468, 'By driving mode');
-            const mine = control.look(), cur = ambient.mode();
-            ambient.modes().forEach((m, i) => {
-                const y = 92 + i * 72, ml = control.modeLook(m);
-                if (m === cur) cv.roundRect(40, y - 6, 1520, 62, 10, withAlpha(t.accent, 0.14));
-                cv.text(MODE_NAMES[m], 60, y + 34, 28, t.text, { font: 'bold' });
-                const orig = control.modeOriginal(m);
-                if (ml) { cv.roundRect(250, y + 6, 38, 38, 9, ml.upper.rgb); cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ', ' + S.NAMES[ml.kind] : ''), 304, y + 33, 22, t.text); }
-                else cv.text(orig ? 'BMW\'s original colour' : 'The Colour tab\'s colour', 250, y + 33, 22, t.dim);
+            const mine = control.look(), vr = ambient.variant ? ambient.variant() : null;
+            // the row in use: Sport's kind (Sport Plus, Sport Individual) when it has a look of its own, else the mode's
+            const cur = vr && (control.modeLook(vr) || control.modeOriginal(vr)) ? vr : ambient.mode();
+            const rows = ambient.modes(), step = rows.length <= 4 ? 72 : Math.floor(316 / rows.length);
+            rows.forEach((m, i) => {
+                const y = 92 + i * step, ml = control.modeLook(m);
+                if (m === cur) cv.roundRect(40, y - (step < 72 ? 1 : 6), 1520, step < 72 ? step - 2 : 62, 10, withAlpha(t.accent, 0.14));
+                const name = m === 'sportPlus' && ambient.settings && ambient.settings.get('carKind') === 'hybrid' ? 'Sport Plus / XtraBoost' : MODE_NAMES[m];
+                cv.text(name, 60, y + 34, name.length > 18 ? 22 : 28, t.text, { font: 'bold' });
+                const orig = control.modeOriginal(m), sub = m === 'sportPlus' || m === 'sportInd';
+                if (ml) { cv.roundRect(320, y + 6, 38, 38, 9, ml.upper.rgb); cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ', ' + S.NAMES[ml.kind] : ''), 374, y + 33, 22, t.text); }
+                else cv.text(orig ? 'BMW\'s original colour' : sub ? 'Sport\'s colour' : 'The Colour tab\'s colour', 320, y + 33, 22, t.dim);
                 // any colour: the Colour and Animations tabs change this mode's look
                 G.button(cv, t, 760, y + 1, 250, 48, 'Choose colour', () => { editing = m; page = 0; return redraw(); }, { primary: !!ml, key: m + '-any' });
                 // the animation, one tap each: Solid, Breathing, Rainbow, Smooth fade, Colour wave
@@ -530,7 +535,8 @@ mgu.run({
                 G.button(cv, t, 1292, y + 1, 250, 48, 'Original colour', () => { control.setModeLook(m, orig ? null : 'original'); return redraw(); },
                     { primary: orig, key: m + '-orig' });
             });
-            cv.text('Nothing chosen: the Colour tab\'s colour. Tap Original colour again to undo it.', 60, 412, 18, t.dim);
+            const subRows = rows.filter((m) => m === 'sportPlus' || m === 'sportInd').map((m) => MODE_NAMES[m]).join(' and ');
+            cv.text('Nothing chosen: the Colour tab\'s colour' + (subRows ? ' (' + subRows + ': Sport\'s)' : '') + '. Tap Original colour again to undo it.', 60, step < 72 ? 422 : 412, 18, t.dim);
             const tog = (key, label, x) => x + 16 + G.button(cv, t, x, 440, 0, 48, label, () => { settings.set(key, !settings.get(key)); return redraw(); },
                 { primary: ON_BY_DEFAULT.indexOf(key) >= 0 ? settings.get(key) !== false : !!settings.get(key), key: 'tog-' + key });
             let x = 60;
