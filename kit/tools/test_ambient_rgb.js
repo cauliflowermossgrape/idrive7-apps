@@ -71,6 +71,10 @@ ok(L.sample().length === 19, 'the picture\'s G20 before the car answers');
 const look = (kind, extra) => Object.assign({ kind, upper: { rgb: [255, 0, 0], bright: 80 }, lower: { rgb: [0, 0, 255], bright: 40 }, speed: 2 }, extra);
 const up = { part: 'upper', y: 0.2 }, low = { part: 'lower', y: 0.8 };
 ok(S.lightAt(look('solid'), up, 0).rgb.join() === '255,0,0' && S.lightAt(look('solid'), low, 0).bright === 40, 'solid: upper and lower colours');
+const roof = L.parseStatus(1, reply([0xe3, 0xd1], [0x01, 0x6f, null, 0x70, 0x35]), '0F28B0');
+ok(roof.map((l) => l.nad).join() === '1,2,4,5' && roof.map((l) => S.lightAt(look('solid'), l, 0).bright).join() === '40,80,80,80',
+    'both roof hubs use the upper colour and keep their bus positions alongside a footwell and a glass panel');
+ok(roof[1].x < 0.5 && roof[2].x > 0.5 && roof[1].y2 > roof[1].y, 'roof strips on the driver and passenger sides');
 const br = [0, 1000, 2000].map((t) => S.lightAt(look('breathing'), up, t).bright);
 ok(br[0] < 15 && br[2] === 80 && br[1] > br[0] && br[1] < br[2], 'breathing: dim to bright (' + br + ')');
 ok(S.lightAt(look('rainbow'), up, 0).rgb.join() !== S.lightAt(look('rainbow'), up, 4000).rgb.join(), 'rainbow moves on');
