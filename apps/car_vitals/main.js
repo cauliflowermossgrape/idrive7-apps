@@ -260,8 +260,26 @@ mgu.run({
         let gearLogs = 0, lastModeKey = '';
         // the background round only with the engine running (rpm seen lately) or the ignition on (the car's state 7+)
         let rpmT = 0, carState;
+        let powerRpmT = 0, torqueT = 0, powerT = 0;
+        // SP21 reports signed display kW around 2047 (4095 unavailable). The parallel percentage
+        // can stay at full load in Park, so never fall back to it after a valid direct reading.
+        let powertrain = false;
+        const sportPower = (raw, direct) => {
+            logRaw(direct ? 'FES powertrain power' : 'FES power %', raw);
+            if (!direct && powertrain) return;
+            const valid = Number.isInteger(raw) && (direct ? raw > 0 && raw < 4095 : raw >= 0 && raw <= 100);
+            if (direct && !valid && !powertrain) return;
+            powertrain = direct;
+            powerT = Date.now();
+            live.powerPct = live.powerKW = null;
+            if (!valid) return;
+            if (direct) put('powerKW', Math.max(0, raw - 2047));
+            else put('powerPct', sc('sportPct', raw));
+        };
         watchCondition(ctx.signals, log, (n) => { carState = n; });
         const put = (k, v) => {
+            if (k === 'rpm') powerRpmT = 0;
+            if (k === 'torque') torqueT = 0;
             if (v === null || v === undefined || !isFinite(v)) return;
             lastCar = Date.now();
             const r = RANGE[k];
@@ -272,7 +290,8 @@ mgu.run({
                 else if (!moved[k] && Math.abs(v - first[k]) >= MOVE[k]) { moved[k] = true; remember([GROUP[k], k]); }
             } else if (GROUP[k]) remember([GROUP[k]]);
             live[k] = v;
-            if (k === 'rpm') rpmT = Date.now();
+            if (k === 'rpm') powerRpmT = rpmT = lastCar;
+            if (k === 'torque') torqueT = lastCar;
             if (k === 'boostFes' || k === 'boostDme') { updBoost(); return; }
             raise(peak, k, v);
             if (k === 'rpm' || k === 'torque') {
@@ -329,8 +348,11 @@ mgu.run({
                     const b = sc('boost', v.displayBoostPressure);
                     put('boostFes', G.isNum(b) && carUnits.press === 'PSI' ? b * 10 / 14.5038 : b);
                 },
-                // the HMI's sport display: power / torque in % of the car's maximum
-                statusVehicleDynamicEngine: (v) => { put('powerPct', sc('sportPct', v.displaySportEnginePower)); put('torquePct', sc('sportPct', v.displaySportEngineTorque)); },
+                statusVehicleDynamicEngine: (v) => {
+                    sportPower(v && v.displaySportEnginePower, false);
+                    if (v) put('torquePct', sc('sportPct', v.displaySportEngineTorque));
+                },
+                displaySportPowertrain: (v) => sportPower(v && v.displaySportPowerPowertrain, true),
                 // negative = engine braking (falling rpm): shown as 0
                 statusActualValueTorque2: (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); },
             }],
@@ -778,9 +800,15 @@ mgu.run({
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
         function power(d) {
-            const useSport = settings.get('powerSource') !== 'calc' && G.isNum(d.powerPct);
-            if (useSport) return { kw: d.powerPct / 100 * settings.get('maxPower'), calc: false };
-            return { kw: G.isNum(d.powerCalc) ? d.powerCalc : null, calc: true };
+            const manual = settings.get('powerSource') === 'calc';
+            const fresh = (at) => Date.now() - at < 5000;
+            const idle = !d.rpm && !d.torque && (d.powerKW === 0 || d.powerPct === 0);
+            if (!manual && (usingDemo() || fresh(powerT) || idle)) {
+                if (G.isNum(d.powerKW)) return { kw: d.powerKW, calc: false };
+                if (G.isNum(d.powerPct)) return { kw: d.powerPct / 100 * settings.get('maxPower'), calc: false };
+            }
+            const crank = manual || usingDemo() || (fresh(torqueT) && fresh(powerRpmT));
+            return { kw: crank && G.isNum(d.powerCalc) ? d.powerCalc : null, calc: true };
         }
         const PW = (kw) => (G.isNum(kw) ? kw * ({ kw: 1, hp: 1.34102, ps: 1.35962 }[settings.get('powerUnit')] || 1) : null);
         const pwU = () => ({ kw: 'kW', hp: 'hp', ps: 'PS' }[settings.get('powerUnit')] || 'kW');
@@ -866,8 +894,6 @@ mgu.run({
                 zones: cz ? [{ from: cz, to: red, color: 'warn' }] : undefined,
                 peak: showPk ? pk.rpm : null,
             });
-            // power: the sport display's % x your car's max power (tuned cars: set the tuned max);
-            // without sport-display data, torque x rpm. Shown in kW, hp or PS.
             const bars = (x, y, w, gap) => {
                 G.bar(cv, t, x, y, w, 92, {
                     label: pw.calc ? 'Power (torque x rpm)' : 'Power', value: PW(pw.kw), unit: pwU(), max: powMax, niceMax: true, ramp: 'hot',
