@@ -535,11 +535,14 @@ function scaled(r, k, ox, oy) {
  * layouts with one (RO_STYLES) draw under the bar, or the shift grade in its place, in an RW x RH picture.
  * RO_AT: where the row sits in the tach's picture, by layout (the readouts start there before they're moved).
  */
-const RO_STYLES = ['standard', 'vector', 'digital', 'vfd'];
+// (ramp, #325: its first readout under the gear and the list on the right go to that box as one row; the gear stays)
+const RO_STYLES = ['standard', 'vector', 'digital', 'vfd', 'ramp'];
 const RW = IW - TEMP_X, RH = 68;
-const RO_AT = { standard: [TEMP_X, 66], vector: [TEMP_X, 66], digital: [166, 62], vfd: [166, 62] };
+const RO_AT = { standard: [TEMP_X, 66], vector: [TEMP_X, 66], digital: [166, 62], vfd: [166, 62], ramp: [TEMP_X, 66] };
 function drawReadoutsBox(cv, f) {
-    const o = f.opts, P = palette(o.style === 'vfd' ? 'vfd' : o.palette);
+    const o = f.opts, P0 = palette(o.style === 'vfd' ? 'vfd' : o.palette);
+    // Ramp's readouts keep its cream text (its colours are the G80's, not a palette's)
+    const P = o.style === 'ramp' ? Object.assign({}, P0, { text: M.RAMP_TEXT }) : P0;
     if (f.chip) drawChip(cv, 0, RW, 0, f.chip, P); else drawReadouts(cv, 0, RW, 0, f.readouts || [], P, null, o.clearLabels);
 }
 

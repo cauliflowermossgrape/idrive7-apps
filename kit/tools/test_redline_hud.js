@@ -357,7 +357,7 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         && HS.turnOf({ activeFunctionIndicateDirection: 'ANKUENDIGUNGSBLINKEN' }) === null, 'turn signals by shortened names (#330, #331: iDrive 8): the side from the name or the stalk');
     let t = 1000;
     const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
-    ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.infotainment.vehicle.CDS2', 'its three interfaces, merged into the app\'s one watch each (main.js)');
+    ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance,de.bmw.infotainment.vehicle.CDS2', 'its four interfaces, merged into the app\'s one watch each (main.js)');
     Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f]), i + ': in app.json'));
     ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
     h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
@@ -398,6 +398,34 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     HS.draw(cv, { left: true, right: false, hold: 'holding' });
     ok(litIn(0, 40) > 80 && litIn(HS.SW - 40, HS.SW) === 0 && litIn(45, 75) > 80, 'drawn: the left arrow and the A, not the right arrow');
     ok(HS.viewKey({ left: true, right: false, hold: null }) !== HS.viewKey({ left: false, right: false, hold: null }), 'the blink changes the key (sent), the same frame doesn\'t');
+    // the blind spot (#331, LDpedro13): the lane change warning's bars outside the arrows, on a car that has it
+    {
+        ok(HS.blindOf({ qualifierLaneChangeWarning: 'FUNCTION_ACTIVE', statusLaneChangeWarning: { statusLaneChangeWarningLeft: 'WARNING_LEFT', statusLaneChangeWarningRight: 'NO_WARNING_RIGHT' } }).left === 'warn'
+            && HS.blindOf({ statusLaneChangeWarning: { statusLaneChangeWarningLeft: 0, statusLaneChangeWarningRight: 3 } }).right === 'acute'
+            && HS.blindOf({ statusLaneChangeWarning: { statusLaneChangeWarningRight: 'FUNCTION_ACTIVE_ACUTE_WARNING_RIGHT_AND_STEERING' } }).right === 'acute', 'blind spot: warning and urgent warning, by name and number');
+        ok(HS.blindOf({ qualifierLaneChangeWarning: 'FUNCTION_NOT_AVAILABLE', statusLaneChangeWarning: { statusLaneChangeWarningLeft: 0, statusLaneChangeWarningRight: 0 } }).seen === false
+            && HS.blindOf({ qualifierLaneChangeWarning: 9 }).seen === true && HS.blindOf(null).seen === false && HS.blindOf('x').left === null, 'blind spot: the function seen only when the car has it');
+        const bv = {}, bs = { get: (k) => bv[k], set: (k, x) => { bv[k] = x; } }, bl = [];
+        const bi = HS.start({ log: { info: (l) => bl.push(l) }, now: () => 1000, settings: bs }), B = bi.handlers()['de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance'];
+        ok(HS.styleOf(bs).blind === false && HS.styleOf(bs).w === HS.SW, 'a car that has not sent it: the strip as before');
+        B.lateralCollisionAvoidanceQualifiers({ qualifierLaneChangeWarning: 'FUNCTION_NOT_AVAILABLE', statusLaneChangeWarning: { statusLaneChangeWarningLeft: 0, statusLaneChangeWarningRight: 0 } });
+        ok(bv.hudBlindSeen === undefined, 'not available: no room made');
+        B.lateralCollisionAvoidanceQualifiers({ qualifierLaneChangeWarning: 'FUNCTION_ACTIVE', statusLaneChangeWarning: { statusLaneChangeWarningLeft: 'NO_WARNING_LEFT', statusLaneChangeWarningRight: 'WARNING_RIGHT' } });
+        const st = HS.styleOf(bs);
+        ok(bv.hudBlindSeen === true && st.blind && st.w === HS.SW + 2 * HS.BLIND_PAD && bl.some((l) => /blind spot warning: its bars/.test(l)), 'seen: remembered, the strip wider by the bars (' + st.w + ')');
+        const bw = HS.viewOf(bi.value(), 1000, st);
+        ok(bw && bw.blindR === 'warn' && !bw.blindL && !bw.left && !bw.right, 'a car in the right blind spot: the strip shows with no turn signal');
+        ok(HS.viewOf(bi.value(), 1000, HS.styleOf({ get: (k) => (k === 'hudIndBlind' ? false : bv[k]) })) === null, 'switched off: nothing');
+        const bc = new Canvas(st.w, HS.SH), lit2 = (x0, x1, hex) => { let n = 0; const r = parseInt(hex.slice(1, 3), 16); for (let y = 0; y < HS.SH; y++) for (let x = x0; x < x1; x++) { const i = (y * st.w + x) * 4; if (bc.d[i + 3] > 200 && Math.abs(bc.d[i] - r) < 8) n++; } return n; };
+        HS.draw(bc, bw, st);
+        ok(lit2(st.w - 10, st.w, HS.BLIND.warn) > 60 && lit2(0, 10, HS.BLIND.warn) === 0, 'drawn: an amber bar at the right edge only');
+        HS.draw(bc, Object.assign({}, bw, { left: true, right: true, blindR: 'acute' }), st);
+        let red = 0; for (let y = 0; y < HS.SH; y++) for (let x = st.w - 10; x < st.w; x++) { const i = (y * st.w + x) * 4; if (bc.d[i + 3] > 200 && bc.d[i] > 240 && bc.d[i + 1] < 80) red++; }
+        let gap = 0; for (let y = 0; y < HS.SH; y++) { const i = (y * st.w + st.w - 9) * 4; if (bc.d[i + 3]) gap++; }
+        ok(red > 60 && gap === 0, 'the urgent warning red, clear of the arrow (' + red + ' px)');
+        ok(HS.viewKey(bw) !== HS.viewKey(Object.assign({}, bw, { blindR: 'acute' })), 'a change of warning is sent');
+        ok(spec.settings.some((x) => x.key === 'hudIndBlind' && x.default === true && x.when.hudBlindSeen) && spec.settings.some((x) => x.key === 'hudBlindSeen' && x.hidden), 'Settings: on by default, only on a car that has it');
+    }
     // where: under the tach, clear of BMW's speed and the directions' corner, at the default place and moved
     const over = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
     [{}, { hudY: -40 }, { hudY: 60 }, { hudX: 280 }, { hudX: -120 }, { hudSize: 70 }].forEach((pl) => {
@@ -589,8 +617,9 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     const D = Draw;
     Hud.useScene('');
     const S = (o) => settingsOf(Object.assign({ hudStyle: 'standard' }, o));
-    ok(Hud.optsFrom(S({ hudRoApart: true })).roApart === true && Hud.optsFrom(S({ hudRoApart: true, hudStyle: 'ramp' })).roApart === false && Hud.optsFrom(S()).roApart === false,
-        'own place: off by default, only on the layouts with a readouts row');
+    ok(Hud.optsFrom(S({ hudRoApart: true })).roApart === true && Hud.optsFrom(S({ hudRoApart: true, hudStyle: 'ramp' })).roApart === true &&
+        Hud.optsFrom(S({ hudRoApart: true, hudStyle: 'arc' })).roApart === false && Hud.optsFrom(S()).roApart === false,
+        'own place: off by default, on the layouts with a readouts row and on Ramp (#325)');
     const t = Hud.placeOf(S()), r = Hud.readoutsPlaceOf(S(), 'standard'), k = t.w / D.IW;
     ok(Math.abs(r.x - (t.x + D.TEMP_X * k)) <= 1 && Math.abs(r.y - (t.y + 66 * k)) <= 1 && Math.abs(r.w - D.RW * k) <= 1, 'at 100 % and no move: where the row is in the gauge (turning it on moves nothing)');
     const big = Hud.readoutsPlaceOf(S({ hudRoSize: 150 }), 'standard');
@@ -609,6 +638,20 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(lit(box, 0, 0, D.RW, D.RH) > 200, 'and their own picture has them');
     const chip = new Canvas(D.RW, D.RH); D.drawReadoutsBox(chip, Object.assign(f({ hudRoApart: true }), { chip: { verdict: 'GOOD', age: 0, burst: false } }));
     ok(lit(chip, 0, 0, D.RW, D.RH) > 50, 'the shift grade goes with them');
+    // Ramp (#325, Combi: the ramp big over BMW's rev bar, the boost smaller and off the gear): its first readout under
+    // the gear and its list on the right leave the gauge for the box; the gear stays, in Ramp's cream in the box too
+    {
+        const ra = new Canvas(D.IW, D.IH), rb = new Canvas(D.IW, D.IH);
+        D.drawHud(ra, f({ hudStyle: 'ramp' })); D.drawHud(rb, f({ hudStyle: 'ramp', hudRoApart: true }));
+        ok(lit(ra, 60, 100, D.IW, D.IH) > 150 && lit(rb, 60, 100, D.IW, D.IH) === 0 && lit(ra, 262, 66, D.IW, D.IH) > 50 && lit(rb, 262, 66, D.IW, D.IH) === 0,
+            'Ramp, own place: no readouts under the gear or on the right (' + lit(ra, 60, 100, D.IW, D.IH) + ' -> ' + lit(rb, 60, 100, D.IW, D.IH) + ')');
+        ok(lit(rb, 80, 40, 150, 98) > 100, 'Ramp, own place: the gear stays');
+        const rbox = new Canvas(D.RW, D.RH); D.drawReadoutsBox(rbox, f({ hudStyle: 'ramp', hudRoApart: true }));
+        let cream = 0; for (let i = 0; i < rbox.d.length; i += 4) if (rbox.d[i + 3] > 200 && rbox.d[i] > 230 && rbox.d[i + 2] < 235 && rbox.d[i + 2] > 200) cream++;
+        ok(lit(rbox, 0, 0, D.RW, D.RH) > 200 && cream > 50, 'Ramp, own place: the box has them, in Ramp\'s cream (' + cream + ' px)');
+        const rr = Hud.readoutsPlaceOf(S({ hudStyle: 'ramp' }), 'ramp'), small = Hud.readoutsPlaceOf(S({ hudStyle: 'ramp', hudRoSize: 60, hudRoX: 120 }), 'ramp');
+        ok(small.w < rr.w && small.x === rr.x + 120, 'Ramp, own place: smaller and moved (' + rr.w + ' -> ' + small.w + ' px)');
+    }
     // moved into the directions' corner: the directions and the indicators keep clear of them, as of the tach
     {
         const ov = (p, q) => p.x < q.x + q.w && p.x + p.w > q.x && p.y < q.y + q.h && p.y + p.h > q.y;

@@ -253,7 +253,7 @@ async function runRedline(ctx) {
         // the phone ringing: the HUD tach steps aside for BMW's call card (issue #181)
         const call = Call.start({ log });
         // the turn signals and Auto Hold for the HUD's indicators strip (issue #323, hud-signals.js)
-        const indicators = HudSignals.start({ log, dataDir: ctx.dataDir });
+        const indicators = HudSignals.start({ log, dataDir: ctx.dataDir, settings });
         const merged = {};
         [{ [Engine.SIGNAL[0]]: engine.handlers() }, gearbox.handlers(), electrical.handlers(), tyres.handlers(), torqueWatch, powerLog.handlers(), call.handlers(), indicators.handlers()].forEach((set) => {
             Object.keys(set).forEach((iface) => { merged[iface] = Object.assign(merged[iface] || {}, set[iface]); });
@@ -996,7 +996,7 @@ async function runRedline(ctx) {
                     choiceRow(cv, t, R1, 'With map', 'hudWithMap', wm === 'route' || wm === 'map' ? wm : 'redline', [['redline', 'Redline'], ['route', 'Map on a route'], ['map', 'Map']], false, RX, 150);
                     steps3('hudSize', 'hudX', 'hudY', (v) => (v === 0 ? 'centre' : px0(v)), (v) => (v === 0 ? 'default' : px0(v)), [['hudSize', 100], ['hudX', 0], ['hudY', 0]]);
                 } else if (part === 'readouts') {
-                    // their own place: only on the layouts with a readouts row (the M layouts build theirs in)
+                    // their own place: on the layouts with a readouts row, and Ramp (#325; the other M layouts build theirs in)
                     const apart = P.get('hudRoApart') === true;
                     if (apartOk) switches(cv, t, R1, null, [['Own size and place', apart, () => P.set('hudRoApart', !apart)]], RX);
                     else cv.text('This layout keeps its readouts in the gauge', RX, R1 + 27, 16, t.dim, { font: 'bold' });
@@ -1055,8 +1055,10 @@ async function runRedline(ctx) {
             seg('Colour', 590, 680, 350, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
             seg('Other arrow', 1050, 1170, 406, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
             seg('Gap', 40, 130, 330, R2, 'hudIndGap', st.gap, [['close', 'Close'], ['normal', 'Normal'], ['wide', 'Wide']], !on);
+            // the blind spot bars (#331): on a car that has sent its lane change warning
+            if (settings.get('hudBlindSeen') === true) switches(cv, t, R2, null, [['Blind spot', P.get('hudIndBlind') !== false, () => { P.set('hudIndBlind', P.get('hudIndBlind') === false); return render(); }]], 490);
             // (their size and place: Place > Indicators, with the other parts', #325)
-            cv.text('Size and place: Place > Indicators', 490, R2 + 27, 16, t.dim, { font: 'bold' });
+            cv.text('Size and place: Place > Indicators', settings.get('hudBlindSeen') === true ? 680 : 490, R2 + 27, 16, t.dim, { font: 'bold' });
         }
         /** READOUTS has two sets of switches: engine and temperatures, or electrical (12 V, hybrid battery). */
         function readoutsPick(cv, t) {
@@ -1068,7 +1070,7 @@ async function runRedline(ctx) {
             gauge: 'The shift lights and their colours (the screen uses them too); tap a part to show or hide it',
             readouts: 'Up to four show, in this order; a cold or hot one keeps its place. Units: Settings',
             alerts: 'After an upshift, on knock, after a standing start; Shake: on the limiter. And the downshift arrows',
-            indicators: 'The turn signals and Auto Hold, under the tach unless moved on Place',
+            indicators: 'The turn signals, Auto Hold and the blind spot, under the tach unless moved on Place',
             tyres: 'Where the directions go, when they have no turn; it moves with them. Shown big here',
             place: 'Each part\'s size and place on the glass, for this setup; the part you edit is outlined',
         };

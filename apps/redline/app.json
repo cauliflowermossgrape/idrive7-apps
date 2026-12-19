@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.34",
+  "version": "2.1.35",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -18,6 +18,7 @@
   "signals": {
     "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s", "StatusFunctionsIndicators2": "s", "Indicators": "s"},
     "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "the HUD's Auto Hold sign", "StandStillFunction": "s"},
+    "de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance": {"_optional": "the HUD's blind spot warnings", "lateralCollisionAvoidanceQualifiers": "s"},
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",
@@ -217,6 +218,7 @@
     {"key": "hudIndColour", "label": "Indicators: colour", "type": "choice", "default": "green", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["green", "Green"], ["white", "White"], ["amber", "Amber"], ["blue", "Blue"]]},
     {"key": "hudIndIdle", "label": "Indicators: the other arrow while one blinks", "type": "choice", "default": "off", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["off", "Off"], ["grey", "Grey"], ["white", "White"]]},
     {"key": "hudIndGap", "label": "Indicators: gap between the arrows", "type": "choice", "default": "normal", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["close", "Close"], ["normal", "Normal"], ["wide", "Wide"]]},
+    {"key": "hudIndBlind", "label": "Indicators: blind spot warnings (beside the arrows)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true], "hudBlindSeen": [true]}, "group": "HUD: indicators"},
     {"key": "hudIndSize", "label": "Indicators: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200]},
     {"key": "hudIndX", "label": "Indicators: left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400]},
     {"key": "hudIndY", "label": "Indicators: up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300]},
@@ -253,13 +255,14 @@
     {"key": "hudTyreTarget", "label": "Tyre widget: each tyre's target", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudTyresSeen": [true]}, "group": "HUD: tyres"},
     {"key": "hudTyreTemp", "label": "Tyre widget: tyre temperatures", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true], "hudTyresSeen": [true]}, "group": "HUD: tyres"},
     {"key": "hudTyresSeen", "label": "This car sends tyre pressures (found by the app)", "type": "bool", "default": false, "hidden": true},
+    {"key": "hudBlindSeen", "label": "This car has the blind spot warning (found by the app)", "type": "bool", "default": false, "hidden": true},
     {"key": "hudSize", "label": "Size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "HUD: place"},
     {"key": "hudX", "label": "Position left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Centre"}, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [-120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280], "group": "HUD: place"},
     {"key": "hudY", "label": "Position up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Default"}, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [-140, -120, -100, -80, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 200, 220], "group": "HUD: place"},
-    {"key": "hudRoApart", "label": "Readouts: a place of their own (their own size and position)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd"]}, "group": "HUD: place"},
-    {"key": "hudRoSize", "label": "Readouts: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd"], "hudRoApart": [true]}, "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "HUD: place"},
-    {"key": "hudRoX", "label": "Readouts: left / right", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd"], "hudRoApart": [true]}, "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400], "group": "HUD: place"},
-    {"key": "hudRoY", "label": "Readouts: up / down", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd"], "hudRoApart": [true]}, "steps": [-300, -290, -280, -270, -260, -250, -240, -230, -220, -210, -200, -190, -180, -170, -160, -150, -140, -130, -120, -110, -100, -90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300], "group": "HUD: place"},
+    {"key": "hudRoApart", "label": "Readouts: a place of their own (their own size and position)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"]}, "group": "HUD: place"},
+    {"key": "hudRoSize", "label": "Readouts: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "HUD: place"},
+    {"key": "hudRoX", "label": "Readouts: left / right", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400], "group": "HUD: place"},
+    {"key": "hudRoY", "label": "Readouts: up / down", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [-300, -290, -280, -270, -260, -250, -240, -230, -220, -210, -200, -190, -180, -170, -160, -150, -140, -130, -120, -110, -100, -90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300], "group": "HUD: place"},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Screen"},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Screen"},
     {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]], "group": "Screen"},
