@@ -619,6 +619,12 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         const ro2 = Hud.readoutsPlaceOf(under, 'standard'), sp1 = Hud.signalsPlaceOf(under);
         ok(ov(ro2, sp0) && !ov(sp1, ro2), 'the indicators leave the readouts\' spot under the tach (' + sp0.x + ',' + sp0.y + ' -> ' + sp1.x + ',' + sp1.y + ')');
     }
+    // the directions' corner is each setup's own (#325): Comfort's own setup can put them elsewhere
+    {
+        const cs = S({ hudComfortMode: 'own', hudComfortSetup: { hudNavX: -100, hudNavY: -40 } });
+        const sp = Hud.navPlaceOf(Hud.profileView(cs, Hud.profileOf('sport', cs))), cf = Hud.navPlaceOf(Hud.profileView(cs, Hud.profileOf('comfort', cs)));
+        ok(Hud.PROFILE_KEYS.indexOf('hudNavX') >= 0 && cf.x === sp.x - 100 && cf.y === sp.y - 40, 'the directions: Comfort\'s own place, Sport\'s kept (' + sp.x + ',' + sp.y + ' / ' + cf.x + ',' + cf.y + ')');
+    }
     ok(declared.hudRoApart.when.hudStyle.join() === D.RO_STYLES.join() && declared.hudRoSize.steps[0] === 50 && declared.hudRoSize.steps.slice(-1)[0] === 200, 'Settings: on those layouts, 50 to 200 %');
 }
 

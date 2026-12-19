@@ -319,7 +319,9 @@ const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hud
     // the readouts in a place of their own (#325, 2026-12-18): on or not, their size and place
     'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY',
     // the indicators strip, shown or not and its look (#323, 2026-12-16: Comfort's own, as the rest of a setup)
-    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY'];
+    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY',
+    // the directions' corner (and the tyre widget there), each setup's own (#325, 2026-12-19)
+    'hudNavX', 'hudNavY'];
 /*
  * The setups besides Sport: Comfort (Comfort / Eco Pro, Adaptive) and, on a car known to be a plug-in hybrid
  * (hudHybridSeen), Hybrid (its Hybrid, Electric and battery modes; 2026-11-10: a hybrid's everyday mode, where its
