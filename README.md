@@ -37,6 +37,9 @@ with one command.
 > or on a closed track, and keep your eyes on the road. The Fault Scanner can clear fault
 > memories in every control unit of the car, so read the codes first.
 
+**Installing:** three ways, from [iDrive 7 apps installed for you](https://idriveapps.com/) by
+iDriveApps to building it yourself. See [Installation: A, B or C](#2-installation-a-b-or-c).
+
 ---
 
 ## Not a PNG slideshow: a custom render engine
@@ -171,8 +174,8 @@ same screens show live data.</sub>
 
 - [Not a PNG slideshow](#not-a-png-slideshow-a-custom-render-engine) · [Gallery](#gallery)
 1. [The apps](#1-the-apps)
-2. [What you need](#2-what-you-need)
-3. [Quick start](#3-quick-start)
+2. [Installation: A, B or C](#2-installation-a-b-or-c)
+3. [Option C step by step](#3-option-c-step-by-step)
 4. [How the head unit works](#4-how-the-head-unit-works)
 5. [How the apps get onto the unit](#5-how-the-apps-get-onto-the-unit)
 6. [Writing your own app](#6-writing-your-own-app)
@@ -225,9 +228,45 @@ cold). A **DEMO** badge shows when the data isn't from the car.
 
 ---
 
-## 2. What you need
+## 2. Installation: A, B or C
 
-> Not comfortable with root access, SSH and building? Get [iDrive 7 apps installed for you](https://idriveapps.com/): custom apps for BMW iDrive 7, by iDriveApps.
+There are three ways to get the apps onto your car. Pick the one that fits you:
+
+| | Who it's for | Updates | E-Sys coding needed |
+|---|---|---|---|
+| **A. [iDrive 7 apps installed for you](https://idriveapps.com/)** (iDriveApps.com) | everyone: no coding | automatic (through the MGU Store) | none |
+| **B. [MGU Store](https://github.com/robertnisipeanu/mgu-store)** (recommended) | advanced users with root SSH access | automatic | during the root process |
+| **C. Build and deploy yourself** | developers | by hand: build and push again | during the root process |
+
+### A. iDriveApps.com: iDrive 7 apps installed for you
+
+Not comfortable with root access, SSH and building? Get
+**[iDrive 7 apps installed for you](https://idriveapps.com/)**: custom apps for BMW iDrive 7,
+by iDriveApps. No coding or computer experience needed. iDriveApps installs the MGU Store on
+your BMW's head unit, so from then on you install, update and remove the apps yourself from
+the car's screen, and updates come automatically.
+
+### B. MGU Store: for advanced users (recommended)
+
+The **[MGU Store](https://github.com/robertnisipeanu/mgu-store)** is an app store for the head
+unit: browse, install, update and remove apps on the car's screen. This repository is one of
+its built-in sources, so every app here is in it, and **it keeps them up to date
+automatically**. That's why it's the recommended way.
+
+You need root SSH access to the head unit and root's private key (tools such as
+[idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) set it up),
+and a computer connected to the car (its Wi-Fi hotspot or an ENET cable). Then one command
+installs the Store; the
+[MGU Store's README](https://github.com/robertnisipeanu/mgu-store#install) has it for
+Windows, macOS and Linux, and how to remove it again. Once the Store's tile is in the car's
+apps, open it and install what you like.
+
+### C. Build and deploy yourself: for developers
+
+Build the apps from this repository on your PC and push them to the car over SSH. You get
+the newest code and can change the apps or write your own, but you update by building and
+pushing again. Below is what you need, and [section 3](#3-option-c-step-by-step) has the
+steps.
 
 **In the car**
 
@@ -240,7 +279,7 @@ cold). A **DEMO** badge shows when the data isn't from the car.
 - **BMW's app SDK (`oap-sdk`), extracted from your own unit.** It's BMW's copyrighted code, so it
   isn't in this repository. It is inside every BMW app on your head unit, and
   [`kit/tools/extract_sdk.js`](kit/tools/extract_sdk.js) rebuilds it from one of them in a
-  second (see Quick start).
+  second (see [3.1](#31-get-the-sdk-from-your-unit)).
 
 **On your PC**
 
@@ -286,7 +325,7 @@ it can't compile it, it says so and asks before packing a kit with the older ren
 
 ---
 
-## 3. Quick start
+## 3. Option C step by step
 
 ### 3.1 Get the SDK from your unit
 
