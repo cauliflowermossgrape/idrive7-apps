@@ -134,17 +134,23 @@ async function background(bg) {
     lights.on('change', () => { ambient.slotsOff = lights.lights.length > 0; });
     lights.on('found', (l) => settings.set('lightsKnown', l));
     // lights that did not answer: asked again every 2 min while the car is in use (parked and left: the car sleeps)
-    const again = () => setTimeout(() => { if (control._away) again(); else find(); }, 120000);
+    let retry;
+    const again = () => {
+        clearTimeout(retry);
+        retry = setTimeout(() => { if (control._away) again(); else find(); }, 120000);
+    };
     const counted = (l) => {
         const n = Number(settings.get('lightsReadFails')) || 0;
-        if (l.length && !lights.blind) { if (n) settings.set('lightsReadFails', 0); }
+        if (l.length && !lights.blind && !lights.readFail) { if (n) settings.set('lightsReadFails', 0); }
         else if (!l.length && lights.readFail && !control._away) {
             settings.set('lightsReadFails', n + 1);
             if (n + 1 >= READ_FAILS && !lights.writeFirst) { lights.writeFirst = true; log.info('lights: the reads failed ' + (n + 1) + ' times: the write is tried first from now'); }
         }
+        clearTimeout(retry);
+        if (!l.length || lights.retryProbe) again();
         return l;
     };
-    const find = () => lights.find().then(counted).then((l) => { if (!l.length) again(); }, (e) => { log.warn('lights: ' + e); again(); });
+    const find = () => lights.find().then(counted, (e) => { log.warn('lights: ' + e); again(); });
     setTimeout(find, lights.lights.length ? FIND_LATER_MS : 0);
     // a light read as faulty at the search may only have been off (IterioDev's Comfort 0.6.5: an M8's footwells read
     // "faulty" with the car off and clean later): read once more FAULT_RECHECK_MS after our colour is on, once a start

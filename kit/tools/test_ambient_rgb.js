@@ -166,6 +166,8 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
         functional: async () => new Map([[0x10, [0x62, 0xf1, 0x50, 0x0f, 0x25, 0xf0]], [0x12, [0x62, 0xf1, 0x50, 0x0f, 0x26, 0xb4]]]),
     };
     const g05 = new Lights({ diag: gw, log: { info: (m) => said3.push(m), warn: (m) => said3.push(m) } });
+    let cache;
+    g05.on('found', (rows) => { cache = JSON.parse(JSON.stringify(rows)); });
     const got = await g05.find();
     ok(g05.bdc === 0x10 && got.length === 4, 'body module only at 0x10: its lights found there (' + got.length + ')');
     ok(said3.some((m) => /units answering: 10:0F25F0 12:0F26B4/.test(m)) && said3.some((m) => /answer at 10: using it/.test(m)), 'the units and the address logged');
@@ -173,6 +175,38 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     await sleep(300);
     ok(to10.some((r) => r[0] === 0x2e), 'colours written to 0x10');
     g05.stop();
+    const restarted = new Lights({ diag: gw, log, known: cache });
+    ok(restarted.bdc === 0x10, 'cached lights use their controller from the first frame');
+    restarted.stop();
+    const wrong = new Lights({ diag: gw, log, known: cache.map((l) => Object.assign({}, l, { bdc: 0x12 })) });
+    ok(wrong.bdc === L.BDC, 'a saved address cannot redirect writes to an arbitrary unit');
+    wrong.stop();
+    let scans = 0;
+    const outage = { physical: async () => { throw new Error('transport refused: APP_REQUEST_TEMPORARILY_NOT_ACCEPTED'); },
+        functional: async () => { scans++; return new Map(); } };
+    for (const force of [false, true]) {
+        const old = new Lights({ diag: outage, log, known: found });
+        await old.find();
+        ok(old.readFail && old.lights.length === 6, 'unreachable while starting: keep the old list');
+        if (!force) {
+            await old.find();
+            ok(scans === 1, 'automatic retries do not repeat the scan of every unit');
+        }
+        old.diag = gw;
+        await old.find({ force });
+        ok(old.bdc === 0x10 && !old.readFail && old.lights.length === 4, 'retry after a busy start (force=' + force + ')');
+        old.stop();
+    }
+    const moved = new Lights({ log, known: cache, diag: { physical: async (target, sid, data) =>
+        target === 0x10 && data[0] === 0xf1 ? [0x62, 0xf1, 0x86, 1] : diag.physical(target, sid, data) } });
+    await moved.find({ force: true });
+    ok(moved.bdc === L.BDC && moved.lights.length === 6, 'a stale gateway address can return to the regular controller');
+    moved.stop();
+    const second = new Lights({ log, diag: { functional: gw.functional, physical: async (target, sid, data) =>
+        data[0] === 0xda ? null : gw.physical(target, sid, data) } });
+    await second.find();
+    ok(second.bdc === 0x10 && second.lights.length === 2, 'a gateway listing lights only on LIN 2 is discovered');
+    second.stop();
     // #197 blind: a G21's body module answers the light reads "busy" for the whole drive but takes writes: one light per
     // bus (NAD 0), any colour on all of them; not read again, "Look again" (force) reads
     const busyCar = (o) => {
