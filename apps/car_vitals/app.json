@@ -42,6 +42,7 @@
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusSwitchDriveDynamicSport2": "rs",
       "statusVehicleDynamicEngine": "rs",
+      "displaySportPowertrain": "s",
       "statusActualValueTorque2": "rs"
     },
     "de.bmw.infrastructure.analytics.BasicDataSet": {

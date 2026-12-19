@@ -114,13 +114,16 @@ async function boot(dir, over, mutate) {
     SPEC.settings.forEach((s) => { S[s.key] = s.default; });
     S.demo = 'on';
     Object.assign(S, over || {});
-    const texts = [], calls = [], rects = [];
+    const texts = [], calls = [], rects = [], signals = {};
     let frame = null, last = null;
     const ctx = {
         ui: { onClick() {}, text() {}, image: async () => {} },
         settings: { get: (k) => S[k], onChange() {} },
         log: { info() {}, warn() {}, error() {} }, spec: SPEC, dataDir: dir,
-        signals: { watch: () => Promise.resolve({}) },
+        signals: { watch: async (iface, instance, handlers) => {
+            Object.assign(signals, handlers);
+            return { iface, available: true };
+        } },
         onTab(fn) { this.tab = fn; }, hideButton() {}, onScroll() {}, onTap() {}, loop(n, fps, fn) { frame = fn; },
         theme: () => themes.theme('m_tricolour'),
         canvas: (w, h) => {
@@ -139,6 +142,7 @@ async function boot(dir, over, mutate) {
     };
     await app.start(ctx);
     return {
+        signals, settings: S,
         page: async (i) => { texts.length = 0; calls.length = 0; rects.length = 0; await ctx.tab(i); return texts.slice(); },
         draw: async () => { texts.length = 0; calls.length = 0; rects.length = 0; await frame(); return texts.slice(); },
         press: async (key) => { const tg = last.targets.find((x) => x.key === key); assert(tg, 'a ' + key + ' target on the page'); await tg.run(); },
@@ -276,6 +280,60 @@ async function boot(dir, over, mutate) {
             const eng = await b.draw();
             assert(eng.some((x) => /^Peak \d/.test(x)), 'the Engine page shows the power / torque peaks as numbers: ' + eng.filter((x) => /Peak/.test(x)).join(' | '));
             console.log('M Vitals peak numbers checked (issue #154).');
+        }
+        {
+            const car = await boot(dir, { demo: 'off', powerUnit: 'hp', maxPower: 600 });
+            const power = async () => {
+                const frame = await car.draw();
+                const i = frame.findIndex((s) => /^Power(?: |$)/.test(s));
+                assert(i >= 0, 'engine page has a power bar');
+                return [frame[i], frame[i + 1]];
+            };
+            const pct = (n) => car.signals.statusVehicleDynamicEngine({ displaySportEnginePower: n });
+            const direct = (n) => car.signals.displaySportPowertrain({ displaySportPowerPowertrain: n });
+            const crank = (rpm, nm) => {
+                car.signals.statusEngineSpeed2({ actualValueRPMEngineCrankshaft: rpm * 4 });
+                car.signals.statusActualValueTorque2({ actualValueTorqueCrankshaft: 2047 + nm * 2 });
+            };
+            await car.page(0);
+            crank(0, 0);
+            pct(99);
+            assert.deepStrictEqual(await power(), ['Power', '797']);
+            pct(255);
+            assert.deepStrictEqual(await power(), ['Power (torque x rpm)', '0']);
+            pct(108);
+            assert.deepStrictEqual(await power(), ['Power (torque x rpm)', '0']);
+            direct(4095);
+            pct(50);
+            assert.deepStrictEqual(await power(), ['Power', '402']);
+            direct(2147);
+            pct(99);
+            assert.deepStrictEqual(await power(), ['Power', '134']);
+            car.settings.powerUnit = 'ps';
+            assert.deepStrictEqual(await power(), ['Power', '136']);
+            car.settings.powerUnit = 'kw';
+            car.settings.maxPower = 300;
+            assert.deepStrictEqual(await power(), ['Power', '100']);
+            direct(2047);
+            assert.deepStrictEqual(await power(), ['Power', '0']);
+            direct(2017);
+            assert.deepStrictEqual(await power(), ['Power', '0']);
+            crank(3000, 200);
+            direct(4095);
+            assert.deepStrictEqual(await power(), ['Power (torque x rpm)', '63']);
+            direct(2247);
+            assert.deepStrictEqual(await power(), ['Power', '200']);
+            car.settings.powerSource = 'calc';
+            assert.deepStrictEqual(await power(), ['Power (torque x rpm)', '63']);
+            car.settings.powerSource = 'sport';
+            const now = Date.now;
+            try {
+                Date.now = () => now() + 10000;
+                crank(0, 0);
+                assert.deepStrictEqual(await power(), ['Power (torque x rpm)', '0']);
+                direct(2097);
+                assert.deepStrictEqual(await power(), ['Power', '50']);
+            } finally { Date.now = now; }
         }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
