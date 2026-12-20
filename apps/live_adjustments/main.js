@@ -98,11 +98,14 @@ mgu.run({
             });
         }
         // the cruise Cancel key held 4 s: xDrive off / back on (its setting, xDrive on, never under Stop all);
-        // the BDC is read only with the ignition on and the car stationary
+        // the BDC is read only with the ignition on and the car stationary. Or the exhaust flap (#342): Open and back,
+        // read with the ignition on, driving too
         const hold = new CancelHold(ctx, {
             fire: () => (panicked ? null : xdrive.triggerToggle().then(repaint)),
+            fireFlap: () => (panicked ? null : auto.toggle().then(repaint)),
             armed: () => xdrive.enabled,
             window: () => xdrive.wheelWindow(),
+            flapWindow: () => { const d = car.data(); return !d.demo && d.condition >= 7; },
             quiet: () => xdrive.reading || xdrive.busy,     // one request at a time with the xDrive reads / write (#318)
         });
         xdrive.linkBusy = () => hold.polling;
@@ -137,6 +140,9 @@ mgu.run({
             v.requested = auto.desired;          // the word when there is no read-back
             v.selected = auto.selected();        // the button lit: DRIVE MODE, or the mode pressed (Close stays lit while paused)
             v.note = auto.note();
+            // the steering wheel's flap shortcut (#342): its state on this tab (learning too, when xDrive is off)
+            const wv = hold.view();
+            v.wheel = wv.mode === 'flap' || (wv.mode === 'learn' && !xdrive.enabled) ? wv : null;
             const list = pages();
             if (list.indexOf(page) < 0) page = list[0];   // a tab that went away (disarmed / not detected)
             v.pages = list;

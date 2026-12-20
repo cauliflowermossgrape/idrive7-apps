@@ -227,6 +227,29 @@ async function cancelHoldChecks() {
     r.setArmed(false); r.calls.length = 0; await r.h.poll();
     assert.deepStrictEqual(r.calls, [], 'xDrive off: the BDC was read');
 
+    // the exhaust flap's shortcut (#342): read with the ignition on even while moving and with xDrive off; the hold
+    // fires the flap, never xDrive
+    {
+        let clock = 0, flap = 0, xd = 0, ign = true;
+        const vals = { xdriveWheel: 'flap' }, calls = [];
+        const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; }, onChange: () => {} };
+        const link = { available: true, read: async (addr, did) => { calls.push([addr, did]); return null; } };
+        const f = new CancelHold({ log: { info() {}, warn() {}, error() {} }, settings }, { fire: () => { xd++; }, fireFlap: () => { flap++; },
+            armed: () => false, window: () => false, flapWindow: () => ign, now: () => clock, link, setTimer: () => null });
+        await f.poll();
+        assert(calls.length > 0, 'flap: the BDC was not read while moving with xDrive off');
+        const feed = async (b) => { clock += 250; f.onReply(b); await Promise.resolve(); await Promise.resolve(); };
+        f.onReply([0x7F, 0x22, 0x31]);
+        await feed(E4B4());
+        for (let i = 0; i < 18; i++) await feed(E4B4({ 5: 1 }));
+        assert.strictEqual(flap, 1, 'flap: a 4 s hold did not fire the flap');
+        assert.strictEqual(xd, 0, 'flap: the hold fired xDrive');
+        assert(/exhaust flap/.test(f.view().text) || f.downAt, f.view().text);
+        ign = false; calls.length = 0; await f.poll();
+        assert.deepStrictEqual(calls, [], 'flap: the BDC was read with the ignition off');
+        assert(/ignition on$/.test(f.view().text), f.view().text);
+    }
+
     // BDC_G11 (D081): learned once - the field that goes back on release; a latched one is left out
     r = rig({ xdriveWheel: 'learn' });
     await r.feed(D081());
