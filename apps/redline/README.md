@@ -211,8 +211,11 @@ missing falls back to Ubuntu.
     size: your tyres, or a sample ([Tyres](#tyres)).
   - **Place:** smaller / bigger, and move left / right / up / down, live on the glass. Reset puts
     it back.
-- **Play on HUD:** runs the same drive on the glass for 20 s (two loops). It's meant for when
-  you're parked. Nothing is learned from it.
+- **Play on HUD:** runs the same drive on the glass for 20 s (two loops), with everything the
+  setup has switched on: the shift grade, the knock warning and knock retard (first loop), the
+  launch time (second loop), fuel use, 12 V and the hybrid battery among the readouts, the
+  downshift arrows, peak and shake (issue #325). It's meant for when you're parked. Nothing is
+  learned from it.
 - Units (speed, temperature, torque, power, boost) are in *Settings → Units*. Everything above is
   also in Settings with *All HUD options here* on.
 

@@ -704,8 +704,18 @@ function demoAt(tMs) {
     r.kmh = r.rpm / 1000 * ({ 2: 13.6, 3: 20.6, 4: 27 }[r.gear] || 20);
     // tyres for the previews: front right of target, rear left a little under, rear right well under
     r.tyres = { p: { FL: 2.4, FR: 2.4, RL: 2.5, RR: 2.1 }, tgt: { FL: 2.5, FR: 2.5, RL: 2.7, RR: 2.7 }, t: { FL: 59, FR: 61, RL: 69, RR: 70 } };
+    // every readout and alert a setup can have shows in "Play on HUD" (#325, Combi): knock retard in the first loop's
+    // high revs (KNOCK where the grade goes, DEMO_KNOCK), the launch time at the second loop's end (DEMO_LAUNCH), fuel
+    // use, the 12 V and the hybrid battery
+    r.knock = loop % 2 === 0 && t >= DEMO_KNOCK[0] && t < DEMO_KNOCK[1] ? (t < 4.8 ? 1.5 : 2.6) : 0;
+    r.knockAt = r.knock ? DEMO_KNOCK[0] * 1000 : null;
+    r.launch = loop % 2 === 1 && t >= DEMO_LAUNCH ? { secs: 4.82, delta: -0.12, best: true, at: DEMO_LAUNCH * 1000 } : null;
+    r.fuelLph = pull ? 12 + 38 * pull * clamp(r.boost / 1.3, 0, 1) : 1.2;
+    r.soc12 = 86; r.v12 = 14.2; r.hvSoc = 64; r.hvKw = r.down ? -28 : Math.round(pull * 42); r.hvTemp = 27; r.hvVolt = 352;
     return r;
 }
+// (s into each loop) the knock warning on the first loop, the launch time on the second, clear of the shift grade
+const DEMO_KNOCK = [3.9, 5.4], DEMO_LAUNCH = 7.4;
 
 /**
  * The scripted drive's frame tMs into it, as drawHud wants it: one for "Play on HUD" and the HUD looks
@@ -722,12 +732,24 @@ function demoFrame(tMs, o, cueState, lead, now) {
         d: d, shift: sp.rpm, redline: redline, max: 8000, blink: cue.shift || cue.limiter ? Math.floor(now / BLINK_MS) % 2 === 0 : true, cue: cue,
         down: dm.down,
         peak: o.peak ? dm.peak : 0,
-        chip: dm.chip && o.chip !== 'off' && dm.chipAge < 1500 ? { verdict: dm.chip.verdict, age: dm.chipAge, burst: o.chip === 'burst' } : null,
+        chip: demoChip(dm, o, tMs),
         shake: o.shake && cue.limiter ? SHAKE[Math.floor(now / 100) % SHAKE.length] : null,
         readouts: readoutsFor(d, dm.gearbox, dm.boost, sp, o, dm),
         mode: o.mode && (dm.mode === 'M' || dm.mode === 'S' || dm.mode === 'D') && driving(d) ? dm.mode : null,
         opts: o,
     };
+}
+
+/** The demo's chip: knock (as the car's knock warning), the shift grade, the launch time; each as its setting has it. */
+function demoChip(dm, o, tMs) {
+    const t = tMs % DEMO_MS;
+    if (dm.knock && o.knockWarn) return { verdict: 'KNOCK', age: t - dm.knockAt, burst: o.chip !== 'simple' };
+    if (dm.chip && o.chip !== 'off' && dm.chipAge < 1500) return { verdict: dm.chip.verdict, age: dm.chipAge, burst: o.chip === 'burst' };
+    if (dm.launch && o.launch) {
+        const a = t - dm.launch.at, l = dm.launch;
+        return { verdict: 'LAUNCH', text: l.secs.toFixed(2) + '  ' + (l.delta < 0 ? '-' : '+') + Math.abs(l.delta).toFixed(2), tone: 'low', age: a < 2600 ? Math.min(a, 1100) : a - 1500, burst: o.chip !== 'simple' };
+    }
+    return null;
 }
 
 /** The scene's test pattern: border, rulers every 40 px with labels, inset frames at 40/80/120 (those that fit), the tach at its place. */

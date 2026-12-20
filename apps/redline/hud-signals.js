@@ -137,7 +137,7 @@ function blindOf(v) {
  * the way). A car that sends no edges keeps the turn signal's start and the period known; the log says which, once.
  */
 // a turn signal blinks 60 to 120 times a minute (UN R48: 90 +/- 30): 500 to 1000 ms, a little room past it
-const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10;
+const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10, ROUGH_OFF = 0.08, ROUGH_EDGES = 6;
 /**
  * The line through edges e (ms) at cycles k: { per, at (the line at the last cycle) }, or null. Robust (Theil-Sen):
  * the period is the middle of every pair's, the offset the middle of the edges' (one message far late moves neither).
@@ -186,7 +186,7 @@ function start(opts) {
         }
     };
     /** a lamp edge at t: its cycle on the signal's line, the line fitted again, the phase and period from it */
-    const edge = (t) => {
+    const edge = (t, rough) => {
         const guess = v.beatMs || (v.fast ? v.periodMs / 2 : v.periodMs);
         if (es.length) {
             const d = t - es[es.length - 1];
@@ -199,10 +199,16 @@ function start(opts) {
         } else { ks = [0]; es = [t]; }
         const f = es.length >= 2 ? fitLine(ks, es) : null;
         const lo = v.fast ? PERIOD_MIN / 2.5 : PERIOD_MIN, hi = v.fast ? PERIOD_MAX / 1.5 : PERIOD_MAX;
-        if (f && f.per >= lo && f.per <= hi) {
+        // rough: edges from the repeated turn signal, whose messages come late by however busy the head unit is (just
+        // after the car starts most: #323, shakhid's 2.1.35 logs, 561 ms fitted from 3 edges on a car that blinks every
+        // ~650 ms): a beat more than ROUGH_OFF from the period known is taken only from ROUGH_EDGES edges on, and the
+        // period kept for the next drive only from them too; until then the period known, from the last edge
+        const off = f && v.known && !v.fast && Math.abs(f.per - v.periodMs) > ROUGH_OFF * v.periodMs;
+        if (f && rough && es.length < ROUGH_EDGES && off) { v.beatMs = v.periodMs; v.turnAt = t; }
+        else if (f && f.per >= lo && f.per <= hi) {
             v.beatMs = f.per; v.turnAt = es.length >= 3 ? f.at : t; v.known = true;
-            // a normal beat over 4 or more edges: the car's period, kept when it moved 10 ms or more
-            if (!v.fast && es.length >= 4) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
+            // a normal beat over 4 or more edges (rough ones: ROUGH_EDGES): the car's period, kept when it moved 10 ms or more
+            if (!v.fast && es.length >= (rough ? ROUGH_EDGES : 4)) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
         } else v.turnAt = t;
         v.lastEdge = t; v.edges++;
         return true;
@@ -222,7 +228,7 @@ function start(opts) {
             tell(at);
             v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; changedAt = 0; told = false;
             lastMsg = { [field]: key };
-            if (t && two) { lastStart = at; if (take('rep') && edge(at)) src = 'rep'; }
+            if (t && two) { lastStart = at; if (take('rep') && edge(at, true)) src = 'rep'; }
             return;
         }
         const same = lastMsg[field] === undefined || lastMsg[field] === key;      // (this field's first: sent at a flash too)
@@ -241,7 +247,7 @@ function start(opts) {
             votes = flip ? votes + 1 : 0;
             if (votes >= (v.fast ? 2 : 3)) { v.fast = !v.fast; v.beatMs = null; ks = []; es = []; votes = 0; }
         }
-        if (take('rep') && edge(at)) { src = 'rep'; tell(at); }
+        if (take('rep') && edge(at, true)) { src = 'rep'; tell(at); }
     };
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
@@ -395,4 +401,4 @@ function draw(cv, w, st) {
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { start, mono, untilChange, fitLine, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { start, mono, untilChange, fitLine, ROUGH_EDGES, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
