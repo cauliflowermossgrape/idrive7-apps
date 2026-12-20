@@ -7,16 +7,21 @@ const Tyres = require('./hud-tyres');
 // Coordinates in the estimated visible part of the iDrive 7 HUD.
 const WIDTH = 560;
 const HEIGHT = 240;
-const SPEED_LINE_Y = 177;
+
+// At the M5 speed divider, a 90% directions/tyres box fits inside the glass.
+const SPEED_LINE_Y = 206;
+const TYRE_SIZE = 90;
+const TYRE_HEIGHT = Math.round((Tyres.TH * TYRE_SIZE) / 100);
+const READOUT_Y = 75;
 const fields = ['boost', 'oil', 'coolant', 'intake'];
 const defaults = {
-    boost: ['Boost', 190, 72],
-    oil: ['Oil', 278, 72],
-    coolant: ['Coolant', 366, 72],
-    intake: ['Intake air', 454, 72],
+    boost: ['Boost', 190, READOUT_Y],
+    oil: ['Oil', 278, READOUT_Y],
+    coolant: ['Coolant', 366, READOUT_Y],
+    intake: ['Intake air', 454, READOUT_Y],
     alerts: ['Alerts', 252, 64, 85],
     signals: ['Indicators', 252, 125],
-    tyres: ['Tyres', WIDTH - Tyres.TW, SPEED_LINE_Y - Tyres.TH / 2],
+    tyres: ['Tyres', WIDTH - Tyres.TW, SPEED_LINE_Y - TYRE_HEIGHT / 2, TYRE_SIZE],
 };
 
 function choice(settings) {
@@ -198,6 +203,7 @@ function bounds(items, values) {
 module.exports = {
     WIDTH,
     HEIGHT,
+    SPEED_LINE_Y,
     fields,
     view,
     choice,

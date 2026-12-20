@@ -80,7 +80,7 @@ function preview(cv, t, studio, items, custom, render) {
     // placed near the glass edges so their outlines stay inside the preview.
     const height = cv.chrome ? 308 : 276;
     let first = 15,
-        last = 219;
+        last = Tach.BOTTOM;
     if (custom) {
         for (const id of Object.keys(items)) {
             const item = items[id];
@@ -90,7 +90,7 @@ function preview(cv, t, studio, items, custom, render) {
         }
     }
 
-    const k = Math.min(1.32, (height - 6) / (last - first));
+    const k = Math.min(1.32, (height - 16) / (last - first));
     const left = (1600 - Layout.WIDTH * k) / 2;
     const top = 48 + (height - (first + last) * k) / 2;
     cv.roundRect(24, 48, 1552, height, 12, '#000000');

@@ -1,38 +1,41 @@
 'use strict';
 
+const { SPEED_LINE_Y } = require('./m-layout');
+
 // Settings-screen illustration only. Coordinates are relative to the visible
 // glass, based on an M View reference photo, not calibrated windshield pixels.
 const MAX_RPM = 8000;
+const SPEED_TOP = SPEED_LINE_Y + 15;
+const SPEED_HEIGHT = 27;
+const BOTTOM = SPEED_TOP + SPEED_HEIGHT;
 const WHITE = '#f7f6df';
 const AMBER = '#ffd456';
 const RED = '#fa4548';
 
 // Approximate bounds of the tach and gear/speed stack for placement warnings.
 const factory = [
-    { x: 110, y: 10, w: 425, h: 52 },
-    { x: 10, y: 55, w: 105, h: 68 },
-    { x: 60, y: 25, w: 55, h: 30 },
-    { x: 68, y: 126, w: 166, h: 98 },
+    { x: 104, y: 10, w: 456, h: 54 },
+    { x: 0, y: 55, w: 105, h: 90 },
+    { x: 44, y: 25, w: 65, h: 30 },
+    { x: 68, y: SPEED_LINE_Y - 51, w: 166, h: 98 },
 ];
 
-// Keep the RPM scale independent of the curve so the fill and ticks align.
+// Estimated from the M5 windshield using the spacing of the three temperature
+// readouts as a ruler. The 6,000 RPM mark sits just left of the coolant centre.
+const startX = 8;
 const rail = [
-    [0, 26],
-    [1000, 77],
-    [1500, 103],
-    [1750, 117],
-    [2000, 132],
-    [2500, 164],
-    [8000, 516],
+    [0, startX],
+    [2000, 120],
+    [8000, 548],
 ];
 
 // A quadratic joins the rising line and horizontal rail with matching slopes.
-const bendStart = 96;
-const bendEnd = 164;
-const slope = (98 - 17) / ((bendStart + bendEnd) / 2 - 26);
+const bendStart = 84;
+const bendEnd = 156;
+const slope = (98 - 17) / ((bendStart + bendEnd) / 2 - startX);
 
 function railY(x) {
-    if (x <= bendStart) return 98 - slope * (x - 26);
+    if (x <= bendStart) return 98 - slope * (x - startX);
     if (x >= bendEnd) return 17;
     return 17 + (slope * (bendEnd - x) ** 2) / (2 * (bendEnd - bendStart));
 }
@@ -48,12 +51,17 @@ function pointAt(rpm) {
         const position = left + (x - left) * fraction;
         return [position, railY(position)];
     }
-    return [26, 98];
+    return [startX, 98];
 }
 
-function fillOffset(x) {
-    const t = Math.max(0, Math.min(1, (x - bendStart) / (bendEnd - bendStart)));
-    return 12 + 3.5 * t * t * (3 - 2 * t);
+// Unit normal pointing from the rail towards the fill. The slope falls
+// linearly to zero through the quadratic bend.
+function railNormal(x) {
+    const remaining = Math.max(0, Math.min(1, (bendEnd - x) / (bendEnd - bendStart)));
+    const rise = slope * remaining;
+    const dy = 1 / Math.sqrt(1 + rise * rise);
+
+    return { dx: rise * dy, dy };
 }
 
 function sampleCurve(left, right, point) {
@@ -112,7 +120,6 @@ const AMBER_START = 6750;
 const REDLINE = 7250;
 
 // The rail, ticks and warning zones stay fixed throughout the sweep.
-const startX = pointAt(0)[0];
 const endX = pointAt(MAX_RPM)[0];
 const amberX = pointAt(AMBER_START)[0];
 const redX = pointAt(REDLINE)[0];
@@ -122,33 +129,35 @@ const zones = [
     [redX, endX, RED],
 ];
 
+// The first two numbers sit inside the rising edge.
+const labelOffsets = [28, 12, 0, 0, 0];
 const ticks = [];
 for (let rpm = 0; rpm <= MAX_RPM; rpm += 500) {
     const [x, y] = pointAt(rpm);
     const major = rpm % 1000 === 0;
-    const lean = (railY(x - 1) - railY(x + 1)) / 2;
-    const depth = major ? 8 : 4.5 / (1 + lean * lean);
+    const { dx, dy } = railNormal(x);
+    const length = major ? 8 : 4.5;
 
-    ticks.push({ rpm, x, y, dx: lean * depth, depth, width: major ? 4 : 2 });
+    ticks.push({ rpm, x, y, dx: dx * length, depth: dy * length, width: major ? 4 : 2 });
 }
 
 const TIP_WIDTH = 3;
 const DIVIDER = 1.5;
-const HALF_HEIGHT = 4.5;
+const RAIL_WIDTH = 4;
+const GAP = 9;
+const BAR_TOP = RAIL_WIDTH / 2 + GAP;
+const BAR_BOTTOM = BAR_TOP + 9;
 
-function centerY(x) {
-    return railY(x) + fillOffset(x);
-}
-
-// Each cross-section is perpendicular to the moving bar, even on the bend.
+// Measure both edges along the normal so the gap and thickness stay
+// constant on the diagonal, through the bend and across the straight.
 function sectionAt(x) {
-    const y = centerY(x);
-    const rise = (centerY(x - 1) - centerY(x + 1)) / 2;
-    const cos = 1 / Math.sqrt(1 + rise * rise);
-    const dy = HALF_HEIGHT * cos;
-    const dx = dy * rise;
+    const y = railY(x);
+    const { dx, dy } = railNormal(x);
 
-    return { top: [x - dx, y - dy], bottom: [x + dx, y + dy], cos };
+    return {
+        top: [x + dx * BAR_TOP, y + dy * BAR_TOP],
+        bottom: [x + dx * BAR_BOTTOM, y + dy * BAR_BOTTOM],
+    };
 }
 
 function drawStrip(cv, left, right, colour) {
@@ -164,7 +173,7 @@ function drawStrip(cv, left, right, colour) {
 
 function drawBar(cv, rpm) {
     const edge = pointAt(rpm)[0];
-    const { cos } = sectionAt(edge);
+    const { dy: cos } = railNormal(edge);
     // Leave an actual gap. No rounded stroke or underlying colour extends into the tip.
     const tip = Math.max(startX, edge - TIP_WIDTH * cos);
     const end = tip - DIVIDER * cos;
@@ -180,14 +189,14 @@ function drawBar(cv, rpm) {
 }
 
 function drawTach(cv, rpm) {
-    cv.polyline(railPath, 4, WHITE);
+    cv.polyline(railPath, RAIL_WIDTH, WHITE);
     drawBar(cv, Math.max(0, Math.min(MAX_RPM, rpm)));
 
     for (const { rpm: tick, x, y, dx, depth, width } of ticks) {
         cv.line(x, y, x + dx, y + depth, width, WHITE);
 
         if (tick % 2000 === 0) {
-            drawNumber(cv, tick / 1000, x + (tick === 0 ? 20 : 0), y + 23, 14);
+            drawNumber(cv, tick / 1000, x + labelOffsets[tick / 2000], y + 27, 19);
         }
     }
 }
@@ -198,18 +207,18 @@ function draw(cv, frame) {
     drawTach(cv, Number.isFinite(frame.rpm) ? frame.rpm : 0);
 
     if (Number.isInteger(frame.gear) && frame.gear > 0 && frame.gear <= 9) {
-        drawNumber(cv, frame.gear, 148, 130, 36);
+        drawNumber(cv, frame.gear, 148, SPEED_LINE_Y - 47, 36);
     } else {
         const label = ['P', 'N', 'R'].includes(frame.gear) ? frame.gear : '-';
-        cv.text(label, 148, 165, 43, WHITE, { font: 'bold', align: 'center' });
+        cv.text(label, 148, SPEED_LINE_Y - 12, 43, WHITE, { font: 'bold', align: 'center' });
     }
-    cv.line(71, 177, 188, 177, 1.8, WHITE);
-    cv.text(frame.unit === 'mph' ? 'mph' : 'km/h', 193, 183, 16, WHITE, { font: 'bold' });
+    cv.line(71, SPEED_LINE_Y, 188, SPEED_LINE_Y, 1.8, WHITE);
+    cv.text(frame.unit === 'mph' ? 'mph' : 'km/h', 193, SPEED_LINE_Y + 6, 16, WHITE, { font: 'bold' });
 
     if (Number.isFinite(frame.speed)) {
         const speed = Math.min(999, Math.round(Math.abs(frame.speed)));
-        drawNumber(cv, speed, 148, 192, 27);
+        drawNumber(cv, speed, 148, SPEED_TOP, SPEED_HEIGHT);
     }
 }
 
-module.exports = { factory, draw };
+module.exports = { BOTTOM, factory, draw };

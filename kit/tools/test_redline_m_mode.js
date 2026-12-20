@@ -18,7 +18,47 @@ const { HudClaim } = require('../runtime/hud_claim');
 
 const M = require('../../apps/redline/m-mode');
 const Hud = require('../../apps/redline/hud');
+const Tach = require('../../apps/redline/m-tach');
 const turn = require('./redline_nav_cases').SAMPLES.left;
+
+// At 6,000 RPM the white strip covers the diagonal, the bend and part
+// of the straight. Its first edge follows the same samples as the rail.
+{
+    let rail, strip, divider;
+    Tach.draw(
+        {
+            polyline(points) {
+                rail = points;
+            },
+            fill(points) {
+                if (!strip) strip = points;
+            },
+            line(x, y, endX, endY) {
+                if (y === endY) divider = y;
+            },
+            roundRect() {},
+            text() {},
+        },
+        { rpm: 6000, gear: 3, speed: 51 }
+    );
+
+    assert.strictEqual(divider, 206);
+    assert(strip.length > 4);
+    // The last section ends at the moving tip, between rail samples.
+    for (let i = 0; i < strip.length / 2 - 1; i++) {
+        const [x, y] = rail[i];
+        const [left, top] = strip[i];
+        const [right, bottom] = strip[strip.length - 1 - i];
+
+        // Distance perpendicular to the rail, including on the diagonal.
+        const dx = rail[i + 1][0] - x;
+        const dy = rail[i + 1][1] - y;
+        const distance = (dx * (top - y) - dy * (left - x)) / Math.hypot(dx, dy);
+
+        assert(Math.abs(distance - 11) < 0.01, 'constant tach spacing');
+        assert(Math.abs(Math.hypot(right - left, bottom - top) - 9) < 0.01, 'constant bar width');
+    }
+}
 
 const header = 'dcsm: Dcsm2 available for 300 s\ndcsm: last slot table 0 s ago\n';
 const road =
@@ -197,11 +237,14 @@ try {
             .find((image) => image.iw === width);
     assert.strictEqual(layerOf(400), undefined);
     assert.strictEqual(layerOf(348).x, Hud.GLASS.x + 190);
-    assert.strictEqual(layerOf(348).y, Hud.GLASS.y + 72);
+    assert.strictEqual(layerOf(348).y, Hud.GLASS.y + 75);
     assert.strictEqual(layerOf(120).x, Hud.GLASS.x + 252);
     assert.strictEqual(layerOf(120).y, Hud.GLASS.y + 125);
     assert.strictEqual(layerOf(200).x, Hud.GLASS.x + 360);
-    assert.strictEqual(layerOf(200).y + layerOf(200).h / 2, Hud.GLASS.y + 177);
+    assert.strictEqual(layerOf(200).w, 180);
+    assert(layerOf(200).y + layerOf(200).h <= Hud.GLASS.y + Hud.GLASS.h);
+    assert(layerOf(348).y + layerOf(348).h <= layerOf(120).y);
+    assert.strictEqual(layerOf(200).y + layerOf(200).h / 2, Hud.GLASS.y + 206);
     assert(hud.wantsIntake());
 
     const customN = cr.n;
@@ -248,7 +291,7 @@ try {
     settings.set('hudTyreWidget', 'off');
     layers(3, 'M tyre switch independent of ROAD');
     assert.strictEqual(hud.corner(), 'tyres');
-    assert.strictEqual(layerOf(200).y + layerOf(200).h / 2, Hud.GLASS.y + 177, 'psi aligns with speed');
+    assert.strictEqual(layerOf(200).y + layerOf(200).h / 2, Hud.GLASS.y + 206, 'psi aligns with speed');
     settings.set('hudMEnabled', false);
     layers(3, 'disable immediately restores driving profile');
     assert(layerOf(400));
