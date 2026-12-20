@@ -111,6 +111,8 @@ const SKIP = ['hudHybridSeen', 'hudTyresSeen', 'hudTyreWidget', 'hudTyreCar', 'h
     // the indicators strip: its own layer (test_redline_hud.js); the map app's turn: whether the tach shows at all;
     // the hybrid's setup: only with hudHybridSeen (test_redline_hud.js, the hybrid and the map)
     'hudIndicators', 'hudWithMap', 'hudLayoutPick',
+    // M MODE controls whether the layers exist (test_redline_m_mode.js).
+    'hudMEnabled', 'hudMMode', 'hudMSetup',
     // the indicators strip's look: its own layer too (test_redline_hud.js)
     'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour', 'hudIndShift', 'hudIndBlind', 'hudBlindSeen', 'hudRoSize', 'hudRoX', 'hudRoY'];
 const variants = [];
