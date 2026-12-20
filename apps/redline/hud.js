@@ -36,6 +36,7 @@ const path = require('path');
 const { Canvas, withAlpha } = require('./kit/canvas');
 // the drawing: layouts, palettes, readouts (hud-draw.js); this file decides what to show and when
 const Draw = require('./hud-draw');
+const MLayout = require('./m-layout');
 // Redline's own directions (the next turn, its distance, the street, the lanes), a picture in the bottom right corner
 const HudNav = require('./hud-nav');
 const TyresMod = require('./tyres');
@@ -865,6 +866,10 @@ function start(ctx, src) {
         }
     };
     const mode = () => settings.get('hud') || 'off';
+    // Only a recognized BMW M view overrides the regular driving profile.
+    const mEnabled = () => src.mMode && settings.get('hudMEnabled') === true;
+    const mPolicy = () => mEnabled() && src.mMode.active() ? MLayout.choice(settings) : null;
+    const mModeReason = () => (mPolicy() === 'hide' ? 'hidden' : 'custom') + ' in M Mode ' + src.mMode.mode().toUpperCase();
     const num = (k, dflt) => { const v = Number(settings.get(k)); return isFinite(v) ? v : dflt; };
     const leadMs = () => { const v = num('hudLead', -1); return v < 0 ? learnedLead : v; };
 
@@ -895,7 +900,7 @@ function start(ctx, src) {
      */
     let navPlacedKey = '', sigPlacedKey = '';
     let navLayer = 0, navCur = null, navPrev = null, navFirst = true, navLast = '', navGiving = false;
-    const dropNav = () => { if (cr && navLayer) cr.drop(navLayer); navLayer = 0; navLast = ''; corner = ''; };
+    const dropNav = () => { if (cr && navLayer) cr.drop(navLayer); navLayer = 0; navLast = ''; corner = ''; clearIdleTarget(); };
     /** What the directions do now: { show, giveWay } (nothing while the demo plays or without the source). */
     // a directions layer the renderer refused or failed: made again after NAV_RETRY_MS (dropNav; the next tick)
     // timed on the monotonic clock: the head unit's wall clock is set from GPS and can jump back
@@ -915,9 +920,12 @@ function start(ctx, src) {
     };
     // what the corner shows now: 'nav', 'tyres' or '' (for the tests and the log)
     let corner = '', tyreLowLogged = '', navShownAt = -Infinity;
-    /** The tyre widget now: { ty, w } when it shows (setting "hudTyreWidget"; "Play on HUD" shows the sample), else null. */
+    let mItems = null, mReadAt = -Infinity, wantsIntake = false;
+    const mView = () => MLayout.view(settings, placeView());
+    const navRect = (pv) => mItems ? MLayout.project(SCENE.glass, mItems.tyres) : navPlaceOf(pv);
+    const signalRect = (pv, style) => mItems ? MLayout.project(SCENE.glass, mItems.signals) : signalsPlaceOf(pv, style);
     const tyreView = (playing) => {
-        const w = HudTyres.widgetOf(settings);
+        const w = HudTyres.widgetOf(mItems ? mView() : settings);
         // the sample on "Play on HUD" only on a car that sends tyres (a car without never sees anything of them)
         if (playing) return w.show !== 'off' && settings.get('hudTyresSeen') === true ? { ty: HudTyres.SAMPLE, w: w } : null;
         const ty = src.tyres ? src.tyres.value() : null;
@@ -931,7 +939,7 @@ function start(ctx, src) {
         if (!m && !tv) { dropNav(); return; }
         if (!navLayer) {
             if (monoMs() - navFailedAt < NAV_RETRY_MS) return;
-            const r = navPlaceOf(placeView());
+            const r = navRect(placeView());
             navLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: HudNav.NW, ih: HudNav.NH, fps: 5, sampling: 'bilinear' });
             navPlacedKey = rectKey(r);
             if (!navLayer) { if (!navRefusedLogged) { navRefusedLogged = true; log.warn('hud: directions layer refused by the client'); } return; }
@@ -964,12 +972,17 @@ function start(ctx, src) {
     let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
     // (sigEdge: a redraw timed for the blink's next on / off, between the HUD's frames)
     let sigEdge = null;
-    const dropSignals = () => { if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; } if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; };
+    const dropSignals = () => { if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; } if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; clearIdleTarget(); };
     const drawSignals = (playing) => {
         // the driving mode's setup: shown or not, and its look (a mode with another look: the layer made again)
-        const pv = placeView(), on = pv.get('hudIndicators') === true && src.indicators;
+        const pv = mItems ? mView() : placeView();
+        const on = pv.get('hudIndicators') === true && src.indicators;
         if (!on) { if (sigLayer) dropSignals(); return; }
         const want = HudSignals.styleOf(pv);
+        if (mItems && ((mItems.signals.inherited && mItems.signals.size !== want.size) ||
+            mItems.signals.w !== Math.round(want.w * mItems.signals.size / 100))) {
+            mItems = MLayout.layout(pv);
+        }
         if (sigLayer && sigLook && JSON.stringify(want) !== JSON.stringify(sigLook)) dropSignals();
         // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
         const st = sigLayer && sigLook ? sigLook : want;
@@ -981,7 +994,7 @@ function start(ctx, src) {
         if (!sigLayer) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
             sigLook = want;
-            const r = signalsPlaceOf(pv, sigLook);
+            const r = signalRect(pv, sigLook);
             sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
             sigPlacedKey = rectKey(r);
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
@@ -1004,7 +1017,7 @@ function start(ctx, src) {
      * readouts row (or the shift grade) the tach's picture then leaves out; sent whole when what it shows changes.
      */
     let roLayer = 0, roCv = null, roLast = '', roPlaced = '', roFailedAt = -Infinity;
-    const dropReadouts = () => { if (cr && roLayer) cr.drop(roLayer); roLayer = 0; roLast = ''; roPlaced = ''; };
+    const dropReadouts = () => { if (cr && roLayer) cr.drop(roLayer); roLayer = 0; roLast = ''; roPlaced = ''; clearIdleTarget(); };
     const drawReadoutsLayer = (f) => {
         const o = f.opts;
         if (!o.roApart) { if (roLayer) dropReadouts(); return; }
@@ -1024,6 +1037,46 @@ function start(ctx, src) {
         if (cr.pixels(roLayer, null, asBuffer(roCv.d))) roLast = key;
     };
 
+    // M Mode owns the separate readout layer while the normal gauge is absent.
+    // Crop to the enabled instruments so the common one-row layout stays small.
+    function drawMReadouts(P) {
+        const now = monoMs();
+        if (now < mReadAt) return;
+        mReadAt = now + 1000 / clamp(Number(settings.get('hudReadoutRate')) || 4, 1, 30);
+        const d = src.data();
+        const opts = { chip: P.get('hudChip'), knockWarn: P.get('hudKnockWarn'),
+            launch: P.get('hudLaunch'), mph: P.get('speedUnit') === 'mph' };
+        const chip = !d.demo && chipNow(opts, Date.now());
+        const down = !d.demo && !chip && P.get('downCue') !== 'off' && src.downshift && src.downshift(P);
+        let values = {};
+        if (chip || down) {
+            values.alert = { chip, down };
+            mReadAt = now + 50;
+        } else if (!d.demo) {
+            values = MLayout.readings(settings, readoutsFor, d,
+                mItems.boost.visible && src.boost && src.boost(), mItems.intake.visible && src.intake && src.intake(), mItems);
+        }
+        const box = MLayout.bounds(mItems, values);
+        if (!box) { if (roLayer) dropReadouts(); return; }
+        // Bound full-frame traffic when the driver separates the readouts widely.
+        mReadAt = Math.max(mReadAt, now + box.w * box.h * 4 / 1800);
+        const r = MLayout.project(SCENE.glass, box), rk = rectKey(r);
+        if (roLayer && (roCv.w !== box.w || roCv.h !== box.h)) dropReadouts();
+        if (!roLayer) {
+            if (now - roFailedAt < NAV_RETRY_MS) return;
+            roLayer = cr.image(Object.assign({ target: 'hud', klass: 'overlay', z: 0, iw: box.w, ih: box.h,
+                fps: FPS_MAX, sampling: 'bilinear' }, r));
+            if (!roLayer) { roFailedAt = now; return; }
+            roCv = new Canvas(box.w, box.h);
+            roPlaced = rk;
+        } else if (rk !== roPlaced) { cr.set(roLayer, r); roPlaced = rk; }
+        const key = JSON.stringify([values, mItems]);
+        if (key === roLast) return;
+        roCv.clear();
+        MLayout.drawReadings(roCv, mItems, values, box);
+        if (cr.pixels(roLayer, null, asBuffer(roCv.d))) roLast = key;
+    }
+
     const connect = safe('connect', () => {
         if (cr) return;
         if (!ClusterRender) { log.warn('hud: cluster_render_client.js is missing from the app'); return; }
@@ -1037,7 +1090,11 @@ function start(ctx, src) {
                 if (shown === 'test') { shown = ''; showTestPattern(); }
             }
         }));
-        cr.on('disconnected', safe('disconnected', () => log.warn('hud: cluster-render went away, reconnecting')));
+        cr.on('disconnected', safe('disconnected', () => {
+            // The client replays surviving layers before emitting ready.
+            if (shown === 'tach' && (mEnabled() || mItems)) dropImages();
+            log.warn('hud: cluster-render went away, reconnecting');
+        }));
         cr.on('target', safe('target', (name, state, holder, reason, guideDisabled, disabled) => {
             if (name !== 'hud') return;
             const s = disabled ? 'disabled by the mapping guard (as root: cluster-render guard-reset)'
@@ -1046,7 +1103,10 @@ function start(ctx, src) {
             if (s !== lastTarget) { lastTarget = s; log.info('hud: target ' + s); }
         }));
         // its status reply (the Logs page): the mapping guard's lines among it
-        cr.on('status', safe('status', (text) => { crStatus = { t: Date.now(), text: String(text || '') }; }));
+        cr.on('status', safe('status', (text) => {
+            crStatus = { t: Date.now(), text: String(text || '') };
+            if (mEnabled()) src.mMode.status(crStatus.text);
+        }));
         cr.on('layer', safe('layer', (ref, state, reason) => {
             if (ref === layer) log.info('hud: layer ' + state + (reason ? ' (' + reason + ')' : ''));
             else if (navLayer && ref === navLayer) {
@@ -1069,13 +1129,27 @@ function start(ctx, src) {
     // probe: hidden by the driving mode, but the one look for a hybrid battery still runs (start with nothing wanted
     // does only that, then stops): a plug-in hybrid's Hybrid / Electric modes count as Comfort, hidden by default, so
     // without it a hybrid would only be found in Sport (2026-11-10 review)
-    const stopReads = (probe) => {
-        [src.gearbox, src.knock, src.fuel].forEach((r) => { if (r) r.stop(); });
+    const stopReads = (probe, keepKnock) => {
+        wantsIntake = false;
+        [src.gearbox, keepKnock ? null : src.knock, src.fuel].forEach((r) => { if (r) r.stop(); });
         if (src.electrical) { if (probe) src.electrical.start({}); else src.electrical.stop(); }
     };
     const stopTimer = () => { if (timer) clearInterval(timer); timer = null; stopReads(); };
 
-    const dropLayer = safe('drop', () => { stopTimer(); dropNav(); dropSignals(); dropReadouts(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; hiddenLogged = false; navGiving = false; });
+    function dropGauge() {
+        dropReadouts();
+        if (layer) { cr.drop(layer); layer = 0; }
+        clearIdleTarget();
+    }
+    // A new first image may need pixels before any target event arrives.
+    // Keep the mapping guard and the target state of surviving side layers.
+    function clearIdleTarget() {
+        if (!layer && !navLayer && !sigLayer && !roLayer && target && target.state) {
+            target = { state: '', holder: '', disabled: target.disabled };
+        }
+    }
+    function dropImages() { mItems = null; wantsIntake = false; dropNav(); dropSignals(); dropGauge(); }
+    const dropLayer = safe('drop', () => { stopTimer(); dropImages(); shown = ''; hiddenLogged = false; navGiving = false; });
 
     const disconnect = safe('disconnect', () => {
         dropLayer();
@@ -1305,8 +1379,17 @@ function start(ctx, src) {
         if (!cr || !cr.ready) { stopReads(); return; }
         // Comfort / Eco Pro on "Hide": the image is dropped (BMW's own HUD shows), the timer keeps
         // running to bring it back when the mode changes
+        let noGauge = false;
         let nv = { show: null, giveWay: false };
         if (shown === 'tach') {
+            const off = switchingOff();
+            if (src.mMode) {
+                if (off) src.mMode.reset();
+                else if (mEnabled()) src.mMode.poll(cr);
+            }
+            const policy = mPolicy(), mHidden = policy === 'hide';
+            noGauge = policy === 'custom';
+            if (policy && demoUntil) stopPlay();
             const playing = Date.now() < demoUntil;
             nv = navNow(playing);
             // a route without a turn Redline can read: out of the way, so BMW's own card shows (nav.js logs it)
@@ -1316,27 +1399,29 @@ function start(ctx, src) {
             const ring = !playing && !!(src.ringing && src.ringing());
             if (callGiving && !ring) { callBackAt = Date.now() + CALL_BACK_MS; backAt = Math.max(backAt, callBackAt); }
             callGiving = ring;
-            const off = switchingOff();
             // the map app on the HUD (setting hudWithMap): Redline steps aside, the claim given back so the map shows
             const toMap = !playing && mapFirst();
             if (toMap !== mapLogged) { mapLogged = toMap; log.info(toMap ? 'hud: given way to the map on the HUD' : 'hud: the map gave the HUD back'); }
-            if (calm(playing) === 'hide' || nv.giveWay || ring || off || toMap) {
-                dropNav(); dropSignals(); dropReadouts();
-                if (layer) {
-                    cr.drop(layer); layer = 0;
-                    // the old layer's target state isn't the new one's: forget it (keeping a guard
-                    // stop), so a layer made again isn't held back waiting for a target event
-                    if (target) target = { state: '', holder: '', disabled: target.disabled };
-                }
+            if (mHidden || (!noGauge && calm(playing) === 'hide') || nv.giveWay || ring || off || toMap) {
+                dropImages();
                 stopReads(true);
                 // nothing of Redline's on the HUD. Comfort's hide: the standing app (Cluster functions) may show. Giving
                 // way: keep the claim, so it's BMW's card that shows, not Cluster functions' map over it (2026-11-09 review)
-                claim.hold(!!(nv.giveWay || ring));
+                claim.hold(!!(nv.giveWay || ring || (mHidden && !off && !toMap)));
                 if (toMap) { /* logged above */ } else if (off) { if (!offLogged) { offLogged = true; log.info('hud: dropped, the car is switching off (state ' + src.data().condition + ')'); } }
-                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: hidden in ' + (driveNow() || '?') + ' mode'); }
+                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: ' + (mHidden ? mModeReason() : 'hidden in ' + (driveNow() || '?') + ' mode')); }
                 return;
             }
-            if (!layer) {
+            if (noGauge !== !!mItems) {
+                dropReadouts();
+                mItems = noGauge ? MLayout.layout(mView()) : null;
+                mReadAt = -Infinity;
+                wantsIntake = false;
+            }
+            // The indicators and directions/tyres have their own images.
+            // Keep them in place without creating even a blank gauge layer.
+            if (noGauge && layer) dropGauge();
+            if (!layer && !(noGauge && (sigLayer || navLayer || roLayer))) {
                 if (Date.now() < backAt) { stopReads(true); return; }
                 if (holdOff()) {
                     stopReads(true);
@@ -1344,16 +1429,16 @@ function start(ctx, src) {
                     return;
                 }
                 offLogged = false;
-                makeLayer(); if (!layer) return;
+                if (!noGauge) { makeLayer(); if (!layer) return; }
             }
             claim.hold(true);
             if (hiddenLogged) { hiddenLogged = false; log.info('hud: back on'); }
         }
-        if (!layer) return;
+        if (!layer && !noGauge) return;
         // the driving mode's setup sits elsewhere (its own size and place): the layers move there
         if (shown === 'tach') {
             const pr = rect();
-            if (rectKey(pr) !== placedKey) {
+            if (layer && rectKey(pr) !== placedKey) {
                 cr.set(layer, pr); placedKey = rectKey(pr);
                 log.info('hud: moved to ' + pr.x + ',' + pr.y + ' ' + pr.w + 'x' + pr.h + ' (the driving mode\'s own place)');
             }
@@ -1373,6 +1458,15 @@ function start(ctx, src) {
         // (the tyre widget in the same corner when the directions have nothing to show)
         if (shown === 'tach') { try { drawSignals(Date.now() < demoUntil); } catch (e) { log.warn('hud: indicators: ' + (e && e.stack || e)); dropSignals(); } }
         if (shown === 'tach') { try { drawNavLayer(nv.show, nv.show ? null : tyreView(Date.now() < demoUntil)); } catch (e) { log.warn('hud: directions: ' + (e && e.stack || e)); dropNav(); } }
+        if (noGauge) {
+            const P = mView(), d = src.data();
+            const knock = src.knock && P.get('hudKnockWarn') && !d.demo && d.rpm > 400;
+            stopReads(false, knock);
+            if (knock) src.knock.start();
+            wantsIntake = mItems.intake.visible;
+            drawMReadouts(P);
+            return;
+        }
         // the gearbox unit is asked only while its readout is on
         // (with the options it draws with: "lights only" in Comfort / Eco Pro has no gearbox readout)
         const oNow = optsNow();
@@ -1434,8 +1528,8 @@ function start(ctx, src) {
     function placeSides() {
         if (!navLayer && !sigLayer) return;
         const pv = placeView();
-        if (navLayer) { const r = navPlaceOf(pv), k = rectKey(r); if (k !== navPlacedKey) { cr.set(navLayer, r); navPlacedKey = k; } }
-        if (sigLayer) { const r = signalsPlaceOf(pv, sigLook), k = rectKey(r); if (k !== sigPlacedKey) { cr.set(sigLayer, r); sigPlacedKey = k; } }
+        if (navLayer) { const r = navRect(pv), k = rectKey(r); if (k !== navPlacedKey) { cr.set(navLayer, r); navPlacedKey = k; } }
+        if (sigLayer) { const r = signalRect(pv, sigLook), k = rectKey(r); if (k !== sigPlacedKey) { cr.set(sigLayer, r); sigPlacedKey = k; } }
     }
 
     const showTach = safe('tach', () => {
@@ -1444,9 +1538,10 @@ function start(ctx, src) {
         dropLayer();
         // hidden by the driving mode: no layer yet, the timer makes it when the mode allows
         // (or the car off or switching on / off: the timer makes it once that's over, holdOff)
-        const hidden = calm(Date.now() < demoUntil) === 'hide' || holdOff();
+        const policy = mPolicy();
+        const hidden = !!policy || calm(Date.now() < demoUntil) === 'hide' || holdOff();
         if (!hidden) { makeLayer(); if (!layer) return; }
-        claim.hold(!hidden);
+        claim.hold(!hidden || (!!policy && !holdOff() && !mapFirst()));
         shown = 'tach';
         // (the gearbox unit is started by the tick, only while its readout shows)
         timer = setInterval(tick, Math.round(1000 / fps()));
@@ -1481,6 +1576,9 @@ function start(ctx, src) {
     const condTimer = setInterval(safe('condition', () => {
         const c = src.data && src.data().condition;
         if (!isNum(c)) return;
+        // Display state belongs to the ignition cycle, even with the HUD off,
+        // in the manual test pattern or while the renderer is disconnected.
+        if (src.mMode && switchingOff()) src.mMode.reset();
         if (c >= 7) ignition = true;
         else if (c <= 5 && ignition) { ignition = false; handBack('the car was switched off'); }
     }), 2000);
@@ -1497,6 +1595,11 @@ function start(ctx, src) {
 
     const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNav', 'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY'];
     settings.onChange(safe('setting', (key) => {
+        if (key === 'hudMEnabled' && src.mMode && !mEnabled()) src.mMode.reset();
+        if (mItems && /^hud/.test(key)) {
+            mItems = MLayout.layout(mView());
+            mReadAt = -Infinity;
+        }
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
         // the indicators' look: their layer made again (its size, place and colours) with the next frame
         if (/^hudInd/.test(key) || key === 'hudClockUnit') { dropSignals(); return; }
@@ -1539,6 +1642,7 @@ function start(ctx, src) {
         if (shown === 'tach' && !layer && (callGiving || Date.now() < callBackAt)) return 'HUD: giving way to the call';
         if (shown === 'tach' && !layer && navGiving) return 'HUD: giving way to BMW\'s directions';
         if (shown === 'tach' && !layer && holdOff()) return 'HUD: waits for the car to be switched on';
+        if (shown === 'tach' && !layer && mPolicy()) return 'HUD: ' + mModeReason();
         if (shown === 'tach' && !layer) return 'HUD: hidden in Comfort / Eco Pro';
         const st = target ? target.state : '';
         if (st === 'shown') return 'HUD: on';
@@ -1562,7 +1666,7 @@ function start(ctx, src) {
     const play = safe('play', (ms, profile) => { playProfile = SETUPS[profile] ? profile : 'sport'; demoStart = Date.now(); demoUntil = demoStart + (ms || 2 * DEMO_MS); first = true; log.info('hud: playing the demo (' + playProfile + ')'); });
     const stopPlay = () => { demoUntil = 0; first = true; };
 
-    return { stop: disconnect, status: status, upshift: upshift, lead: leadMs, learned: learned, resetLead: resetLead, frame: frameData,
+    return { wantsIntake: () => wantsIntake, stop: disconnect, status: status, upshift: upshift, lead: leadMs, learned: learned, resetLead: resetLead, frame: frameData,
         play: play, stopPlay: stopPlay, playing: () => Date.now() < demoUntil, corner: () => corner,
         /** Directions on the glass in the last tick or so (the nav log writes only then): drawn each tick while shown. */
         directionsShown: () => corner === 'nav' && monoMs() - navShownAt < 2000,

@@ -88,6 +88,7 @@ jobs:
       - run: node kit/tools/test_vitals_program.js
       - run: node kit/tools/test_twin_dme.js
       - run: node kit/tools/test_redline_hud.js
+      - run: node kit/tools/test_redline_m_mode.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
       - run: node kit/tools/test_redline_navlog.js
@@ -156,6 +157,7 @@ jobs:
       - run: node kit/tools/test_signals_poll.js
       - run: node kit/tools/test_redline_dmegear.js
       - run: node kit/tools/test_redline_hud.js
+      - run: node kit/tools/test_redline_m_mode.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
       - run: node kit/tools/test_redline_navlog.js
