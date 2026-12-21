@@ -115,6 +115,7 @@ function strobeOptions(settings, strobe) {
 async function background(bg) {
     const { settings, signals, log } = bg;
     const ambient = new Ambient({ settings, signals, log });
+    ambient.inventory('finding');
     await ambient.start();
     const diag = await new Diag(signals, log).init();
     diag.quiet = true; diag.busyLog = false;
@@ -129,9 +130,13 @@ async function background(bg) {
         keepColour: settings.get('keepColour') === true });
     if (lights.keepColour) log.info('lights: keepColour on: breathing in two colours sets the brightness alone (FF colour bytes)');
     const control = new Control({ settings, lights, ambient, log });
+    ambient.allowed = () => !control._away && !lights.held;
+    const syncLight = () => lights.block(ambient.lightBlocked);
+    ambient.on('change', syncLight);
+    syncLight();
     control.start();
     // with the lights answering, the driving modes' looks replace BMW's colours by mode (ambient.js)
-    lights.on('change', () => { ambient.slotsOff = lights.lights.length > 0; });
+    lights.on('change', () => ambient.inventory(lights.state));
     lights.on('found', (l) => settings.set('lightsKnown', l));
     // lights that did not answer: asked again every 2 min while the car is in use (parked and left: the car sleeps)
     let retry;
@@ -150,7 +155,7 @@ async function background(bg) {
         if (!l.length || lights.retryProbe) again();
         return l;
     };
-    const find = () => lights.find().then(counted, (e) => { log.warn('lights: ' + e); again(); });
+    const find = () => control._away ? again() : lights.find().then(counted, (e) => { log.warn('lights: ' + e); again(); });
     setTimeout(find, lights.lights.length ? FIND_LATER_MS : 0);
     // a light read as faulty at the search may only have been off (IterioDev's Comfort 0.6.5: an M8's footwells read
     // "faulty" with the car off and clean later): read once more FAULT_RECHECK_MS after our colour is on, once a start

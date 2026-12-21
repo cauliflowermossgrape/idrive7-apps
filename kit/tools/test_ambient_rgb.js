@@ -175,7 +175,7 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     const deaf = { physical: (t, sid, data) => { if (sid === 0x22 && data[0] === 0xf1) { probes.push(data.slice()); return Promise.resolve([0x62, 0xf1, 0x86, 0x01]); } return Promise.resolve(null); } };
     const lonely = new Lights({ diag: deaf, log: { info: (m) => said2.push(m), warn: (m) => said2.push(m) } });
     await lonely.find(); await lonely.find();
-    ok(probes.length === 1 && said2.some((m) => /body module itself: answers \(62 f1 86 1\)/.test(m)), 'every bus silent: the body module asked once if it answers at all');
+    ok(probes.map(p => p[1]).join() === '134,80' && said2.some((m) => /body module itself: answers \(62 f1 86 1\)/.test(m)), 'every bus silent: the body module asked once if it answers at all');
     lonely.stop();
     // #197: a G05 whose BDC answers only at its gateway address (0x10, ZGW_SP18) and the head unit refuses 0x40: the
     // units scan, then the light read at 0x10, which answers; the lights then read and written there
@@ -253,12 +253,14 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     const bc1 = busyCar(), saidB = [];
     const blind = new Lights({ diag: bc1.diag, sleep: fastSleep, log: { info: (m) => saidB.push(m), warn: (m) => saidB.push(m) } });
     let foundB = null; blind.on('found', (l) => { foundB = l; });
+    await blind.find();
+    ok(!bc1.writes.length && !blind.blind, 'silent or busy reads without a scene never test writes');
+    const green = look('solid', { upper: { rgb: [0, 255, 0], bright: 80 } });
+    blind.show(green);
     const gotB = await blind.find();
     const blindKnown = foundB;
     ok(blind.blind && gotB.length === 2 && gotB.every((l) => l.nad === 0 && l.blind) && foundB && foundB.length === 2, 'reads busy, writes taken: one light per bus (NAD 0)');
-    ok(bc1.writes.length === 2 && bc1.writes.every((w) => w[2] === 0 && w[3] === 0) && saidB.some((m) => /takes writes but not the light reads/.test(m)), 'the write test is a give-back (NAD 0 off), logged');
-    bc1.writes.length = 0;
-    blind.show(look('solid', { upper: { rgb: [0, 255, 0], bright: 80 } }));
+    ok(bc1.writes.length >= 2 && bc1.writes.slice(0, 2).every((w) => w[2] === 0 && w[3] === 0) && saidB.some((m) => /takes writes but not the light reads/.test(m)), 'the write test is a give-back (NAD 0 off), logged');
     await sleep(300);
     ok(bc1.writes.some((w) => w[0] === 0xda && w[2] === 0 && w[3] === 1 && w[5] === 0 && w[6] === 254) && bc1.writes.some((w) => w[0] === 0xe3 && w[2] === 0 && w[3] === 1), 'a colour goes to every light of both buses (NAD 0)');
     const readsB = bc1.reads;
@@ -268,6 +270,27 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     const full = await blind.find({ force: true });
     ok(!blind.blind && full.length === 3 && full.every((l) => l.nad > 0), '"Look again" reads: the lights answering now replace the blind ones');
     blind.stop();
+    for (const options of [{ writeFirst: true }, { known: blindKnown }, {}]) {
+        const writes = [];
+        const sp = new Lights(Object.assign({ log, diag: { physical: async (target, sid, data) => {
+            if (sid !== 0x22) { writes.push([target, data[3]]); return [0x6e]; }
+            if (target === 0x40) return data[0] === 0xf1 ? [0x62, 0xf1, 0x86, 1] : null;
+            if (data[0] === 0xf1) return [0x62, 0xf1, 0x50, 15, 40, 176];
+            if (data[1] === 0x5f || data[1] === 0xd1) return reply(data, [5, 6]);
+            return null;
+        } } }, options));
+        await sp.find();
+        ok(sp.lights.length === 4 && !sp.lights.some(l => /roof/i.test(l.name)) && !sp.blind && sp.bdc === 16 && !writes.length, 'BCP inventory bypasses blind probes and a session reply at 40');
+        sp.block(true);
+        sp.show(green);
+        ok(!writes.length, 'native light off: no colour');
+        sp.block(false);
+        await until(() => writes.length >= 2);
+        sp.block(true);
+        await until(() => writes.length >= 4);
+        ok(writes.map(x => x.join('/')).join() === '16/1,16/1,16/0,16/0', 'native ON, then OFF: colour and release at BCP only');
+        sp.stop();
+    }
     // known blind lights at a start: used at once, not read
     const bc2 = busyCar();
     const known = new Lights({ diag: bc2.diag, log, known: blindKnown });
@@ -278,10 +301,14 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     const bc3 = busyCar();
     const wf = new Lights({ diag: bc3.diag, log, writeFirst: true });
     await wf.find();
+    ok(!bc3.reads && !bc3.writes.length && wf.state === 'none', 'write first without a scene: no LIN read or write probe');
+    wf.show(green);
+    await wf.find();
     ok(wf.blind && bc3.reads === 0, 'write first: blind without a single read');
     wf.stop();
     const bc4 = busyCar({ noWrites: true });
     const wf2 = new Lights({ diag: bc4.diag, log, writeFirst: true });
+    wf2.show(green);
     const got4 = await wf2.find();
     ok(!got4.length && bc4.reads === 0 && wf2.readFail && wf2.state === 'none', 'write first, writes not taken: no read either (the module asleep or hung)');
     wf2.stop();
@@ -298,8 +325,8 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
         if (t !== 0x10) return null;
         bw.push(data.slice()); return [0x6e, data[0], data[1]];
     } }, sleep: fastSleep, log });
-    await gwOnly.find();
     gwOnly.show(look('solid', { upper: { rgb: [0, 0, 255], bright: 80 } }));
+    await gwOnly.find();
     await sleep(300);
     ok(gwOnly.blind && gwOnly.bdc === 0x10 && bw.some((w) => w[3] === 1), 'writes taken only at 0x10: blind there, the colour written to 0x10');
     gwOnly.stop();
