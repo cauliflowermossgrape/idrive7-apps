@@ -631,6 +631,7 @@ test('M Vitals: a head unit moved from a V8 to a B58 (a fresh V8 answer kept): f
 test('Live Data Useful: V8-only and single-unit-only entries, bank 2\'s names, all in the built-in catalog', () => {
     const U = require(path.join(ROOT, 'apps', 'live_data', 'useful'));
     const cat = require(path.join(ROOT, 'apps', 'live_data', 'builtin', 'DME8FF_R.json'));
+    const STD = require(path.join(ROOT, 'apps', 'live_data', 'std'));         // (the misfire monitors 22 F6xx: standard, std.js MON)
     const all = (groups) => [].concat.apply([], groups.map((g) => g.items));
     const names = (only) => all(U[0x12]).filter((i) => i.only === only).map((i) => i.name);
     assert.deepStrictEqual(names('twin'), ['Misfires, cylinder 7', 'Misfires, cylinder 8', 'Misfires this drive, cylinder 7', 'Misfires this drive, cylinder 8',
@@ -644,7 +645,7 @@ test('Live Data Useful: V8-only and single-unit-only entries, bank 2\'s names, a
     assert.deepStrictEqual(all(U.BANK2(6)).map((i) => i.name), b4, '4 a bank, whatever is asked');
     assert.deepStrictEqual(all(U.BANK2(0)).map((i) => i.name), b4, 'cylinders per bank not known: 4');
     // every identifier named is in the built-in catalog (the car is asked only those it lists)
-    const ids = (items) => [].concat.apply([], items.map((i) => (i.c || []).concat(i.minus || []))).filter((c) => /^[0-9A-F]{4}(\/\d+)?$/.test(c)).map((c) => c.slice(0, 4));
+    const ids = (items) => [].concat.apply([], items.map((i) => (i.c || []).concat(i.minus || []))).filter((c) => /^[0-9A-F]{4}(\/\d+)?$/.test(c) && !STD.MON[c]).map((c) => c.slice(0, 4));
     const missing = ids(all(U[0x12]).concat(all(U.BANK2(4)))).filter((d) => !cat[d]);
     assert.deepStrictEqual(missing, [], 'identifiers not in builtin/DME8FF_R.json');
     // a gauge's name for each is unique within a list (the Useful entry is found by it)

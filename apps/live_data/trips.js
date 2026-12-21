@@ -145,12 +145,16 @@ class Trips {
  */
 class Counts {
     constructor() { this.reset(); }
-    reset(now) { this.last = {}; this.n = {}; this.since = now || Date.now(); this.ver = (this.ver || 0) + 1; }
+    /** byHand: the Reset button (a 'cycle' count then starts from its next reading, not from the engine unit's count) */
+    reset(now, byHand) { this.last = {}; this.n = {}; this.since = now || Date.now(); this.hand = !!byHand; this.ver = (this.ver || 0) + 1; }
     feed(key, mode, v) {
         if (!isNum(v)) return this.get(key);
         const last = this.last[key];
         this.last[key] = v;
-        if (last === undefined) this.n[key] = this.n[key] || 0;
+        // 'cycle' (#344): the engine unit's own count of its driving cycle (it only goes up, 0 again at the next engine
+        // start): its first reading of a drive is that drive's so far; after the Reset button, nothing yet
+        if (last === undefined && mode === 'cycle' && !this.hand && this.n[key] === undefined) { this.n[key] = v; if (v) this.ver++; }
+        else if (last === undefined) this.n[key] = this.n[key] || 0;
         else if (mode === 'onset' ? !last && v : v > last) { this.n[key] = (this.n[key] || 0) + (mode === 'onset' ? 1 : v - last); this.ver++; }
         return this.n[key];
     }

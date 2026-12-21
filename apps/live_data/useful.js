@@ -14,6 +14,9 @@
  * -45 °C count as no data (an unset sensor reads -48 or -273).
  * count: 'rise' / 'onset' = not the value but what it added up to this drive (trips.js Counts, issue #327): each
  * increase of a counter (the misfires), each time a flag (knock) is set; from the readings while it is read.
+ * The misfires this drive ask the engine unit's own count first (its misfire monitor, std.js MON: service 06, then
+ * 22 F6xx; trips.js 'cycle', #344): the live counters below only count over a moving window, so misfires between two
+ * readings were missed. An engine unit that answers neither: those counters added up, as before.
  * Engine unit identifiers: DME8FF_R (B58 / B48 / B38, G series); one that isn't there is skipped.
  * only: 'twin' = only on an engine with two engine units (the V8s: kit/twin_dme.js), 'single' = only on one with
  * one. Each unit of a twin-unit engine runs its own bank, and its per-cylinder values (ignition angle,
@@ -29,6 +32,11 @@
 const QUALITY = { 0: '-', 1: 'Low', 2: 'Medium', 3: 'High' };
 /** per-cylinder entries; cyl: the cylinder's number, so an engine with fewer cylinders leaves the others out (main.js) */
 const cyl = (name, dids, extra, first) => dids.map((did, i) => Object.assign({ name: name + ', cylinder ' + ((first || 1) + i), c: [did], cyl: (first || 1) + i }, extra));
+/** this drive's misfires per cylinder: the engine unit's monitor (service 06, then 22 F6xx), else its live counter added up */
+const monCyl = (dids, extra, first) => cyl('Misfires this drive', dids, extra, first).map((it) => {
+    const mid = (0xA1 + it.cyl).toString(16).toUpperCase();
+    return Object.assign(it, { c: ['MON ' + mid, 'F6' + mid].concat(it.c) });
+});
 /** a bank's per-cylinder list: cylinders 1..4 always, 5 and 6 only with one engine unit (on a twin they are bank 2's) */
 const bank = (name, dids, extra) => cyl(name, dids.slice(0, 4), extra).concat(cyl(name, dids.slice(4), Object.assign({ only: 'single' }, extra), 5));
 const MIS = ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32', '4B33', '4B34'];
@@ -123,8 +131,8 @@ const DME = [
     // every cylinder's misfires on one gauge, side by side (main.js: the entries above this unit has)
     [{ name: 'Misfires, all cylinders', all: 'Misfires, cylinder ', d: 0 }],
     // the same counters added up over the drive (the counters themselves fall back: they count over a moving window)
-    cyl('Misfires this drive', MIS.slice(0, 6), { d: 0, count: 'rise' }),
-    cyl('Misfires this drive', MIS.slice(6), { d: 0, count: 'rise', only: 'twin' }, 7),
+    monCyl(MIS.slice(0, 6), { d: 0, count: 'rise' }),
+    monCyl(MIS.slice(6), { d: 0, count: 'rise', only: 'twin' }, 7),
     [{ name: 'Misfires this drive, all cylinders', all: 'Misfires this drive, cylinder ', d: 0 }],
     cyl('Rough running', ['4A30', '4A31', '4A32', '4A33', '4A34', '4A35'], { d: 1 }),
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },

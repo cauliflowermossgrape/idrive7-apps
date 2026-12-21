@@ -34,7 +34,9 @@ function fakeTransport(answer) {
 
 async function main() {
     /* ---------- check(): only reading gets through ---------- */
-    assert.deepStrictEqual(Object.keys(READ).map(Number).sort((a, b) => a - b), [0x01, 0x09, 0x22]);
+    // (06: the OBD monitors' test results, a read too: the engine unit's own misfire counts, #344)
+    assert.deepStrictEqual(Object.keys(READ).map(Number).sort((a, b) => a - b), [0x01, 0x06, 0x09, 0x22]);
+    assert.throws(() => check(0x12, 0x06, [0xA2, 0xA3], false), /exactly one PID/, 'service 06: one monitor id');
     for (let sid = 0; sid < 256; sid++) {
         const data = sid === 0x22 ? [0xF1, 0x90] : [0x0C];
         if (READ[sid]) assert.doesNotThrow(() => check(0x12, sid, data, false), 'service ' + sid);
@@ -194,7 +196,7 @@ async function main() {
         assert.ok(cands && cands.length, it.name + ': candidates');
         cands.forEach((c) => {
             const [key, fi] = c.split('/');
-            const std = STD.IDENT[key] || STD.OBD[key] || STD.INFO[key];
+            const std = STD.IDENT[key] || STD.OBD[key] || STD.INFO[key] || STD.MON[key];
             const e = std || dme[key];
             assert.ok(e, it.name + ': ' + c + ' is not in the built-in catalog');
             const f = e.f[Number(fi || 0)];
@@ -236,8 +238,12 @@ async function main() {
         const counted = all.filter((it) => it.count);
         assert.strictEqual(counted.length, 1 + 8, 'knocks and every cylinder\'s misfires this drive');
         counted.forEach((it) => {
-            const live = all.find((x) => !x.count && x.c && x.c[0] === it.c[0] && x.name !== it.name);
-            assert.ok(live && it.c.length === 1 && it.cyl === live.cyl && it.only === live.only, it.name + ': as its live value ' + (live && live.name));
+            // (the misfires: the engine unit's monitor first, service 06 then 22 F6xx, #344; its live counter last)
+            const own = it.c[it.c.length - 1], mid = it.cyl ? (0xA1 + it.cyl).toString(16).toUpperCase() : null;
+            const live = all.find((x) => !x.count && x.c && x.c[0] === own && x.name !== it.name);
+            assert.ok(live && it.cyl === live.cyl && it.only === live.only, it.name + ': as its live value ' + (live && live.name));
+            assert.deepStrictEqual(it.c, /^Knock/.test(it.name) ? [own] : ['MON ' + mid, 'F6' + mid, own], it.name + ': its candidates');
+            if (mid) assert.ok(STD.MON['MON ' + mid] && STD.MON['F6' + mid], it.name + ': its monitor in std.js');
             assert.strictEqual(it.count, /^Knock/.test(it.name) ? 'onset' : 'rise', it.name);
         });
         const b2 = [];
@@ -680,6 +686,29 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
         // the demo's drive so far, then counted on from there
         dc.reset(); dc.set('demo:12:4B30', 9); dc.feed('demo:12:4B30', 'rise', 1); dc.feed('demo:12:4B30', 'rise', 2);
         assert.strictEqual(dc.get('demo:12:4B30'), 10, 'a total to start from');
+    }
+    // #344: the engine unit's own count of the driving cycle (its misfire monitor, test id 0C), service 06 and 22 F6xx
+    {
+        const rec = (tid, v) => [tid, 0x24, v >> 8, v & 0xFF, 0, 0, 0xFF, 0xFF];
+        const s06 = [0x46, 0xA4].concat(rec(0x0B, 7), [0xA4], rec(0x0C, 3));            // cylinder 3: average 7, this cycle 3
+        const v06 = decode(STD.MON['MON A4'], s06, {})[0];
+        assert.strictEqual(v06.value, 3, 'service 06: test id 0C, the second record (' + JSON.stringify(v06) + ')');
+        const f6 = [0x62, 0xF6, 0xA4].concat(rec(0x0C, 12), rec(0x0B, 5));
+        assert.strictEqual(decode(STD.MON['F6A4'], f6, {})[0].value, 12, '22 F6xx: test id 0C, the first record');
+        assert.ok(/no test result 0C/.test(decode(STD.MON['F6A4'], [0x62, 0xF6, 0xA4].concat(rec(0x0B, 5)), {})[0].why), 'no 0C record: said');
+        // 'cycle': the first reading of a drive is that drive's so far (the engine unit counts from the engine start),
+        // rises after it added, a new driving cycle (back to 0) adds nothing; after Reset by hand: from the next reading
+        const dc = new TR.Counts();
+        [4, 4, 6, 0, 2].forEach((v) => dc.feed('12:MON A2', 'cycle', v));
+        assert.strictEqual(dc.get('12:MON A2'), 4 + 2 + 2, 'cycle: the drive so far, then each rise, a new engine start too');
+        dc.reset(undefined, true);
+        [6, 7].forEach((v) => dc.feed('12:MON A2', 'cycle', v));
+        assert.strictEqual(dc.get('12:MON A2'), 1, 'cycle after Reset by hand: from the next reading');
+        dc.reset();
+        dc.feed('12:MON A2', 'cycle', 5);
+        assert.strictEqual(dc.get('12:MON A2'), 5, 'cycle after a new trip: the engine unit\'s count again');
+        // the demo car has no monitors: its misfires this drive are the live counters added up, as before
+        assert.deepStrictEqual([DEMO.reply(0x12, 0x06, 0xA2, 2, null), DEMO.reply(0x12, 0x22, 0xF6A2, 2, STD.MON.F6A2)], [[0x7F, 0x06, 0x11], [0x7F, 0x22, 0x31]], 'demo: no monitors');
     }
     // the demo: a misfire counter that rises and falls back, a knock now and then, totals that look like a drive
     {

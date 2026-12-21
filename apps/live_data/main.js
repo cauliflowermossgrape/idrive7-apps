@@ -282,6 +282,8 @@ mgu.run({
             if (u.addr === 0x12) {
                 Object.keys(STD.OBD).forEach((k) => add(k, STD.OBD[k], 'obd'));
                 Object.keys(STD.INFO).forEach((k) => add(k, STD.INFO[k], 'std'));
+                // the misfire monitors (#344): only for the Useful lists, a full list doesn't ask them one by one
+                if (energy) Object.keys(STD.MON).forEach((k) => add(k, STD.MON[k], 'std'));
             }
             const c = catalog(u.sgbd);
             if (c && (energy || !c.builtin || !USEFUL.bySgbd[u.sgbd])) { // curated battery catalogs are reserved for Energy
@@ -791,13 +793,16 @@ mgu.run({
         // drive); with the trip computer off, from each time the car is switched on. The Engine page resets them too.
         const dc = new TRIPS.Counts();
         const COUNTED = {};                // identifier -> 'rise' / 'onset'
-        USEFUL[0x12].concat(USEFUL.BANK2(4)).forEach((g) => g.items.forEach((it) => { if (it.count) COUNTED[it.c[0]] = it.count; }));
+        // (the engine unit's misfire monitors, std.js MON: its own count of the driving cycle, #344)
+        USEFUL[0x12].concat(USEFUL.BANK2(4)).forEach((g) => g.items.forEach((it) => {
+            if (it.count) it.c.forEach((c) => { COUNTED[c] = STD.MON[c] ? 'cycle' : it.count; });
+        }));
         const countKey = (u, key) => (u.demo ? 'demo:' : '') + hex(u.addr) + ':' + key;
         let demoSeed = DEMO.DRIVE;        // the demo car's drive so far, until reset by hand
         /** an Engine page entry that is one of the totals (or all cylinders' of them) */
         const isTotal = (ur) => !!ur.item.count || !!(ur.members && ur.members.some((m) => m.item.count));
         function driveReset(why, byHand) {
-            dc.reset();
+            dc.reset(undefined, byHand);
             if (byHand) demoSeed = null;
             // a gauge of a total: its scale, peak and trace start again
             [ranges, peaks, traces].forEach((m) => Array.from(m.keys()).forEach((k) => { if (/ this drive/.test(k)) m.delete(k); }));
@@ -1101,7 +1106,8 @@ mgu.run({
         async function ask(u, sid, id, e) {
             if (u.demo) { await sleep(40); return DEMO.reply(u.addr, sid, id, e ? need(e) : 1, e); }
             if (sid === 0x22) return link.read(u.addr, id);
-            return link.physical(u.addr, sid, [id], 1500, (r) => (r[0] === sid + 0x40 && r[1] === id) || (r[0] === 0x7F && r[1] === sid));
+            // (service 06, the misfire monitors: the engine unit takes longer over those, as M Vitals found)
+            return link.physical(u.addr, sid, [id], sid === 0x06 ? 4000 : 1500, (r) => (r[0] === sid + 0x40 && r[1] === id) || (r[0] === 0x7F && r[1] === sid));
         }
 
         /** OBD service 01 asks which PIDs the engine unit has before any of them (bit maps 00, 20, 40 ...) */

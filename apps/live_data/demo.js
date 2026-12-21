@@ -99,6 +99,7 @@ function reply(addr, sid, id, need, e) {
         if (id === 0xF150) return head.concat(be(parseInt(unit[1], 16), 3));
         if (id === 0xF190) return head.concat(ascii('WBA5U000000DEMO00'));
         if (id === 0xF186) return head.concat([1]);
+        if ((id >> 8) === 0xF6) return [0x7F, 0x22, 0x31];        // no misfire monitors: this drive's misfires added up
         if (id === 0xF18A) return head.concat(ascii(addr === 0x12 ? 'BOSCH' : 'BMW'));
         if (id >= 0xF180 && id <= 0xF19F) return head.concat(ascii('DEMO-' + addr.toString(16).toUpperCase() + '-' + id.toString(16).toUpperCase()));
         if (addr === 0x12 && LIVE[id]) return head.concat(LIVE[id]());
@@ -115,6 +116,7 @@ function reply(addr, sid, id, need, e) {
         if (OBD[id]) return [0x41, id].concat(OBD[id]());
         return STD.OBD[pidKey(id)] ? [0x41, id].concat(be(hash(id) & 0x7FFF, Math.max(1, need))) : null;
     }
+    if (sid === 0x06) return [0x7F, 0x06, 0x11];
     if (sid === 0x09) {
         if (id === 0x02) return [0x49, 0x02, 0x01].concat(ascii('WBA5U000000DEMO00'));
         if (id === 0x0A) return [0x49, 0x0A, 0x01].concat(ascii('ECM-EngineControl'));
