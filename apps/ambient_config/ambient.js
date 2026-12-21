@@ -2,7 +2,8 @@
 /**
  * ambient.js - the ambient light's colour: set by hand, or by the driving mode.
  *
- * The ambient light has the colours of BMW's own menu, numbered slots (FARBAUSWAHL_1..12 on the bus; which
+ * AmbientLight reports the current whole-cabin colour profile (COLOUR1..50), independently of
+ * the LIN zones. The legacy interface uses numbered slots (FARBAUSWAHL_1..12 on the bus; which
  * colour a number is depends on the car). ComfortFunctionIuK.statusAmbientLightInteriorColour says which one is
  * on; ambientLightInteriorColour sets one. A set names only the slot and leaves every other field "not filled",
  * so brightness and the light's other modes stay as they are.
@@ -21,11 +22,13 @@
  *
  *   const a = new Ambient({ settings, signals, log });
  *   await a.start();
- *   a.slot() -> 1..12 | null        a.mode() -> one of MODES, or null        a.modes() -> this car's
+ *   a.slot() -> colour number | null        a.mode() -> one of MODES, or null        a.modes() -> this car's
  *   a.own() -> the driver's own colour | null       a.setSlot(n) by hand       a.on('change', fn)
  */
 const EventEmitter = require('events');
 
+const NATIVE = 'de.bmw.body.interiorillumination.AmbientLight';
+const PROFILE = 'currentInteriorLightProfile';
 const LIGHT = 'de.bmw.infotainment.misc.ComfortFunctionIuK';
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const MDRIVE = 'de.bmw.infotainment.misc.MDrive';
@@ -84,6 +87,14 @@ function slotOf(raw) {
     return Number.isInteger(n) && n >= 1 && n <= SLOTS ? n : null;
 }
 
+// The current profile is a separate enum from the twelve Comfort slots. MODE values
+// are not colours and must never be replayed as one.
+function profileOf(v) {
+    const raw = v && v.currentLightProfileId;
+    const match = /^(?:COLOUR)?([1-9]\d?)$/.exec(String(raw));
+    return match && Number(match[1]) <= 50 ? Number(match[1]) : null;
+}
+
 /* The ambientLightInteriorColour struct that sets slot n and nothing else. */
 function request(n) {
     return {
@@ -119,7 +130,11 @@ class Ambient extends EventEmitter {
         this._last = -Infinity;
         this._timer = null;
         this.error = null;
-        this.available = false;
+        this.active = this.brightness = null;
+        this._native = false;
+        this._profiles = new Set();
+        this._stopped = false;
+        this.allowed = o.allowed || (() => true);
     }
 
     slot() { return this._slot; }
@@ -141,11 +156,92 @@ class Ambient extends EventEmitter {
     variant() { return this._mode === 'sport' ? this._sub : null; }
     own() { return this._own; }
 
+    get available() {
+        if (this._stopped) return false;
+        if (this._native) return this.active === true && this._slot !== null && this.allowed();
+        return !!this._proxy && this._slot !== null && this._legacy.available !== false && this.allowed();
+    }
+
+    // The provider can disappear without the app restarting. Read all fields on
+    // each offer and discard getters overtaken by an event or another offer.
+    async _watchNative() {
+        const p = this._light = await this.signals.proxy(NATIVE, '1');
+        const fields = {
+            ambientLightActive: v => {
+                if (typeof v !== 'boolean') {
+                    this.active = null;
+                    return;
+                }
+                this._useNative();
+                this.active = v;
+                if (!v) this._want = null;
+            },
+            brightnessAmbientLight: v => { if (Number.isInteger(v) && v >= 0 && v <= 255) this.brightness = v; },
+            [PROFILE]: v => {
+                const n = profileOf(v);
+                if (n !== null) {
+                    this._profiles.add(n);
+                    this._useNative();
+                }
+                if (this._native) this._colour(n);
+            },
+        };
+        let online = false, epoch = 0;
+        const version = {};
+        const receive = (name, value) => {
+            if (!online || this._stopped) return;
+            version[name]++;
+            fields[name](value);
+            this.emit('change');
+        };
+        Object.keys(fields).forEach(name => { version[name] = 0; });
+        await this.signals.onAvailable(p, up => {
+            if (online === up || this._stopped) return;
+            online = up;
+            const offer = ++epoch;
+            if (!up) {
+                this.active = this.brightness = null;
+                if (this._native) this._resetSlots();
+                this.emit('change');
+                return;
+            }
+            Object.keys(fields).forEach(name => {
+                const rev = version[name];
+                setImmediate(() => {
+                    if (this._stopped || offer !== epoch || rev !== version[name]) return;
+                    p.getValue(name, 3000).then(v => {
+                        if (offer === epoch && rev === version[name]) receive(name, v);
+                    }).catch(e => this.log.warn('ambient: ' + name + ': ' + e));
+                });
+            });
+        });
+        for (const name of Object.keys(fields)) {
+            try { await this.signals.on(p, name, v => receive(name, v), this.log); }
+            catch (e) { this.log.warn('ambient: ' + name + ': ' + e); }
+        }
+    }
+
+    _resetSlots() {
+        this._slot = this._own = this._ours = this._want = null;
+        this.error = null;
+    }
+
+    _useNative() {
+        if (this._native) return;
+        this._native = true;
+        this._pendingMode = false;
+        this._resetSlots();
+    }
+
+    get lightBlocked() { return this._native && this.active !== true; }
+
     async start() {
+        try { await this._watchNative(); }
+        catch (e) { this.log.info('ambient: native profiles unavailable: ' + e); }
         const light = await this.signals.watch(LIGHT, '1', { statusAmbientLightInteriorColour: (v) => this.colour(v) }, this.log);
         this._proxy = light.proxy;
-        this.available = !!light.proxy;
-        if (light.error) { this.error = light.error; this.log.warn('ambient light: ' + light.error); }
+        this._legacy = light;
+        if (light.error && !this._native) { this.error = light.error; this.log.warn('ambient light: ' + light.error); }
         const fes = await this.signals.watch(FES, '1', { statusFESVehicleDynamicSwitchHMI: (v) => this.drive(v) }, this.log);
         if (fes.error) this.log.warn('driving mode: ' + fes.error);
         const md = await this.signals.watch(MDRIVE, '1', { controlDisplayMSystems: (v) => this.mSetup(v) }, this.log);
@@ -156,7 +252,13 @@ class Ambient extends EventEmitter {
     /* A status of the ambient light. */
     colour(v) {
         const n = slotOf(v && v.statusMenuAmbientePanoramicRoofInteriorLighting);
-        if (n === null || n === this._slot) return;
+        if (this._native || n === null) return;
+        this._colour(n);
+        if (this._pendingMode) this.follow();
+    }
+
+    _colour(n) {
+        if (n === this._slot) return;
         this._slot = n;
         if (n !== this._ours) {
             if (this._own !== n) this.log.info('ambient: colour ' + n + ' (the driver\'s own)');
@@ -214,10 +316,21 @@ class Ambient extends EventEmitter {
         this.emit('change');
     }
 
+    // FES can arrive before the first colour or while the buses are being
+    // searched. Resume only a pending mode choice, never replay a manual one.
+    inventory(state) {
+        this.slotsOff = state !== 'none';
+        if (!this.slotsOff && this._pendingMode) this.follow();
+        if (state === 'car' || state === 'ours') this._pendingMode = false;
+    }
+
     /* The colour the driving mode asks for, or the driver's own back; nothing while not following, or while any colour
      * is possible (slotsOff: the driving modes have looks of their own then, main.js). */
     follow() {
-        if (this.slotsOff || !this.settings.get('follow') || !this._mode) return;
+        // Saved FARBAUSWAHL mappings are not requests for BMW profile IDs.
+        this._pendingMode = false;
+        if (this._native || !this.settings.get('follow') || !this._mode) return;
+        if (this.slotsOff || this._slot === null) { this._pendingMode = true; return; }
         const sub = this.variant(), n = (sub && Number(this.settings.get(sub))) || Number(this.settings.get(this._mode)) || 0;
         if (n >= 1 && n <= SLOTS) this._write(n, 'mode');
         else if (this.settings.get('restore') !== false && this._ours !== null && this._own !== null) this._write(this._own, 'own');
@@ -225,13 +338,17 @@ class Ambient extends EventEmitter {
 
     /* By hand: the driver's own colour from now. */
     setSlot(n) {
-        if (!(n >= 1 && n <= SLOTS)) return;
+        // The enum contains profiles the car may not offer. Only recall one
+        // BMW has actually reported on this car.
+        if (!this.available || !Number.isInteger(n) || (this._native ? !this._profiles.has(n) : n < 1 || n > SLOTS)) return;
+        this._pendingMode = false;
         this._own = n;
         this._ours = null;
         this._write(n, 'hand');
     }
 
     _write(n, why) {
+        if (!this.available) return;
         this._want = { n, why };
         this._next();
     }
@@ -248,16 +365,25 @@ class Ambient extends EventEmitter {
         if (why === 'mode') this._ours = n;
         else if (why === 'own') this._ours = null;
         if (n === this._slot) return;
-        if (!this._proxy) { this.log.warn('ambient: colour ' + n + ' not set: the car\'s ambient light does not answer'); return; }
+        if (!this.available) { this.log.warn('ambient: colour ' + n + ' not set: the car\'s ambient light does not answer'); return; }
         this._busy = true;
         this._last = this.now();
         this.log.info('ambient: setting colour ' + n + ' (' + ({ mode: 'driving mode ' + this._mode, own: 'the driver\'s own back', hand: 'by hand' })[why] + ')');
-        Promise.resolve().then(() => this.signals.set(this._proxy, 'ambientLightInteriorColour', request(n)))
+        const write = this._native
+            ? this.signals.set(this._light, PROFILE, { currentLightProfileId: 'COLOUR' + n })
+            : this.signals.set(this._proxy, 'ambientLightInteriorColour', request(n));
+        write
             .then(() => { this.error = null; }, (e) => { this.error = String(e && e.message || e); this.log.warn('ambient: setting colour ' + n + ': ' + this.error); })
             .then(() => { this._busy = false; this.emit('change'); this._next(); });
     }
 
-    stop() { clearTimeout(this._timer); this._timer = null; }
+    stop() {
+        this._stopped = true;
+        this._want = null;
+        clearTimeout(this._timer);
+        if (this._light && this._light.shutdown) this._light.shutdown();
+        if (this._legacy && this._legacy.shutdown) this._legacy.shutdown();
+    }
 }
 
 module.exports = { mSetupModeOf, Ambient, modeOf, slotOf, request, MODES, KIND_MODES, SUBS, SLOTS, MIN_GAP_MS };

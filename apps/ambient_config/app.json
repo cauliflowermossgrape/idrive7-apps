@@ -16,7 +16,14 @@
   "requires": { "idrive7-renderd": "2.1.18", "mgu-inputgate": "1.1.0" },
   "autostart": true,
   "signals": {
+    "de.bmw.body.interiorillumination.AmbientLight": {
+      "_optional": "BMW ambient status and current colour profile",
+      "ambientLightActive": "rs",
+      "brightnessAmbientLight": "rs",
+      "currentInteriorLightProfile": "rsw"
+    },
     "de.bmw.infotainment.misc.ComfortFunctionIuK": {
+      "_optional": "BMW colour slots on cars with ComfortFunctionIuK",
       "ambientLightInteriorColour": "w",
       "statusAmbientLightInteriorColour": "rs"
     },
