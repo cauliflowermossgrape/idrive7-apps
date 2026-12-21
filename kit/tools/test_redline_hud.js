@@ -627,9 +627,30 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
             ok(b7.value().edges === 3 && Math.abs((b7.value().beatMs || 0) - 650) < 1, 'rough repeats: 3 bunched flashes keep the period known (' + Math.round(b7.value().beatMs) + ' ms)');
             ok(b7.value().turnAt === t7, 'and the blink from the last one');
             ok(JSON.parse(fs.readFileSync(path.join(dir, 'blink.json'), 'utf8')).ms === 650, 'nothing saved from them');
-            // a car that really blinks faster: taken once 6 flashes agree
+            // 2.2.1's log (#323): six flashes that agree on 560 in one busy start are still not the car's: nothing taken
             [560, 560, 560].forEach((d) => { t7 += d; s7(); });
-            ok(b7.value().edges === 6 && Math.abs(b7.value().beatMs - 560) < 3 && b7.value().periodMs === 560, 'six flashes that agree: their beat taken and kept (' + Math.round(b7.value().beatMs) + ' ms)');
+            ok(b7.value().edges === 6 && Math.abs(b7.value().beatMs - 650) < 1 && b7.value().periodMs === 650, 'six bunched flashes of one signal: the period known kept (' + Math.round(b7.value().beatMs) + ' ms)');
+            ok(JSON.parse(fs.readFileSync(path.join(dir, 'blink.json'), 'utf8')).ms === 650, 'and not saved');
+            // the next signal blinks at the car's 650 again: still 650, nothing learned from the busy one
+            const off7 = () => h7.StatusFunctionsIndicators2({ controlIndicateDirection: 'BLINKEN_AUS', activeFunctionIndicateDirection: 'BLINKEN_AUS' });
+            const sig7 = (gaps) => { t7 += 3000; off7(); t7 += 3000; s7(); gaps.forEach((d) => { t7 += d; s7(); }); };
+            sig7([650, 650, 650, 650, 650, 650]);
+            ok(Math.abs(b7.value().beatMs - 650) < 2 && b7.value().periodMs === 650, 'a good signal after it: 650 (' + Math.round(b7.value().beatMs) + ' ms)');
+            // a car that really blinks faster: taken once two whole signals in a row say so, and kept
+            sig7([560, 560, 560, 560, 560, 560]);
+            ok(Math.abs(b7.value().beatMs - 650) < 1, 'one signal at 560: not yet (' + Math.round(b7.value().beatMs) + ' ms)');
+            sig7([560, 560, 560, 560, 560, 560]);
+            ok(Math.abs(b7.value().beatMs - 560) < 3 && b7.value().periodMs === 560 && JSON.parse(fs.readFileSync(path.join(dir, 'blink.json'), 'utf8')).ms === 560,
+                'two signals in a row at 560: taken and kept (' + Math.round(b7.value().beatMs) + ' ms)');
+            // late repeats (never early): the blink from the least late, not the middle of them
+            {
+                let tl = 300000; const bl = HS.start({ now: () => tl }), hl = bl.handlers()['de.bmw.body.Light'];
+                const sl = () => hl.StatusFunctionsIndicators2({ controlIndicateDirection: 'DAUER_BLINKEN_LINKS_EIN', activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
+                const t0 = tl, late = [0, 90, 40, 120, 0, 70, 30];
+                late.forEach((d, i) => { tl = t0 + i * 650 + d; sl(); });
+                const ph = (bl.value().turnAt - t0) % 650;
+                ok(Math.min(ph, 650 - ph) <= 5, 'late repeats: the blink from the least late (' + Math.round(ph) + ' ms off the car\'s)');
+            }
             // a lamp message (exact): taken at once, as before
             let t8 = 90000;
             const b8 = HS.start({ dataDir: dir, now: () => t8 }), L8 = b8.handlers()['de.bmw.body.Light'];

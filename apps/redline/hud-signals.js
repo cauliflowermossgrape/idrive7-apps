@@ -137,7 +137,7 @@ function blindOf(v) {
  * the way). A car that sends no edges keeps the turn signal's start and the period known; the log says which, once.
  */
 // a turn signal blinks 60 to 120 times a minute (UN R48: 90 +/- 30): 500 to 1000 ms, a little room past it
-const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10, ROUGH_OFF = 0.08, ROUGH_EDGES = 6;
+const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10, ROUGH_OFF = 0.08, ROUGH_EDGES = 6, ROUGH_AGREE = 0.04;
 /**
  * The line through edges e (ms) at cycles k: { per, at (the line at the last cycle) }, or null. Robust (Theil-Sen):
  * the period is the middle of every pair's, the offset the middle of the edges' (one message far late moves neither).
@@ -166,6 +166,9 @@ function start(opts) {
     // signal's own value sent again at each flash start (StatusFunctionsIndicators2, and ~80 ms later once more: a
     // G06's, a G20's with neither of the others, #323), given up for the lamp or CDS2 when one of them comes
     let lampOn = false, cdsOn = false, src = null, told = false, savedMs = 0, ks = [], es = [], reps = 0;
+    // a beat off the period known, from ROUGH_EDGES repeats or more: this signal's (sigMs: null not measured, 0 the period
+    // known) and the signal before's (roughMs); taken only when both say the same (#323)
+    let sigMs = null, roughMs = 0;
     const take = (s) => {
         if (src === s || src === null) return true;
         if (src !== 'rep' || s === 'rep') return false;
@@ -203,10 +206,17 @@ function start(opts) {
         // after the car starts most: #323, shakhid's 2.1.35 logs, 561 ms fitted from 3 edges on a car that blinks every
         // ~650 ms): a beat more than ROUGH_OFF from the period known is taken only from ROUGH_EDGES edges on, and the
         // period kept for the next drive only from them too; until then the period known, from the last edge
+        // 2.2.1's log (#323): a busy start's repeats agreeing over 6 flashes on 517 .. 561 ms were played and kept, and
+        // the next signals blinked that fast until 6 good flashes put it back: an off beat is taken only when the whole
+        // signal before measured the same (ROUGH_AGREE), never from one. The repeats only ever come late, never early:
+        // the blink from the least late of them
         const off = f && v.known && !v.fast && Math.abs(f.per - v.periodMs) > ROUGH_OFF * v.periodMs;
-        if (f && rough && es.length < ROUGH_EDGES && off) { v.beatMs = v.periodMs; v.turnAt = t; }
+        if (f && rough && es.length >= ROUGH_EDGES) sigMs = off ? f.per : 0;
+        const agreed = off && es.length >= ROUGH_EDGES && roughMs && Math.abs(f.per - roughMs) <= ROUGH_AGREE * roughMs;
+        const early = (per) => Math.min.apply(null, es.map((x, i) => x - per * ks[i])) + per * ks[ks.length - 1];
+        if (f && rough && off && !agreed) { v.beatMs = v.periodMs; v.turnAt = early(v.periodMs); }
         else if (f && f.per >= lo && f.per <= hi) {
-            v.beatMs = f.per; v.turnAt = es.length >= 3 ? f.at : t; v.known = true;
+            v.beatMs = f.per; v.turnAt = es.length < 3 ? t : rough ? early(f.per) : f.at; v.known = true;
             // a normal beat over 4 or more edges (rough ones: ROUGH_EDGES): the car's period, kept when it moved 10 ms or more
             if (!v.fast && es.length >= (rough ? ROUGH_EDGES : 4)) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
         } else v.turnAt = t;
@@ -226,6 +236,7 @@ function start(opts) {
         const key = JSON.stringify(x && typeof x === 'object' ? [x.controlIndicateDirection, x.activeFunctionIndicateDirection] : x);
         if (t !== v.turn) {
             tell(at);
+            if (sigMs !== null) { roughMs = sigMs; sigMs = null; }
             v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; changedAt = 0; told = false;
             lastMsg = { [field]: key };
             if (t && two) { lastStart = at; if (take('rep') && edge(at, true)) src = 'rep'; }
