@@ -49,8 +49,12 @@ const MIS = ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32', '4B33', '4B34'];
 const KNOCK_SGBD = ['DME8FF_R', 'DME8FF_L'];
 const KNOCK_SIG = ['5883', '5885', '5886', '5888', '5894', '5895'], KNOCK_REF = ['4A37', '4A38', '4A39', '4A3A', '4A3B', '4A3C'];
 // 407F's field 180, counted from 0 (STAT_TOTAL_CTKRBSSK_WERT, byte 240): superknocks, pre-ignition only, over all driving cycles and cylinders;
-// 4B10 .. 4B22: the injection cuts superknock caused, by engine speed range (1 .. 3) and load range (1 .. 3)
+// 4B10 .. 4B22: the injection cuts superknock caused, by engine speed range (1 .. 3) and load range (1 .. 3): the same
+// counters (u16, unscaled, the same order: Bosch iskn1r1 .. iskn3r3) in each SGBD below, a V8's bank 2 unit its own. Not on
+// MSD85 / MSD87 (N63, S63 before TU, N54): there these identifiers are injector duty cycles and charges
+const SUPERKNOCK_SGBD = KNOCK_SGBD.concat(['DME_BX8', 'MEVD1724', 'MEVD1725', 'MEVD172Y', 'N55_ALP', 'S55', 'N63TU_R0', 'N63TU_L0', 'S63TU_R0', 'S63TU_L0']);
 const SUPERKNOCK_CUTS = [['4B10', 1, 1], ['4B11', 1, 2], ['4B12', 1, 3], ['4B13', 2, 1], ['4B14', 2, 2], ['4B15', 2, 3], ['4B20', 3, 1], ['4B21', 3, 2], ['4B22', 3, 3]];
+const superknockCuts = () => SUPERKNOCK_CUTS.map(([did, rpm, load]) => ({ name: 'Superknock injection cuts, rpm range ' + rpm + ', load range ' + load, c: [did], d: 0, sgbd: SUPERKNOCK_SGBD }));
 const IGN = ['4A49', '4A4A', '4A4C', '4A4D', '4A4E', '4A4F'], INJ = ['55B4', '55B5', '55B6', '55B7', '55B8', '55B9'];
 
 const DME = [
@@ -151,7 +155,7 @@ const DME = [
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },
     { group: 'Superknock (pre-ignition)', items: [
         { name: 'Superknocks, all drives', c: ['407F/180'], d: 0, sgbd: KNOCK_SGBD },
-    ].concat(SUPERKNOCK_CUTS.map(([did, rpm, load]) => ({ name: 'Superknock injection cuts, rpm range ' + rpm + ', load range ' + load, c: [did], d: 0, sgbd: KNOCK_SGBD }))) },
+    ].concat(superknockCuts()) },
     { group: 'VANOS and Valvetronic', items: [
         { name: 'Intake camshaft (VANOS)', c: ['452E'], u: '°', d: 1 },
         { name: 'Intake camshaft target', c: ['452B'], u: '°', d: 1 },
@@ -205,6 +209,7 @@ function BANK2(perBank) {
             { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
         ], cyl('Knock sensor signal', KNOCK_SIG.slice(0, n), { d: 2, sgbd: KNOCK_SGBD }, n + 1),
         cyl('Knock reference level', KNOCK_REF.slice(0, n), { d: 2, sgbd: KNOCK_SGBD }, n + 1)) },
+        { group: 'Superknock (pre-ignition)', items: superknockCuts() },
         { group: 'Boost and air', items: [
             { name: 'Charge pressure (absolute)', c: ['4205', '57C1'], u: 'bar', d: 2 },
             { name: 'Boost target (absolute)', c: ['4AB0'], u: 'bar', d: 2 },

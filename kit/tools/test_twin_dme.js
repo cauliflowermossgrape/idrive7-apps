@@ -866,16 +866,34 @@ test('Live Data: knocks this drive also from knock control\'s retard; the superk
         assert.deepStrictEqual(texts.slice(0, 3), ['2', '3', '2'], 'two knocks from the retard, the superknock total 3, a range\'s cuts 2: ' + texts.join(' | '));
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
-    // an engine unit of another type, read with DME8FF_R's catalog as the closest (an N55's MEVD17): the same identifiers
-    // may mean other things there, so none of these entries, and the knocks from the flag alone
-    const OTHER_DME = '0F1EA0';                        // S55: no catalog of its own, read with DME8FF_R's
-    const mevd = await liveData({ 0x12: ldUnit(OTHER_DME, Object.assign({}, masterVals, { '407F': sk, '5883': [0, 0, 0, 1], '4A36': [0], '554C': [20] })) }, {});
+    // engine units of other types, read with DME8FF_R's catalog as the closest: the same identifiers may mean other things
+    // there. S55: superknock injection cuts (the same counters in its SGBD), not the 407F total, the knock sensor values or
+    // the retard in the knock count; MSD87 (4B10 .. 4B22 are injector duty cycles there): none of them
+    const others = [['0F1EA0', 'S55', true], ['0F1370', 'MSD87', false]];
+    for (const [index, what, cuts] of others) {
+        const vals = Object.assign({}, masterVals, { '407F': sk, '5883': [0, 0, 0, 1], '4A36': [0], '554C': [20], '4B14': 2 });
+        const app = await liveData({ 0x12: ldUnit(index, vals) }, {});
+        try {
+            const all = await app.engineTab();
+            const hit = (all || '').match(/.{0,80}(SUPERKNOCKS, ALL DRIVES|KNOCK SENSOR SIGNAL|KNOCK REFERENCE).{0,80}/i);
+            assert.ok(all && /Knock control retard/i.test(all) && !hit, what + ': none of the DME8FF-only entries: ' + (hit ? hit[0] : (all || '').slice(0, 300)));
+            assert.strictEqual(/Superknock injection cuts, rpm range 2, load range 2/i.test(all), cuts, what + ': superknock injection cuts ' + (cuts ? '' : 'not ') + 'listed');
+            assert.ok(!app.link.asked.some((a) => /22 407F|22 5883|22 4A37/.test(a)), what + ': none of them asked');
+            assert.strictEqual(app.link.asked.some((a) => /22 4B14/.test(a)), cuts, what + ': 4B14 ' + (cuts ? '' : 'not ') + 'asked');
+        } finally { app.stop(); rmTree(app.dir); }
+    }
+});
+
+test('Live Data: an S63TU: superknock injection cuts from both engine units, its own for bank 2 (#344)', async () => {
+    const S63TU = '0F1A10', m = Object.assign({}, masterVals, { '4B14': 2 }), s = Object.assign({}, slaveVals, { '4B14': 5 });
+    const app = await liveData({ 0x12: ldUnit(S63TU, m), 0x13: ldUnit(S63TU, s) }, { 'twin_dme.json': { twin: true, index: S63TU } });
     try {
-        const all = await mevd.engineTab();
-        const hit = (all || '').match(/.{0,80}(SUPERKNOCK|KNOCK SENSOR SIGNAL|KNOCK REFERENCE).{0,80}/i);
-        assert.ok(all && /Knock control retard/i.test(all) && !hit, 'not on another unit type: ' + (hit ? hit[0] : (all || '').slice(0, 300)));
-        assert.ok(!mevd.link.asked.some((a) => /22 407F|22 5883/.test(a)), 'none of them asked');
-    } finally { mevd.stop(); rmTree(mevd.dir); }
+        const all = await app.engineTab();
+        assert.ok(/Superknock injection cuts, rpm range 2, load range 2\n2\b/i.test(all), 'bank 1: ' + (all || '').slice(0, 300));
+        assert.ok(/Bank 2: Superknock \(pre-ignition\)\nSuperknock injection cuts, rpm range 2, load range 2\n5\b/i.test(all), 'bank 2 from 0x13: ' + JSON.stringify(((all || '').match(/Bank 2: Superknock[^]{0,200}/i) || [''])[0]));
+        assert.ok(!/SUPERKNOCKS, ALL DRIVES|KNOCK SENSOR SIGNAL/i.test(all), 'not the DME8FF-only entries');
+        assert.deepStrictEqual(errorsOf(app), [], 'no errors');
+    } finally { app.stop(); rmTree(app.dir); }
 });
 
 (async () => {

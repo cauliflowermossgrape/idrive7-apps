@@ -33,13 +33,16 @@ only cover the time the values were being read (on the Engine page, a gauge on s
 nothing is read for them in the background. A knock that comes and goes between two readings is still
 missed; the totals are a lower bound.
 
-**Knock sensors and superknock** (issue #344, read only, on the DME8FF engine units only: the same
-identifiers mean other things on older engine units, so they are not listed there). Ignition and knock
-also has each cylinder's *Knock sensor signal* and the *Knock reference level* knock control compares it
-with (V·ms, identifiers 5883 .. 5895 and 4A37 .. 4A3C). *Superknock (pre-ignition)* has the engine unit's
-own count of superknocks over all drives and cylinders (identifier 407F, its total) and how often
-superknock made it cut injection, by engine speed range and load range (4B10 .. 4B22, ranges 1 .. 3).
-These are the engine unit's own counters: nothing is reset. A new drive
+**Knock sensors and superknock** (issue #344, read only; each value only on the engine units whose BMW
+SGBD gives its identifier that meaning, since older engine units use some of the same numbers for other
+values). Ignition and knock also has each cylinder's *Knock sensor signal* and the *Knock reference level*
+knock control compares it with (V·ms, identifiers 5883 .. 5895 and 4A37 .. 4A3C; DME8FF engine units: B58,
+S58 and the G-series S63 / S68). *Superknock (pre-ignition)* has how often superknock made the engine cut
+injection, by engine speed range and load range (4B10 .. 4B22, ranges 1 .. 3), on the engine units
+DME8FF_R / DME8FF_L, DME_BX8 (B48, B46), MEVD1724, MEVD1725, MEVD172Y, N55_ALP, S55, N63TU and S63TU; a
+V8's bank 2 from its own engine unit. Not on MSD85 / MSD87 (N63, S63 before TU) or MEVD172, where these
+identifiers are injector values or not there. The DME8FF units also give their count of superknocks over all drives and cylinders (identifier
+407F, its total). These are the engine unit's own counters: nothing is reset. A new drive
 starts them at 0: the trip computer's next trip (a stop to refuel is the same drive), or with the trip
 computer off, each time the car is switched on. *Reset drive totals* on the Engine page (where the
 lists are paged: *Browse*, then press on one of the totals) starts them again. They are the app's own
