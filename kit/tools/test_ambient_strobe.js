@@ -766,6 +766,30 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
                     && w.opts && w.opts.pollMs === Standstill.POLL_MS && Standstill.POLL_MS < Standstill.FRESH_MS,
                     'standstill: a fresh valid 0 only; stale, invalid, missing or above 0 no, and back with the next 0 (' + seen.join(' ') + ')');
             }
+            // two clocks: the forward-only one and the wall clock; a set wall clock or a sleep since the 0 ends it for good
+            {
+                const c = { m: 0, w: 0 }, w = { send: null };
+                const st = Standstill.watch({ signals: { watch: (iface, n, f) => { w.send = f.statusCarSpeed2; return Promise.resolve({}); } } }, null, () => c.m, () => c.w);
+                const seen = [];
+                const at = (dm, dw, v) => { c.m += dm; c.w += dw; if (v !== undefined) w.send({ speedVehicleCentreOfGravity: v }); seen.push(st.stopped()); };
+                at(0, 0, 0);                    // a 0
+                at(1000, 1500);                 // clocks half a second apart: fine
+                at(0, -60000);                  // the wall clock set back a minute
+                at(0, 60000);                   // and forward again: that 0 stays gone
+                at(0, 0, 0);                    // a new 0
+                at(0, 10000);                   // asleep 10 s (the forward-only clock stood still)
+                at(0, 0, 0);
+                at(1000, 3000);                 // the wall clock set 2 s ahead
+                at(0, -2000);
+                at(0, 0, 0);
+                at(0, -500);                    // the wall clock half a second behind the 0: no
+                at(0, 500, 0);
+                at(Standstill.FRESH_MS + 500, Standstill.FRESH_MS - 200);  // older than allowed by the steady clock, not by the wall clock: no
+                at(0, 0, 0);
+                at(Standstill.FRESH_MS + 1, Standstill.FRESH_MS + 1);
+                ok(JSON.stringify(seen) === JSON.stringify([true, true, false, false, true, false, true, false, false, true, false, true, false, true, false]),
+                    'standstill clocks: a wall clock set back or ahead, or a sleep, ends the 0 for good; a new 0 counts (' + seen.join(' ') + ')');
+            }
             // a run: the speed re-read every POLL_MS (speed(t) from the run's start; undefined: no answer), the gate before every flash
             const runWith = async (speed) => {
                 const m = makeSp21({}), w = watchOn(m.clock);

@@ -71,6 +71,8 @@ const watching = (iface) => watched.get(iface) || 0;
  * show up without waiting for the next change.
  * opts.pollMs: also re-read those fields that often while the provider is available - for
  * fields a car may not notify (BMW's x_call only ever reads TPMS, it never subscribes).
+ * opts.latestOnly: a read's answer reaches the handler only if nothing newer came since it was sent: no event
+ * of that field, no later read of it, the provider not gone in between, the watch not shut down.
  */
 async function watch(iface, instance, handlers, log, opts) {
     const res = { iface, available: false, proxy: null, error: null, shutdown: () => Promise.resolve() };
@@ -87,17 +89,27 @@ async function watch(iface, instance, handlers, log, opts) {
         // (the poll stopped too: it went on asking a proxy that was shut down)
         res.shutdown = () => { down = true; uncount(); if (poll) { clearInterval(poll); poll = null; } return Promise.resolve().then(() => p.shutdown && p.shutdown()).catch(() => {}); };
         const fields = Object.keys(handlers || {});
+        // latestOnly: the newest thing asked or heard per field; a read's answer counts only while it is still that
+        const latest = !!(opts && opts.latestOnly), last = {};
+        let seq = 0;
         const fetchAll = () => fields.forEach((f) => {
             if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
-                p.getValue(f, 3000).then((v) => handlers[f](v)).catch(() => {});
+                const id = last[f] = ++seq;
+                p.getValue(f, 3000).then((v) => { if (!latest || (last[f] === id && res.available && !down)) handlers[f](v); }).catch(() => {});
             }
         });
         await nativeTick(() => {
-            try { return p.subscribeToAvailability((a) => { res.available = !!a; if (a) setImmediate(fetchAll); }); } catch (e) { return null; /* older binding */ }
+            try {
+                return p.subscribeToAvailability((a) => {
+                    if (!a) fields.forEach((f) => { last[f] = ++seq; });
+                    res.available = !!a;
+                    if (a) setImmediate(fetchAll);
+                });
+            } catch (e) { return null; /* older binding */ }
         });
         for (const f of fields) {
             try {
-                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { last[f] = ++seq; try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
             } catch (e) {
                 if (log) log.warn('subscribe ' + iface + '.' + f + ': ' + e);
             }
