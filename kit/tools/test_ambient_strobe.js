@@ -24,7 +24,7 @@ function fakeCar(car, o, clock) {
     const session = {};
     const n = car === 'fle' ? 7 : 12;
     if (car === 'fle') { head[0x43] = LOW.slice(0, 14); head[0x44] = LOW.slice(0, 14); }
-    const status = () => { const b = new Array(31).fill(0); b[0] = 0xFF; [7, 8].forEach((el) => { b[el] = opt.deaf ? 0 : out[el] || 0; }); return b; };
+    const status = () => { const b = new Array(car === 'g05' ? 65 : 31).fill(0); b[0] = 0xFF; [7, 8].forEach((el) => { b[el] = opt.deaf ? 0 : out[el] || 0; }); return b; };
     return {
         sent, out, head, session,
         stalk(on) { [0x43, 0x44].forEach((a) => { head[a][0] = on ? 0x64 : 0; head[a][1] = on ? 0x4B : 0; }); },
@@ -32,7 +32,7 @@ function fakeCar(car, o, clock) {
         async physical(target, sid, data) {
             sent.push(hex([target, sid].concat(data)));
             clock.t += 200; await new Promise((r) => setImmediate(r));       // a request takes ~200 ms on the car
-            // at10: no unit at 0x40, the body controller's light functions at 0x10 (an XM on iDrive 8, #347)
+            // at10: no unit at 0x40, the body controller's light functions at 0x10 (synthetic legacy layout)
             if (opt.at10) { if (target === 0x40) return null; if (target === 0x10) target = 0x40; }
             const isHead = (car === 'flm' || car === 'fle' || car === 'fnflm') && (target === 0x43 || target === 0x44);
             if (target !== 0x40 && !isHead) return null;
@@ -112,7 +112,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         ok(await s.find() === want && diag.sent.every((x) => / 22 /.test(x)), car + ': found as ' + want + ' with reads only');
     }
 
-    // an XM (#347): nothing at 0x40, the light functions at 0x10: found there, and the flashes and session go there
+    // a legacy layout at the gateway: nothing at 0x40, the light functions at 0x10: found there, and the flashes and session go there
     {
         const said = [];
         const { s, diag } = make('fn', { at10: true });
@@ -438,7 +438,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
             async physical(target, sid, data) {
                 sent.push(hex([target, sid].concat(data)));
                 clock.t += 200; await new Promise((r) => setImmediate(r));
-                if (target === 0x40) return sid === 0x22 && data[0] === 0xE3 && data[1] === 0xB9 ? [0x62, 0xE3, 0xB9].concat(new Array(31).fill(0)) : [0x7F, sid, 0x31];
+                if (target === 0x40) return sid === 0x22 && data[0] === 0xE3 && data[1] === 0xB9 ? [0x62, 0xE3, 0xB9].concat(new Array(65).fill(0)) : [0x7F, sid, 0x31];
                 if (target !== 0x43 && target !== 0x44) return null;
                 if (sid === 0x10) { session[target] = data[0]; return [0x50, data[0], 0, 0x32, 0x01, 0xF4]; }
                 if (sid === 0x3E) return data[0] === 0x80 ? null : [0x7E, 0x00];
