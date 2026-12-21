@@ -35,6 +35,7 @@ const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
 const { Lever, beamOf, pullsOf, holdOf, HOLDS } = require('./lever');
 const Parked = require('./kit/parked');
+const Standstill = require('./standstill');
 const { t: translate } = require('./kit/i18n');
 const { legendMark } = require('./cabin');
 const { drawCarView, MAX_PITCH, MAX_ROLL } = require('./carview');
@@ -255,11 +256,12 @@ async function background(bg) {
     others.on('change', besideComfort);
     besideComfort();
     // the high beam strobe and the light show (strobe.js): only for use on private property, behind its setting,
-    // with someone in the car; the light show, and any run on a BCP_SP21, also with the car standing still (kit/parked.js,
-    // checked again on every step: it stops when the car moves off); why not, or null
+    // with someone in the car; the light show also with the car standing still (kit/parked.js), a run on a BCP_SP21 with a
+    // fresh valid speed of 0 (standstill.js); checked again on every step, it stops when that ends; why not, or null
     const parked = Parked.watch(bg, log);
+    const standstill = Standstill.watch(bg, log);
     const checks = () => gateChecks({ setting: settings.get('strobe') === true, stealth: settings.get('stealth') === true, away: control._away,
-        moving: parked.moving(), still: parked.speed() !== null && !parked.moving() });
+        moving: parked.moving(), still: standstill.stopped() });
     // Stop all (kit/panic.js) from any app: nothing new starts until it ends
     let panicked = false;
     const gate = (what) => (panicked ? 'Stopped by Stop all' : gateWhy(checks(), what));
@@ -310,8 +312,8 @@ async function background(bg) {
                     leverRun = false; lever.flashEnd(t);
                 }
                 if (!lever.beam(on, t)) return;
-                // (while driving only with its setting, for private property)
-                const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
+                // (while driving only with its setting, for private property; a BCP_SP21 never)
+                const parkedOk = strobe.only ? gate('parked') === null : parked.moving() === false || settings.get('strobeLeverDriving') === true;
                 if (settings.get('strobeLever') !== true || !strobe.kind || strobe.running || gate('strobe') !== null || !parkedOk) return;
                 lever.cool(t);
                 log.info('strobe: started with the flasher lever');

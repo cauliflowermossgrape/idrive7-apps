@@ -1,15 +1,15 @@
 'use strict';
-// kit/signals: a watch's re-read (opts.pollMs) stops when the watch is shut down (it went on asking a proxy that was
-// shut down; the Fault Scanner and Service now shut their cluster watches when their page is left). No SDK, fake
-// native module; Node 8 too:
+// kit/signals: a watch's re-read (opts.pollMs) stops when the watch is shut down (the Fault Scanner and Service shut
+// their cluster watches when their page is left), and every re-read reaches the handler, an unchanged value too
+// (standstill.js counts on it). No SDK, fake native module; Node 8 too:
 //   node kit/tools/test_signals_poll.js
 const path = require('path');
 const Module = require('module');
-let gets = 0, shut = 0;
+let gets = 0, shut = 0, got = 0;
 const fake = {
     buildProxy: async () => ({
         init: async () => {}, subscribeToAvailability: (fn) => fn(true), subscribe: () => {}, isAvailable: () => true,
-        getValue: async () => { gets++; return {}; }, shutdown: () => { shut++; },
+        getValue: async () => { gets++; return { speed: 0 }; }, shutdown: () => { shut++; },
     }),
 };
 // the interface's config, as build.py puts it next to the app (a made-up interface: one field with a getter)
@@ -26,11 +26,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } };
 (async () => {
-    const w = await signals.watch('de.test.Poll', '1', { value: () => {} }, null, { pollMs: 20 });
+    const w = await signals.watch('de.test.Poll', '1', { value: (v) => { if (v && v.speed === 0) got++; } }, null, { pollMs: 20 });
     ok(!w.error, 'watched (' + w.error + ')');
     await sleep(120);
     const before = gets;
     ok(before >= 3, 'polled while watched (' + before + ')');
+    ok(got >= before - 1, 'every re-read handed on, the same value each time (' + got + ' of ' + before + ')');
     await w.shutdown();
     await sleep(20); const at = gets;
     await sleep(150);

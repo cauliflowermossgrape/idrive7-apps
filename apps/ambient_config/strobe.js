@@ -831,11 +831,11 @@ class Strobe extends EventEmitter {
 /*
  * Whether the strobe and the light show may run now: switched on in the settings and someone in the car; the light show
  * (every headlight LED against all dark) also only with the car standing still. The high beam strobe may run while driving,
- * except on a BCP_SP21 ('parked': a speed read, and 3 km/h or less).
+ * except on a BCP_SP21 ('parked': a fresh valid speed of 0, standstill.js).
  *   gateChecks({ setting, away, moving, still }) -> [[label, ok, why, only], ...]   (only: the check is for that one alone)
  *   gateWhy(checks, what) -> null (what - 'strobe', 'show', 'learn', 'parked' - may run) | why not
  * moving: kit/parked.js's moving() - a speed over 3 km/h, and quiet after driving counts as moving until a speed is read again.
- * still: a speed was read and moving() is false.
+ * still: standstill.js stopped().
  */
 function gateChecks(o) {
     return [

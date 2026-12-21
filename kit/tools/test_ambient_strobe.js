@@ -735,19 +735,68 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
             await s.start({ pattern: 'alternate' }); const b = s.note;
             ok(diag.sent.length === 0 && /not with this car/.test(a) && /not with this car/.test(b), 'BCP_SP21: no light show, no in turn, nothing sent (' + a + ' / ' + b + ')');
         }
-        // the gate: a parked run needs a speed read and the car standing (kit/parked.js, as main.js passes it)
+        // the gate as main.js builds it: standstill.js (statusCarSpeed2 re-read every POLL_MS) with the test's clock
         {
-            const Parked = require(path.join(__dirname, '..', 'runtime', 'parked'));
-            let fields = null;
-            const p = Parked.watch({ signals: { watch: (svc, v, f) => { fields = f; return Promise.resolve({}); } } }, null);
-            const gc = () => gateWhy(gateChecks({ setting: true, away: false, moving: p.moving(), still: p.speed() !== null && !p.moving() }), 'parked');
-            const send = (kmh) => fields.statusCarSpeed2({ speedVehicleCentreOfGravity: kmh === null ? 65535 : Math.round(kmh / 0.015625) });
-            const before = gc();
-            send(null); const invalid = gc();
-            send(50); const driving = gc();
-            send(0); const standing = gc();
-            ok(/standing still/.test(before) && /standing still/.test(invalid) && /standing still/.test(driving) && standing === null,
-                'BCP_SP21 gate: no speed yet, invalid, driving no; standing yes (' + [before, invalid, driving, standing].join(' / ') + ')');
+            const Standstill = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'standstill'));
+            const watchOn = (clock) => {
+                const w = { opts: null, send: null };
+                w.st = Standstill.watch({ signals: { watch: (iface, n, f, l, o) => { w.send = f.statusCarSpeed2; w.opts = o; return Promise.resolve({}); } } }, null, () => clock.t);
+                return w;
+            };
+            {
+                const clock = { t: 0 }, w = watchOn(clock), seen = [];
+                const at = (dt, v) => { clock.t += dt; if (v !== undefined) w.send(v); seen.push(w.st.stopped()); };
+                const raw = (n) => ({ speedVehicleCentreOfGravity: n });
+                at(0);                      // nothing read yet
+                at(0, raw(0));              // a 0
+                at(Standstill.FRESH_MS);    // as old as allowed
+                at(1);                      // older
+                at(60000);                  // a minute without a reading
+                at(0, raw(0));              // read again: the same 0 counts as new
+                at(0, raw(65535));          // invalid after a 0
+                at(0, raw(0));
+                at(0, raw(NaN));
+                at(0, raw(0));
+                at(0, {});                  // no value
+                at(0, null);
+                at(0, raw(128));            // 2 km/h
+                at(0, raw(1));              // creeping
+                at(0, raw(0));              // standing again
+                ok(JSON.stringify(seen) === JSON.stringify([false, true, true, false, false, true, false, true, false, true, false, false, false, false, true])
+                    && w.opts && w.opts.pollMs === Standstill.POLL_MS && Standstill.POLL_MS < Standstill.FRESH_MS,
+                    'standstill: a fresh valid 0 only; stale, invalid, missing or above 0 no, and back with the next 0 (' + seen.join(' ') + ')');
+            }
+            // a run: the speed re-read every POLL_MS (speed(t) from the run's start; undefined: no answer), the gate before every flash
+            const runWith = async (speed) => {
+                const m = makeSp21({}), w = watchOn(m.clock);
+                let polled = 0;
+                m.s.allowed = (what) => {
+                    while (polled + Standstill.POLL_MS <= m.clock.t) { polled += Standstill.POLL_MS; const v = speed(polled - m.diag.from); if (v !== undefined) w.send({ speedVehicleCentreOfGravity: v }); }
+                    return gateWhy(gateChecks({ setting: true, away: false, moving: false, still: w.st.stopped() }), what);
+                };
+                if (speed(-1) !== undefined) w.send({ speedVehicleCentreOfGravity: speed(-1) });
+                await m.found();
+                if (speed(0) !== undefined) w.send({ speedVehicleCentreOfGravity: speed(0) });
+                polled = m.clock.t;
+                const run = m.s.start({ pattern: 'police' });
+                let done = false;
+                const tick = () => (done ? null : m.clock.t - m.diag.from >= 12000 ? m.s.stop() : setImmediate(tick)); setImmediate(tick);
+                await run; done = true;
+                const flashes = m.diag.sent.filter((x) => /^10 2E D5 42 00 05 00 [0-9A-F]{2}$/.test(x) && !/ 00 00$/.test(x)).length;
+                return { flashes, took: m.clock.t - m.diag.from, note: m.s.note, sent: m.diag.sent };
+            };
+            const handedBack = (r) => r.sent.slice(-2).join() === '10 2E D5 42 00 05 00 00,10 10 01';
+            const still = await runWith(() => 0);
+            ok(still.flashes > 20 && /Strobe stopped$/.test(still.note) && handedBack(still), 'standstill run: a fresh 0 all along runs until Stop (' + still.flashes + ' flashes, ' + still.note + ')');
+            // a reading that is no 0 stops it at the flash after its poll; no reading, once the last 0 is FRESH_MS old
+            const soon = 3000 + Standstill.POLL_MS + 1000, stale = 3000 + Standstill.FRESH_MS + Standstill.POLL_MS + 1000;
+            for (const [name, speed, by] of [['the speed stops coming', (t) => (t < 3000 ? 0 : undefined), stale], ['2 km/h', (t) => (t < 3000 ? 0 : 128), soon], ['invalid', (t) => (t < 3000 ? 0 : 65535), soon]]) {
+                const r = await runWith(speed);
+                ok(r.flashes > 0 && /standing still/.test(r.note) && r.took <= by && handedBack(r),
+                    'standstill run, ' + name + ' after 3 s: stopped at a flash, handed back (' + r.took + ' ms, ' + r.note + ')');
+            }
+            const none = await runWith(() => undefined);
+            ok(none.sent.length === 0 && /standing still/.test(none.note), 'standstill run: no speed read, nothing sent (' + none.note + ')');
         }
     }
     console.log('ambient strobe: ' + checks + ' checks, ' + fails + ' failed');
