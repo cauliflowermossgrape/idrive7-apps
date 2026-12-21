@@ -214,7 +214,7 @@ async function main() {
             assert.strictEqual(it.cyl, m ? Number(m[1]) : undefined, it.name + ': cyl as in its name');
         });
         const over4 = USEFUL[0x12].reduce((n, g) => n + g.items.filter((it) => it.cyl > 4 && it.only !== 'twin').length, 0);
-        assert.strictEqual(over4, 2 * 2 + 2 * 2 + 2, 'a 4-cylinder engine leaves out cylinders 5 and 6 of ignition, injectors, misfires (and this drive\'s), rough running');
+        assert.strictEqual(over4, 2 * 2 + 2 * 2 + 2 + 2 * 2, 'a 4-cylinder engine leaves out cylinders 5 and 6 of ignition, injectors, misfires (and this drive\'s), rough running, knock signal and reference (#344)');
     }
     // the engine's cylinder count asked through the read-only link (22 F6 A0), never service 06
     assert.ok(/link\.physical\(0x12, 0x22, \[0xF6, 0xA0\]/.test(fs.readFileSync(path.join(ROOT, 'apps', 'live_data', 'main.js'), 'utf8')), 'cylinder count: 22 F6 A0 on the read-only link');

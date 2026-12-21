@@ -636,10 +636,11 @@ test('Live Data Useful: V8-only and single-unit-only entries, bank 2\'s names, a
     const names = (only) => all(U[0x12]).filter((i) => i.only === only).map((i) => i.name);
     assert.deepStrictEqual(names('twin'), ['Misfires, cylinder 7', 'Misfires, cylinder 8', 'Misfires this drive, cylinder 7', 'Misfires this drive, cylinder 8',
         'Rough running, cylinder 7', 'Rough running, cylinder 8']);
-    assert.deepStrictEqual(names('single'), ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 6', 'Injector correction, cylinder 5', 'Injector correction, cylinder 6']);
+    assert.deepStrictEqual(names('single'), ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 6', 'Knock sensor signal, cylinder 5', 'Knock sensor signal, cylinder 6',
+        'Knock reference level, cylinder 5', 'Knock reference level, cylinder 6', 'Injector correction, cylinder 5', 'Injector correction, cylinder 6']);
     assert.ok(!all(U[0x12]).some((i) => /cylinder (9|1[0-2])$/.test(i.name)), 'no cylinders 9..12');
     const b4 = all(U.BANK2(4)).map((i) => i.name);
-    ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 8', 'Injector correction, cylinder 8', 'Knock control retard (mean)', 'Fuel consumption']
+    ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 8', 'Injector correction, cylinder 8', 'Knock control retard (mean)', 'Knock sensor signal, cylinder 8', 'Fuel consumption']
         .forEach((n) => assert.ok(b4.indexOf(n) >= 0, n));
     assert.ok(b4.indexOf('Ignition angle, cylinder 9') < 0 && b4.indexOf('Ignition angle, cylinder 4') < 0);
     assert.deepStrictEqual(all(U.BANK2(6)).map((i) => i.name), b4, '4 a bank, whatever is asked');
@@ -846,6 +847,35 @@ test('Live Data: this drive\'s misfires and knocks, added up from the readings o
             'the counter itself 4; this drive 2 -> 3, then 0 -> 4: 5; knock set twice: 2; all cylinders this drive 5: ' + texts.join(' | '));
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
+});
+
+test('Live Data: knocks this drive also from knock control\'s retard; the superknock record on DME8FF_R only (#344)', async () => {
+    // the flag never caught between readings (as on the reporter's car), the retard reaching 2.25 deg twice
+    const sk = new Array(344).fill(0); sk[243] = 3;                 // 407F: superknocks over all drives (u32 at byte 240) = 3
+    const vals = Object.assign({}, masterVals, { '4A36': [0], '554C': [0], '407F': sk, '4B14': 2 });
+    const slot = (name) => ({ k: '18:useful:' + name, fav: { addr: 18, useful: name, name } });
+    const names = ['Knocks this drive', 'Superknocks, all drives', 'Superknock injection cuts, rpm range 2, load range 2', 'Knock control retard (mean)'];
+    const app = await liveData({ 0x12: ldUnit(B58, vals) }, { 'screens.json': { screens: [{ layout: 'nums4', slots: names.map(slot) }] } });
+    try {
+        let texts = [];
+        for (const r of [0, 1, 8, 9, 2, 0, 6, 6, 0]) {                // 0.375 deg a step: 3.0 and 2.25 are two knocks
+            vals['554C'] = [r];
+            await sleep(500);
+            texts = await app.draw();
+        }
+        assert.deepStrictEqual(texts.slice(0, 3), ['2', '3', '2'], 'two knocks from the retard, the superknock total 3, a range\'s cuts 2: ' + texts.join(' | '));
+        assert.deepStrictEqual(errorsOf(app), [], 'no errors');
+    } finally { app.stop(); rmTree(app.dir); }
+    // an engine unit of another type, read with DME8FF_R's catalog as the closest (an N55's MEVD17): the same identifiers
+    // may mean other things there, so none of these entries, and the knocks from the flag alone
+    const OTHER_DME = '0F1EA0';                        // S55: no catalog of its own, read with DME8FF_R's
+    const mevd = await liveData({ 0x12: ldUnit(OTHER_DME, Object.assign({}, masterVals, { '407F': sk, '5883': [0, 0, 0, 1], '4A36': [0], '554C': [20] })) }, {});
+    try {
+        const all = await mevd.engineTab();
+        const hit = (all || '').match(/.{0,80}(SUPERKNOCK|KNOCK SENSOR SIGNAL|KNOCK REFERENCE).{0,80}/i);
+        assert.ok(all && /Knock control retard/i.test(all) && !hit, 'not on another unit type: ' + (hit ? hit[0] : (all || '').slice(0, 300)));
+        assert.ok(!mevd.link.asked.some((a) => /22 407F|22 5883/.test(a)), 'none of them asked');
+    } finally { mevd.stop(); rmTree(mevd.dir); }
 });
 
 (async () => {

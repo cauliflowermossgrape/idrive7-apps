@@ -24,10 +24,22 @@ a drive is that drive's so far, and each rise after it is added. An engine unit 
 falls back to its live misfire counters, which count over a moving window (they rise and fall back):
 every rise between two readings is added (a fall adds nothing), so misfires that come and go between two
 readings are missed. *Knocks this drive* (Engine unit: Ignition and knock, also on the Engine page) adds
-up every time *Knock detected* goes from *no* to *YES*. The app keeps these totals itself from the readings it takes anyway, so they
+up every knock the same way Redline's knock warning sees one: *Knock detected* going from *no* to *YES*,
+or knock control pulling the ignition 2.25° or more (*Knock control retard (mean)*, identifier 554C, read
+along with it, on the DME8FF engine units: B58, S58 and their V8 pairs). Each start of either counts once.
+The flag is only set for a moment and is seldom caught between two readings, the retard stays a while
+(before 1.2.22 only the flag counted, so Redline could warn while this stayed at 0). The app keeps these totals itself from the readings it takes anyway, so they
 only cover the time the values were being read (on the Engine page, a gauge on screen or the widget):
-nothing is read for them in the background. The knock flag is read a few times a second at best, so a
-knock that comes and goes between two readings is missed; the totals are a lower bound. A new drive
+nothing is read for them in the background. A knock that comes and goes between two readings is still
+missed; the totals are a lower bound.
+
+**Knock sensors and superknock** (issue #344, read only, on the DME8FF engine units only: the same
+identifiers mean other things on older engine units, so they are not listed there). Ignition and knock
+also has each cylinder's *Knock sensor signal* and the *Knock reference level* knock control compares it
+with (V·ms, identifiers 5883 .. 5895 and 4A37 .. 4A3C). *Superknock (pre-ignition)* has the engine unit's
+own count of superknocks over all drives and cylinders (identifier 407F, its total) and how often
+superknock made it cut injection, by engine speed range and load range (4B10 .. 4B22, ranges 1 .. 3).
+These are the engine unit's own counters: nothing is reset. A new drive
 starts them at 0: the trip computer's next trip (a stop to refuel is the same drive), or with the trip
 computer off, each time the car is switched on. *Reset drive totals* on the Engine page (where the
 lists are paged: *Browse*, then press on one of the totals) starts them again. They are the app's own

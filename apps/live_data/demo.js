@@ -33,7 +33,30 @@ const LIVE = {
     0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
     0x5889: () => be(wave(6, 0.97, 1.03) / 0.000244140625, 2),   // lambda, actual and target (x 1/4096)
     0x5816: () => be(1 / 0.000244140625, 2),
+    // knock control's retard (x 0.375 deg): a short pull with each knock, the flag set only at its start
+    0x554C: () => [Date.now() % 15000 < 3000 ? 7 : 0],
+    // superknock record (344 bytes; superknocks over all drives: u32 at byte 240; its temperatures those of a warm engine,
+    // not the 0 that reads -273 deg C) and its injection cuts by rpm / load range
+    0x407F: (e) => {
+        const b = new Array(344).fill(0);
+        b[243] = 2;
+        (e ? e.f : []).forEach((f) => {
+            if (f.u !== '°C') return;
+            const raw = ((/ANSAUG/.test(f.n) ? 32 : 92) - (f.o || 0)) / (f.k || 1), n = f.t === 's16' || f.t === 'u16' ? 2 : 1;
+            be(raw, n).forEach((x, i) => { b[f.at + i] = x; });
+        });
+        return b;
+    },
+    0x4B10: () => be(0, 2), 0x4B11: () => be(1, 2), 0x4B12: () => be(0, 2), 0x4B13: () => be(0, 2), 0x4B14: () => be(1, 2),
+    0x4B15: () => be(0, 2), 0x4B20: () => be(0, 2), 0x4B21: () => be(0, 2), 0x4B22: () => be(0, 2),
 };
+// each cylinder's knock signal and knock control's reference level for it (V.ms, x 0.05 / 65536)
+['5883', '5885', '5886', '5888', '5894', '5895'].forEach((did, i) => {
+    LIVE[parseInt(did, 16)] = () => be(wave(3 + i * 0.4, 0.6, 1.4) * 65536 / 0.05, 4);
+});
+['4A37', '4A38', '4A39', '4A3A', '4A3B', '4A3C'].forEach((did, i) => {
+    LIVE[parseInt(did, 16)] = () => be((1.1 + i * 0.03) * 65536 / 0.05, 4);
+});
 // the demo drive's totals so far (main.js "this drive"), until they are reset: identifier -> count
 const DRIVE = { '4B30': 9, '4B24': 2, '4B32': 1, '4A36': 4 };
 // OBD service 01 PID -> data bytes
@@ -102,7 +125,7 @@ function reply(addr, sid, id, need, e) {
         if ((id >> 8) === 0xF6) return [0x7F, 0x22, 0x31];        // no misfire monitors: this drive's misfires added up
         if (id === 0xF18A) return head.concat(ascii(addr === 0x12 ? 'BOSCH' : 'BMW'));
         if (id >= 0xF180 && id <= 0xF19F) return head.concat(ascii('DEMO-' + addr.toString(16).toUpperCase() + '-' + id.toString(16).toUpperCase()));
-        if (addr === 0x12 && LIVE[id]) return head.concat(LIVE[id]());
+        if (addr === 0x12 && LIVE[id]) return head.concat(LIVE[id](e));
         const good = addr === 0x12 ? believable(id, e) : null;
         if (good) return head.concat(good);
         if (addr !== 0x12 || !e || hash(id) % 3 === 0 || e.f.some((f) => f.u === undefined && f.t !== 'hex' && f.t !== 'str')) return [0x7F, 0x22, 0x31];
