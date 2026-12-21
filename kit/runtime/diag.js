@@ -12,14 +12,9 @@
  * A functional (0xDF) request gets one reply per ECU; BMW collects them until
  * nothing arrives for a while. 0x7F xx 0x78 = "response pending" (wait longer).
  *
- * Sleep guard: once the head unit has said nobody is using it (its power mode off and on its way to sleep: every
- * *_USER_OFF mode, sleep delay, power down) or the car itself has said the customer is not in it (locked and left:
- * its state 1-3 in the state field, never guessed from anything else; kit/runtime/condition.js), for
- * PARKED_GRACE_MS, nothing is sent. The screen on for someone, someone in the car, the ignition on, diagnosis or the
- * engine running: everything goes as before (the screen switched off with the ignition on, the car's state 7 and up,
- * doesn't stop anything); neither said (an older unit, a car that sends neither): as before too. physical() answers null (no reply), functional() no replies. Requests to a car
- * going to sleep keep it awake (the body module's sleep errors, the standby current over its limit), so this holds
- * for every app, whatever its own checks; the grace lets an app hand back what it holds (lights) as the car parks.
+ * Diagnostic requests can keep the car awake. Allow a minute to hand back control (e.g. lights) when the car
+ * reports it is parked or the head unit turns off. The screen may be off while driving, but once the head unit
+ * reports sleep or power down the last ignition reading can be stale. With neither signal, keep the link usable.
  */
 const EventEmitter = require('events');
 const { watchCondition, isParked, watchPower } = require('./condition');
@@ -58,6 +53,7 @@ class Diag extends EventEmitter {
         this.busy = 0;
         this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
         this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
+        this.sleeping = false;
         this.parkedHeld = 0;          // requests not sent for either
         this.ignitionUntil = 0;       // the ignition counts as on until then (Infinity: on; an unavailable state: 3 s)
         this.stateSeen = false;       // the car's state logged once
@@ -66,9 +62,8 @@ class Diag extends EventEmitter {
     /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
     parked() {
         const now = Date.now();
-        // (the screen switched off while the ignition is on or the car is driven doesn't count: state 7 and up)
-        const ignition = now < this.ignitionUntil;
-        return (!!this.offSince && !ignition && now - this.offSince >= PARKED_GRACE_MS) || (!!this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS);
+        if (this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS) return true;
+        return !!this.offSince && now - this.offSince >= PARKED_GRACE_MS && (this.sleeping || now >= this.ignitionUntil);
     }
 
     _held() {
@@ -90,11 +85,12 @@ class Diag extends EventEmitter {
             if (p && !this.parkedSince) this.parkedSince = Date.now();
             else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
         }, { strict: true });
-        watchPower(this.signals, this.log, (on, raw) => {
-            if (!this.powerSeen) { this.powerSeen = true; this.log.info('diagnostics: sleep guard: the head unit ' + raw); }
+        watchPower(this.signals, this.log, (on, raw, sleeping) => {
+            this.sleeping = sleeping;
+            this.log.info('diagnostics: sleep guard: the head unit ' + raw);
             if (!on && !this.offSince) this.offSince = Date.now();
             else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
-        });
+        }, { distinguishSleep: true });
         try {
             this.p = await this.signals.proxy(IFACE, INSTANCE);
             await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
@@ -140,6 +136,7 @@ class Diag extends EventEmitter {
             this.busy++;
             if (this.busyLog) this.log.info('transport busy (' + verdict + '), retrying');
             await new Promise((res) => setTimeout(res, retryBaseMs * (attempt + 1)));
+            if (this.parked()) return verdict;
         }
     }
 
