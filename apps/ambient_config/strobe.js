@@ -8,7 +8,7 @@
  *   cornering light left / right, front fog, indicators, brake, reverse ...) and the body controller switches it off
  *   again by itself after the time. One request is one flash, as bright as the car makes that light, timed by the car:
  *   the flash stays short however slowly the requests come (one about every 200 ms). Read with 22 D542.
- *   BCP_SP21 (22 D542 33 bytes ending FD FD FD): the high beam only, with the car standing still. Its timed high beam
+ *   BCP_SP21 (22 D542 33 bytes ending FD FD FD): the high beam only, as the others' (while driving too). Its timed high beam
  *   is a request of its own next to the driver's: a high beam the driver has on stays on through a flash and after
  *   it, time 0 ends only the flash. Its other functions are not used.
  *
@@ -135,7 +135,7 @@ class Strobe extends EventEmitter {
     constructor(o) {
         super();
         this.diag = o.diag; this.log = o.log;
-        this.allowed = o.allowed || (() => 'not set up');        // allowed('strobe' | 'show' | 'learn' | 'parked'): null, may run; else why not
+        this.allowed = o.allowed || (() => 'not set up');        // allowed('strobe' | 'show' | 'learn'): null, may run; else why not
         this.now = o.now || Date.now;
         this.sleep = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.learned = Array.isArray(o.channels) && o.channels.length ? o.channels : null;   // [{ ch, cur, pwm }]
@@ -203,7 +203,7 @@ class Strobe extends EventEmitter {
         if (r.length === 33 && reserves(r)) {
             this.fnAt = at; this.only = SP21_FNS;
             this.kind = 'fn'; this.sides = [at];
-            this.log.info('strobe: body controller light functions at ' + hex([at]) + ' (BCP_SP21: high beam, standing still; 22 D542 ' + hex(r.slice(3, 9)) + ')');
+            this.log.info('strobe: body controller light functions at ' + hex([at]) + ' (BCP_SP21: high beam; 22 D542 ' + hex(r.slice(3, 9)) + ')');
             this.emit('change');
             return 'fn';
         }
@@ -440,8 +440,8 @@ class Strobe extends EventEmitter {
         await this._ask(BDC, 0x10, [0x01]);
     }
 
-    /** What the gate is asked for a run: a BCP_SP21's only with the car standing still. */
-    _gate(what) { return this.allowed(this.only ? 'parked' : what); }
+    /** What the gate is asked for a run (the same on every body controller). */
+    _gate(what) { return this.allowed(what); }
 
     /** One light function on for ticks x 10 ms (0: off). */
     async _fn(name, ticks) {
@@ -830,12 +830,10 @@ class Strobe extends EventEmitter {
 
 /*
  * Whether the strobe and the light show may run now: switched on in the settings and someone in the car; the light show
- * (every headlight LED against all dark) also only with the car standing still. The high beam strobe may run while driving,
- * except on a BCP_SP21 ('parked': a fresh valid speed of 0, standstill.js).
- *   gateChecks({ setting, away, moving, still }) -> [[label, ok, why, only], ...]   (only: the check is for that one alone)
- *   gateWhy(checks, what) -> null (what - 'strobe', 'show', 'learn', 'parked' - may run) | why not
+ * (every headlight LED against all dark) also only with the car standing still. The high beam strobe may run while driving.
+ *   gateChecks({ setting, away, moving }) -> [[label, ok, why, only], ...]   (only: the check is for that one alone)
+ *   gateWhy(checks, what) -> null (what - 'strobe', 'show', 'learn' - may run) | why not
  * moving: kit/parked.js's moving() - a speed over 3 km/h, and quiet after driving counts as moving until a speed is read again.
- * still: standstill.js stopped().
  */
 function gateChecks(o) {
     return [
@@ -843,8 +841,6 @@ function gateChecks(o) {
         ['Someone in the car', !o.away],
         ['The car standing still (light show)', !o.moving, null, 'show'],
         ['The car standing still (sequence)', !o.moving, null, 'sequence'],
-        // a BCP_SP21's strobe (strobe.js _gate)
-        ['The car standing still', o.still === true, null, 'parked'],
         // Stealth (lamps.js): its own setting, and the car known to stand still (no speed yet is no)
         ['Stealth switched on in the settings', o.stealth === true, null, 'stealth'],
         ['The car standing still (Stealth)', o.moving === false, null, 'stealth'],

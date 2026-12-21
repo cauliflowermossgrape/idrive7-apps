@@ -179,15 +179,15 @@ async function routing() {
         for (const o of [{ pattern: 'police' }, { pattern: 'both' }, { pattern: 'both', lights: 'high' }, undefined]) {
             asked.length = 0;
             await checkRun(at, () => l.start(o));
-            assert(asked.length >= 2 && asked.every((w) => w === 'parked'), JSON.stringify(asked));
+            assert(asked.length >= 2 && asked.every((w) => w === 'strobe'), JSON.stringify(asked));
         }
         fail = null;
-        blocked = 'the car standing still: no';
+        blocked = 'nobody in the car';
         time += 600000;
         sent = [];
         await l.start({ pattern: 'police' });
         assert.deepStrictEqual(sent, []);
-        assert(/standing still/.test(l.note));
+        assert(/nobody in the car/.test(l.note));
         blocked = null;
     }
     mask = false;
