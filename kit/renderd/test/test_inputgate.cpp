@@ -156,6 +156,14 @@ int main()
     ok(knob(0x8003) == 0x8001, "knob held a third time: no turn, the HMI stays");
     knob_gate(false);
     ok(knob(0x8003) == 0x8001, "knob released with no turn in between: the HMI stays");
+    // the HMI re-centres the knob between the release and the next turn (a BACK that changes the screen): the
+    // controller counts on from 0x7fff, and the first turn is one detent on from there, no jump back
+    knob_gate(true);
+    ok(knob(0x8008) == 0x8001, "knob held, turned on");
+    knob_gate(false);
+    { std::lock_guard<std::mutex> lk(g_mu); recentred(); }
+    ok(knob(0x8000) == 0x8000, "re-centred after the release: the first turn one detent on from the middle");
+    ok(knob(0x8001) == 0x8001, "and the next");
     knob_gate(false);
 
     ok(strstr(mgu_inputgate_wheel, "mgu-inputgate-wheel:") == mgu_inputgate_wheel, "the marker renderers look for");

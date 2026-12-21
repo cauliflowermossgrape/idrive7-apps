@@ -1,5 +1,9 @@
 # mgu-render changelog
 
+## Controller gate 1.3.1 (mgu-inputgate; mgu-renderd 2.1.20 unchanged)
+
+- The first knob turn after an app lets go of the controller reaches the HMI (JuMalIO, #351). When the hold ended, the gate took the new offset from the event it was looking at, whose position already held that first turn, so the HMI saw no step and the turn was lost. It now carries on from where the knob stood before that event. When the HMI re-centres the knob between the release and the next turn (a BACK that changes the screen), the controller counts on from the middle too, and the gate does the same, so that turn is one detent on, not a jump back by the turns made in the app. Unit tests on fake notifications (`test/test_inputgate.cpp`, 28 checks); not yet tried in a car. Store tool `mgu-inputgate` 1.3.1 (a new version also clears the boot guard's count).
+
 ## idrive7-apps mgu-renderd 2.1.20
 
 - The steering wheel's menu button and right roller for an app's own menu on the HUD (idea: WoodyCode23, discussion #190; our own implementation). Controller gate 1.3.0 has a second, separate gate: while `/run/mgu-renderd/wheelgate` is fresh, the HMI gets SteeringWheelPushButton (0xb505) without the menu button (0x8005), the roller's steps (0x8007: 127) and its press (0x8008), so the car's own list stays shut; "signal invalid", and the phone, voice, volume and skip buttons, pass as they are. The renderer keeps the file fresh while a connected app repeats the new `X_WHEEL 1` (shown or not), and lets go 1.5 s after the last one, at `X_WHEEL 0`, or when the app's connection ends; the HMI has the wheel back 0.7 s later. Cap 64 in X_READY when the HMI's gate carries `mgu-inputgate-wheel:`. The kit's `ctx.wheel` (hold, onInput, available). Unit tests on fake notifications (`test/test_inputgate.cpp`); not yet tried in a car. Store tool `mgu-inputgate` 1.3.0 (a new version also clears the boot guard's count).

@@ -220,6 +220,8 @@ void recentred()
     g_offset = 0;
     g_hmi_pos = KNOB_MID;
     g_have_pos = true;
+    g_real_pos = KNOB_MID;          // the controller counts on from the middle too: the next turn carries on from there
+    g_have_real = true;
 }
 
 void filter(const std::shared_ptr<vsomeip::message> &msg)
