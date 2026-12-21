@@ -142,6 +142,7 @@ function stealthWhy(l) {
 function playWhy(l) {
     if (!l || !l.kind) return (l && l.unverified) || 'no lamp control found yet';
     if (l.kind !== 'fn') return 'a sequence needs the body controller\'s light functions; this car has ' + l.kindName + ' (the Strobe tab\'s light show works there)';
+    if (l.only) return 'not with this car\'s body controller';
     return null;
 }
 
