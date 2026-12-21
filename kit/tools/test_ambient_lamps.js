@@ -82,7 +82,8 @@ async function routing() {
             return [0x6E, 0xD5, 0x42];
         },
     };
-    const l = new Lamps({ diag, log: { info() {} }, allowed: () => blocked, now: () => time, sleep: async (ms) => { time += ms; } });
+    const asked = [];
+    const l = new Lamps({ diag, log: { info() {} }, allowed: (what) => { asked.push(what); return blocked; }, now: () => time, sleep: async (ms) => { time += ms; } });
     const checkRun = async (at, run) => {
         time += 600000;
         sent = [];
@@ -157,17 +158,44 @@ async function routing() {
     assert(sent.every((r) => r[1] === 0x22));
     const fn = (n) => [0x62, 0xD5, 0x42].concat(new Array(n - 6).fill(0), [0xFD, 0xFD, 0xFD]);
     for (primary of [fn(22), fn(35)]) assert.strictEqual(await l.find(), 'fn');
+    // BCP_SP21: the high beam alone, asked of the gate as a parked run; no headlight unit asked
+    mask = true;
     for (const at of [0x10, 0x40]) {
         primary = at === 0x40 ? fn(33) : null;
         gateway = fn(33);
         sent = [];
-        assert.strictEqual(await l.find(), null);
+        assert.strictEqual(await l.find(), 'fn');
         assert.strictEqual(l.fnAt, at);
-        assert(/unverified/.test(playWhy(l)));
+        assert.deepStrictEqual(l.only, ['high']);
+        assert.strictEqual(l.mask, null);
+        assert(sent.every((r) => r[1] === 0x22 && r[2] === 0xD5));
+        assert(playWhy(l));
+        sent = [];
         await l.start({ pattern: 'alternate' });
         await l.show();
         await l.play([['high', 'cornL', 'cornR']]);
-        assert(sent.every((r) => r[1] === 0x22 && r[2] === 0xD5));
+        assert.deepStrictEqual(sent, []);
+        fail = 'stop';
+        for (const o of [{ pattern: 'police' }, { pattern: 'both' }, { pattern: 'both', lights: 'high' }, undefined]) {
+            asked.length = 0;
+            await checkRun(at, () => l.start(o));
+            assert(asked.length >= 2 && asked.every((w) => w === 'parked'), JSON.stringify(asked));
+        }
+        fail = null;
+        blocked = 'the car standing still: no';
+        time += 600000;
+        sent = [];
+        await l.start({ pattern: 'police' });
+        assert.deepStrictEqual(sent, []);
+        assert(/standing still/.test(l.note));
+        blocked = null;
+    }
+    mask = false;
+    for (const n of [32, 34]) {
+        primary = null; gateway = fn(n);
+        assert.strictEqual(await l.find(), null);
+        assert(/unverified/.test(playWhy(l)));
+        assert.strictEqual(l.fnAt, null);
     }
     primary = fn(33); primary[32] = 0;
     assert.strictEqual(await l.find(), null);

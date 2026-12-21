@@ -35,6 +35,7 @@ const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
 const { Lever, beamOf, pullsOf, holdOf, HOLDS } = require('./lever');
 const Parked = require('./kit/parked');
+const Standstill = require('./standstill');
 const { t: translate } = require('./kit/i18n');
 const { legendMark } = require('./cabin');
 const { drawCarView, MAX_PITCH, MAX_ROLL } = require('./carview');
@@ -101,10 +102,16 @@ function policeLook(burst, on, order) {
     return side + ', then ' + between + ' dark';
 }
 
+/* The Strobe page's pattern: police unless another is chosen; In turn needs more than a high beam only controller. */
+function strobePattern(settings, strobe) {
+    const p = settings.get('strobePattern');
+    return ['both', 'alternate', 'police'].indexOf(p) < 0 || (p === 'alternate' && strobe && strobe.only) ? 'police' : p;
+}
+
 /* The strobe's options as the Strobe page has them (its buttons' settings), for its Start and the flasher lever. */
 function strobeOptions(settings, strobe) {
     const cyc = (key, vals, def) => { const v = String(settings.get(key) || def); return vals.indexOf(v) >= 0 ? v : def; };
-    const pattern = ['both', 'alternate', 'police'].indexOf(settings.get('strobePattern')) >= 0 ? settings.get('strobePattern') : 'police';
+    const pattern = strobePattern(settings, strobe);
     const o = { lights: strobe && strobe.patterns && settings.get('strobeLights') === 'high' ? 'high' : 'all', pattern,
         rate: settings.get('strobeRate') || 'normal', burst: cyc('policeBurst', ['1', '2', '3', '4'], '2'),
         flashMs: cyc('strobeFlashMs', ['50', '60', '80', '100', '150'], '60'), order: cyc('policeOrder', ['lbr', 'lrb', 'lr'], 'lbr') };
@@ -249,10 +256,12 @@ async function background(bg) {
     others.on('change', besideComfort);
     besideComfort();
     // the high beam strobe and the light show (strobe.js): only for use on private property, behind its setting,
-    // with someone in the car; the light show also with the car standing still (kit/parked.js, checked again on every
-    // step: it stops when the car moves off); why not, or null
+    // with someone in the car; the light show also with the car standing still (kit/parked.js), a run on a BCP_SP21 with a
+    // fresh valid speed of 0 (standstill.js); checked again on every step, it stops when that ends; why not, or null
     const parked = Parked.watch(bg, log);
-    const checks = () => gateChecks({ setting: settings.get('strobe') === true, stealth: settings.get('stealth') === true, away: control._away, moving: parked.moving() });
+    const standstill = Standstill.watch(bg, log);
+    const checks = () => gateChecks({ setting: settings.get('strobe') === true, stealth: settings.get('stealth') === true, away: control._away,
+        moving: parked.moving(), still: standstill.stopped() });
     // Stop all (kit/panic.js) from any app: nothing new starts until it ends
     let panicked = false;
     const gate = (what) => (panicked ? 'Stopped by Stop all' : gateWhy(checks(), what));
@@ -303,8 +312,8 @@ async function background(bg) {
                     leverRun = false; lever.flashEnd(t);
                 }
                 if (!lever.beam(on, t)) return;
-                // (while driving only with its setting, for private property)
-                const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
+                // (while driving only with its setting, for private property; a BCP_SP21 never)
+                const parkedOk = strobe.only ? gate('parked') === null : parked.moving() === false || settings.get('strobeLeverDriving') === true;
                 if (settings.get('strobeLever') !== true || !strobe.kind || strobe.running || gate('strobe') !== null || !parkedOk) return;
                 lever.cool(t);
                 log.info('strobe: started with the flasher lever');
@@ -594,7 +603,9 @@ mgu.run({
                 : strobe.unverified || 'Looking for the headlights\' lamp control...';
             cv.text(kindText, 44, 112, 18, t.dim);
             // (three checks in the room two had: 26 px apart, the warning and the note under them)
-            checks().filter((c) => !c[3] || c[3] === 'show').forEach(([label, ok, why], i) => {
+            // (a high beam only controller: its standing still check in place of the light show's)
+            const shown = strobe && strobe.only ? 'parked' : 'show';
+            checks().filter((c) => !c[3] || c[3] === shown).forEach(([label, ok, why], i) => {
                 const y = 140 + i * 26;
                 cv.arc(52, y - 6, 0, 7, 0, 360, ok ? '#2fd27a' : t.crit);
                 cv.text(label + (!ok && why ? ' · ' + why : ''), 70, y, 20, ok ? t.text : t.dim);
@@ -605,7 +616,7 @@ mgu.run({
             G.button(cv, t, 520, 190, 220, 42, lever ? 'Lever start: On' : 'Lever start: Off', () => { settings.set('strobeLever', !lever); return redraw(); },
                 { primary: lever, key: 'strobe-lever', busy: !strobe });
             if (strobe && strobe.note) cv.text(strobe.note, 44, 248, 18, strobe.noteType === 'warn' ? t.warn : t.dim);
-            const pat = ['both', 'alternate', 'police'].indexOf(settings.get('strobePattern')) >= 0 ? settings.get('strobePattern') : 'police';
+            const pat = strobePattern(settings, strobe);
             const rate = settings.get('strobeRate') || 'normal';
             // the headlight units can flash every front light; the body controller only the high beams
             const lights = strobe && strobe.patterns && settings.get('strobeLights') === 'high' ? 'high' : 'all';
@@ -632,10 +643,13 @@ mgu.run({
                     }, { primary: mine, key: 'look-' + ms });
                 });
             } else if (strobe && strobe.patterns) {
-                cv.text('Lights', 44, 274, 18, t.dim);
-                [['all', 'All lights'], ['high', 'High beam']].forEach(([k, n], i) => {
-                    G.button(cv, t, 44 + i * 236, 284, 224, 42, n, () => { settings.set('strobeLights', k); return redraw(); }, { primary: lights === k, key: 'lights-' + k });
-                });
+                // (a high beam only controller has nothing to choose)
+                if (!strobe.only) {
+                    cv.text('Lights', 44, 274, 18, t.dim);
+                    [['all', 'All lights'], ['high', 'High beam']].forEach(([k, n], i) => {
+                        G.button(cv, t, 44 + i * 236, 284, 224, 42, n, () => { settings.set('strobeLights', k); return redraw(); }, { primary: lights === k, key: 'lights-' + k });
+                    });
+                }
                 // the body controller's flashes take their length for every pattern, not only police (issue #157)
                 if (strobe.kind === 'fn') {
                     cv.text('How long each flash is lit', 520, 274, 18, t.dim);
@@ -652,7 +666,7 @@ mgu.run({
             }
             cv.text('Pattern', 44, 346, 18, t.dim);
             // police: one headlight, then the other, the fastest there is (headlight units only)
-            const pats = [['police', 'Police'], ['both', 'Strobe'], ['alternate', 'In turn']].filter(([k]) => k !== 'police' || (strobe && strobe.patterns));
+            const pats = [['police', 'Police'], ['both', 'Strobe'], ['alternate', 'In turn']].filter(([k]) => (k !== 'police' || (strobe && strobe.patterns)) && !(k === 'alternate' && strobe && strobe.only));
             pats.forEach(([k, n], i) => {
                 G.button(cv, t, 44 + i * 150, 356, 140, 42, n, () => { settings.set('strobePattern', k); return redraw(); }, { primary: pat === k, key: 'pat-' + k });
             });
@@ -687,7 +701,8 @@ mgu.run({
             }, { primary: on, key: 'strobe-go', confirm: !on, busy: !strobe || !strobe.kind || (!!strobe.running && strobe.running !== 'strobe') });
 
             G.panel(cv, t, 776, 44, 800, 468, 'Light show');
-            (strobe && strobe.kind === 'fn' ? ['Every outside light flashes in turn for 15 s: high beam,', 'cornering, fog, indicators, brake, reverse and more.']
+            (strobe && strobe.only ? ['Not with this car\'s body controller.']
+                : strobe && strobe.kind === 'fn' ? ['Every outside light flashes in turn for 15 s: high beam,', 'cornering, fog, indicators, brake, reverse and more.']
                 : strobe && strobe.head ? ['The headlights flash fully on and dark, left and right in', 'turn, for 15 s.']
                 : ['Every lamp output flashes for 15 s, run by the body controller', 'itself (BDC_G11 and BDC_G05).']).forEach((l, i) => cv.text(l, 796, 112 + i * 26, 18, t.dim));
             cv.text('Only for use on private property.', 796, 190, 20, t.warn, { font: 'bold' });
@@ -705,7 +720,7 @@ mgu.run({
             G.button(cv, t, 1336, 426, 220, 48, showing ? 'Stop' : 'Start show', () => {
                 if (showing) strobe.stop(); else strobe.show({ rate: srate }).catch((e) => log.warn('light show: ' + e));
                 return redraw();
-            }, { primary: showing, key: 'show-go', confirm: !showing, busy: !strobe || !strobe.kind || (!!strobe.running && strobe.running !== 'show') });
+            }, { primary: showing, key: 'show-go', confirm: !showing, busy: !strobe || !strobe.kind || !!strobe.only || (!!strobe.running && strobe.running !== 'show') });
         }
 
         /*
