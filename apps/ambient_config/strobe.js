@@ -60,8 +60,9 @@ const HEAD = {
 const FLM2_SECS = 2;
 // how long find() keeps asking for the body controller's light functions while the transport is crowded (#218)
 const FN_PATIENCE_MS = 30000;                                 // FLM02: a channel set lasts this long, renewed by each flash
-// a read's length: 3 + per channel 2 bytes (current / 10 mA, PWM %) or the kind's stride
-const readLen = (h) => 3 + (h.stride || 2) * h.n;
+const reply = (r, did) => r && r[0] === 0x62 && r[1] === did[0] && r[2] === did[1];
+// D631 and D6DB are shared by units with different channel counts and control requests.
+const headReply = (r, h) => reply(r, h.read) && r.length === 3 + (h.stride || 2) * h.n;
 const KINDS = {
     bdc: { name: 'BDC', status: [0x45, 0x00], control: [0x45, 0x01], first: 1 },
     g05: { name: 'BDC_G05', status: [0xE3, 0xB9], control: [0xE3, 0xB5], first: 1 },
@@ -69,6 +70,10 @@ const KINDS = {
 const CHANNELS = [0x30, 0x00];
 // the body controller's light functions (TAB_LAMPEN_FUNKTION, the same numbers in BDC, BDC_G11, BDC_G05)
 const FN = [0xD5, 0x42];
+const reserves = (r) => r.slice(-3).every((b) => b === 0xFD);
+// E3B9 is shared with the 47-byte BCP report, whose output assignments differ.
+const outputReply = (r, kind) => reply(r, KINDS[kind].status) &&
+    (kind === 'g05' ? r.length === 68 : r.length >= 3 + KINDS.bdc.first + FL_R);
 const F = { high: 0x05, indL: 0x06, indR: 0x07, fog: 0x08, cornL: 0x09, cornR: 0x0A, brake: 0x0C, ess: 0x0D, rearFog: 0x0E,
     reverse: 0x0F, parkL: 0x10, parkR: 0x11 };
 // a flash's length (10 ms) and the least time from one flash to the next, by rate; never more than 150 ms lit, so
@@ -130,21 +135,21 @@ class Strobe extends EventEmitter {
         this.now = o.now || Date.now;
         this.sleep = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.learned = Array.isArray(o.channels) && o.channels.length ? o.channels : null;   // [{ ch, cur, pwm }]
-        this.kind = null; this.sides = [];
+        this.kind = null; this.sides = []; this.fnAt = null;
+        this.headKind = null; this.headSides = [];
         this.running = null; this.note = null; this.noteType = 'dim'; this._stop = false;
         this.hold = o.hold || null;              // hold(on) -> Promise: the app's other writes to the body controller
         this._starting = false;
-        this.fnAt = BDC;                         // where the light functions answered: the body controller, or 0x10 (#347)
     }
 
     /** fn() run with the app's other writes to the body controller held (hold), let go when it has ended. */
     async _held(fn) {
-        if (this.running || this._starting) return null;
+        if (this.running || this._starting || this._finding) return null;
         if (!this.hold) return fn();
-        this._starting = true;
+        this._starting = true; this._stop = false;
         try { await this.hold(true); } catch (e) { this.log.warn('strobe: hold: ' + (e && e.message || e)); }
         this._starting = false;
-        try { return await fn(); } finally {
+        try { if (!this._stop) return await fn(); } finally {
             try { await this.hold(false); } catch (e) { this.log.warn('strobe: hold: ' + (e && e.message || e)); }
         }
     }
@@ -153,7 +158,7 @@ class Strobe extends EventEmitter {
 
     async _ask(target, sid, data, timeoutMs) {
         try {
-            const did = sid === 0x10 || sid === 0x3E ? null : sid === 0x31 ? data.slice(0, 3) : data.slice(0, 2);
+            const did = sid === 0x3E ? null : data.slice(0, sid === 0x31 ? 3 : 2);
             const ok = (u) => (u[0] === sid + 0x40 && (!did || did.every((b, i) => u[i + 1] === b))) || (u[0] === 0x7F && u[1] === sid);
             this.failed = null;
             return await this.diag.physical(target, sid, data, timeoutMs || 1500, ok, { retryBaseMs: 20, maxRetries: 6 });
@@ -177,37 +182,53 @@ class Strobe extends EventEmitter {
      * through to a way that doesn't drive its lamps. So: asked again for up to FN_PATIENCE_MS while it gets no
      * answer or a "busy" refusal (7F 22 21 / 78); an answer either way (62, or 7F with another code) ends it.
      */
-    async _probeFn(patienceMs) {
+    async _probeFn(patienceMs, target = BDC) {
         const until = this.now() + patienceMs;
         let r = null;
         do {
-            r = await this._probe(BDC, 0x22, FN, 4000);
+            r = await this._probe(target, 0x22, FN, 4000);
             if (r && !(r[0] === 0x7F && (r[2] === 0x21 || r[2] === 0x78))) return r;
             await this.sleep(1000);
         } while (this.now() < until);
-        this.log.info('strobe: body controller light functions unanswered for ' + Math.round(patienceMs / 1000) + ' s');
+        this.log.info('strobe: body controller light functions at ' + hex([target]) + ' unanswered for ' + Math.round(patienceMs / 1000) + ' s');
         return null;
     }
 
-    _useFn(r) {
-        this.kind = 'fn'; this.sides = [this.fnAt];
-        this.log.info('strobe: body controller light functions' + (this.fnAt !== BDC ? ' at ' + hex([this.fnAt]) : '') + ' (22 D542 ' + hex(r.slice(3, 9)) + ')'
+    async _useFn(r, at) {
+        // BDC_G11, BDC and BDC_G05 use the known timed functions. A BCP_SP21 status has
+        // different slots (no separate cornering lights) and establishes no write capability.
+        if (r.length !== 22 && r.length !== 23 && !(r.length === 35 && reserves(r))) {
+            const sp21 = r.length === 33 && reserves(r);
+            if (sp21) this.fnAt = at;
+            this.unverified = 'Controller detected, lamp control unverified';
+            this.log.info('strobe: ' + this.unverified + ' (D542 at ' + hex([at]) + ', ' + r.length + ' bytes' + (sp21 ? ', BCP_SP21' : '') + ')');
+            this.emit('change');
+            return null;
+        }
+        const kind = await this._headPair(['flm', 'fle']);
+        if (kind) this.mask = { head: HEAD[kind], sides: SIDES };
+        this.fnAt = at;
+        this.kind = 'fn'; this.sides = [at];
+        this.log.info('strobe: body controller light functions' + (at !== BDC ? ' at ' + hex([at]) : '') + ' (22 D542 ' + hex(r.slice(3, 9)) + ')'
             + (this.mask ? ', police with the ' + this.mask.head.name : ''));
         this.emit('change');
         return 'fn';
     }
 
-    /** The headlight units, to hold one side while the other flashes (police); reads only. */
-    async _findMask() {
-        this.mask = null;
-        for (const k of ['flm', 'fle']) {
-            const sides = [];
+    // A positive but mismatched or one-sided report must not select another output driver.
+    async _headPair(kinds, seen) {
+        for (const kind of kinds) {
+            const h = HEAD[kind];
+            const pair = [];
             for (const a of SIDES) {
-                const h = await this._probe(a, 0x22, HEAD[k].read, 3000);
-                if (h && h[0] === 0x62 && h.length >= 3 + 2 * HEAD[k].n) sides.push(a);
+                const r = await this._probe(a, 0x22, h.read, 3000);
+                if (seen) seen.push(kind + '@' + hex([a]) + ' ' + (!r ? 'none' : r[0] === 0x62 ? r.length + ' bytes' : hex(r.slice(0, 3))));
+                pair.push(r);
             }
-            if (sides.length === 2) { this.mask = { head: HEAD[k], sides }; break; }
+            if (pair.every((r) => headReply(r, h))) return kind;
+            if (pair.some((r) => r && r[0] === 0x62)) return false;
         }
+        return null;
     }
 
     get head() { return HEAD[this.kind] || null; }
@@ -217,8 +238,18 @@ class Strobe extends EventEmitter {
     /** Police, all lights / high beam: what this way to the lamps can do. */
     get patterns() { return this.kind === 'fn' || this.head; }
 
-    /** Which way to the lamps (reads only): the headlight units first, then the body controller. */
+    /** One read-only search at a time. A run owns its targets through the last cleanup request. */
     async find() {
+        if (this.running || this._starting) return this.kind;
+        if (this._finding) return this._finding;
+        this.kind = null; this.sides = []; this.mask = null;
+        this.fnAt = null; this.unverified = null; this.fitted = null; this._each = null;
+        this.headKind = null; this.headSides = [];
+        this._finding = this._find();
+        try { return await this._finding; } finally { this._finding = null; }
+    }
+
+    async _find() {
         // at the head unit's start the transport is not there yet: every read would fail and the body controller,
         // asked last, would win on a car whose headlights do the high beam
         if (this.diag.available === false && typeof this.diag.on === 'function') {
@@ -230,54 +261,39 @@ class Strobe extends EventEmitter {
             });
         }
         const first = await this._probeFn(FN_PATIENCE_MS);
-        if (first && first[0] === 0x62) { await this._findMask(); return this._useFn(first); }
-        // no body controller at 0x40 at all (an XM on iDrive 8, #347: its ambient lights take writes at 0x10): the light
-        // functions asked there once (a read)
+        if (reply(first, FN)) return this._useFn(first, BDC);
+        // Some body controllers answer D542 only at the gateway. A definite refusal at 0x40 rules it out.
         if (!first) {
-            const alt = await this._probe(0x10, 0x22, FN, 4000);
+            const alt = await this._probeFn(2000, 0x10);
             this.log.info('strobe: light functions at 10: ' + (alt ? hex(alt.slice(0, 9)) : 'no answer'));
-            if (alt && alt[0] === 0x62) { this.fnAt = 0x10; await this._findMask(); return this._useFn(alt); }
+            if (reply(alt, FN)) return this._useFn(alt, 0x10);
         }
-        const seen = [];                                          // what the headlights answered, for the log
-        // unanswered (not "not supported"): asked once more before settling for another way, the bus has
-        // usually cleared by then
-        const again = async () => {
-            if (first) return false;
+        const seen = [];
+        const head = await this._headPair(['flm', 'fle', 'flm2'], seen);
+        let output = null;
+        if (head === null) {
+            for (const kind of ['bdc', 'g05']) {
+                const r = await this._probe(BDC, 0x22, KINDS[kind].status, 4000);
+                if (outputReply(r, kind)) { output = { kind, r }; break; }
+            }
+        }
+        // Give the preferred controller a last chance after the startup traffic clears.
+        if (!first && (head || output)) {
             const r = await this._probeFn(0);
-            if (!r || r[0] !== 0x62) return false;
-            await this._findMask(); this._useFn(r);
-            return true;
-        };
-        for (const kind of ['flm', 'fle', 'flm2']) {
-            const sides = [];
-            for (const a of SIDES) {
-                const r = await this._probe(a, 0x22, HEAD[kind].read, 3000);
-                seen.push(kind + '@' + hex([a]) + ' ' + (!r ? 'none' : r[0] === 0x62 ? r.length + ' bytes' : hex(r.slice(0, 3))));
-                if (r && r[0] === 0x62 && r.length >= readLen(HEAD[kind])) sides.push(a);
-            }
-            if (sides.length) {
-                if (await again()) return 'fn';
-                this.kind = kind; this.sides = sides;
-                this.log.info('strobe: ' + HEAD[kind].name + ' at ' + sides.map((a) => hex([a])).join(', ')
-                    + (this.high ? ', high beam on channels ' + this.high.map((c) => c.ch).join(', ') : ', high beam channels to learn'));
-                this.emit('change');
-                return kind;
-            }
+            if (reply(r, FN)) return this._useFn(r, BDC);
         }
-        for (const kind of ['bdc', 'g05']) {
-            const r = await this._probe(BDC, 0x22, KINDS[kind].status, 4000);
-            if (r && r[0] === 0x62) {
-                if (await again()) return 'fn';
-                this.kind = kind; this.sides = [BDC];
-                this.log.info('strobe: body controller ' + KINDS[kind].name + ' (high beam ' + this._lamp(r, FL_L) + ' / ' + this._lamp(r, FL_R) + ')');
-                this.emit('change');
-                return kind;
-            }
+        if (head) {
+            this.kind = head; this.sides = SIDES;
+            this.log.info('strobe: ' + this.head.name + ' at ' + SIDES.map((a) => hex([a])).join(', ')
+                + (this.high ? ', high beam on channels ' + this.high.map((c) => c.ch).join(', ') : ', high beam channels to learn'));
+        } else if (output) {
+            this.kind = output.kind; this.sides = [BDC];
+            this.log.info('strobe: body controller ' + this.kindName + ' (high beam ' + this._lamp(output.r, FL_L) + ' / ' + this._lamp(output.r, FL_R) + ')');
+        } else {
+            this.log.info('strobe: no headlight or lamp output control found (headlights: ' + seen.join(', ') + ')');
         }
-        this.kind = null; this.sides = [];
-        this.log.info('strobe: no headlight or lamp output control found (headlights: ' + seen.join(', ') + ')');
         this.emit('change');
-        return null;
+        return this.kind;
     }
 
     // --- headlight units ---
@@ -285,7 +301,7 @@ class Strobe extends EventEmitter {
     /** A side's channels now: [{ cur, pwm }] x n, or null. */
     async _channels(a) {
         const r = await this._ask(a, 0x22, this.head.read, 1500);
-        if (!r || r[0] !== 0x62 || r.length < readLen(this.head)) return null;
+        if (!headReply(r, this.head)) return null;
         const out = [];
         // FLM02: PWM, then the current in mA (as 10 mA steps, like the others)
         if (this.head.stride === 5) for (let i = 0; i < this.head.n; i++) out.push({ cur: Math.round(((r[4 + 5 * i] << 8) | r[5 + 5 * i]) / 10), pwm: r[3 + 5 * i] });
@@ -400,7 +416,7 @@ class Strobe extends EventEmitter {
 
     _lamp(r, el) { const v = r && r[3 + statusIndex(this.kind, el)]; return v === undefined ? null : v; }
 
-    async _status() { const r = await this._ask(BDC, 0x22, KINDS[this.kind].status, 1500); return r && r[0] === 0x62 ? r : null; }
+    async _status() { const r = await this._ask(BDC, 0x22, KINDS[this.kind].status, 1500); return outputReply(r, this.kind) ? r : null; }
 
     async _set(el, on) {
         const r = await this._ask(BDC, 0x2F, KINDS[this.kind].control.concat([STA, el, on ? 1 : 0]));
@@ -463,10 +479,12 @@ class Strobe extends EventEmitter {
         const t0 = this.now(), m = this.mask, H = m.head;
         const phases = POLICE_ORDERS[o && o.order] || POLICE_ORDERS.lbr;
         const burst = Math.max(1, Math.min(4, +(o && o.burst) || POLICE_BURST));
-        const base = {};
-        let step = 0, end = null, held = null;
+        const base = {}, tried = [];
+        let step = 0, end = null, held = null, used = false;
         try {
             for (const a of [this.fnAt].concat(m.sides)) {
+                if (this._stop) return;
+                tried.push(a);
                 const r = await this._ask(a, 0x10, [0x03]);
                 if (!r || r[0] !== 0x50) { end = ['Strobe: ' + hex([a]) + ' refused the diagnostic session', 'warn']; return; }
             }
@@ -475,7 +493,7 @@ class Strobe extends EventEmitter {
             let hotT = this.now();
             for (const a of m.sides) {
                 const r = await this._ask(a, 0x22, H.read, 1500);
-                if (!r || r[0] !== 0x62 || r.length < 3 + 2 * H.n) { end = ['Strobe: no channel reading from the headlight ' + hex([a]), 'warn']; return; }
+                if (!headReply(r, H)) { end = ['Strobe: no channel reading from the headlight ' + hex([a]), 'warn']; return; }
                 base[a] = [];
                 for (let i = 0; i < H.n; i++) base[a].push({ cur: r[3 + 2 * i], pwm: r[4 + 2 * i] });
             }
@@ -492,6 +510,9 @@ class Strobe extends EventEmitter {
                     if (held !== null) await this._ask(held, 0x31, [0x02, 0x30, 0x00]);
                     held = null;
                     if (hold !== null) {
+                        if (this._stop) break;
+                        const blocked = this.allowed(this.running);
+                        if (blocked) { end = ['Strobe stopped: ' + blocked, 'warn']; break; }
                         const r = await this._setChannels(hold, base[hold]);
                         if (r !== true) { end = ['Strobe stopped: refused (' + r + ')', 'warn']; break; }
                         held = hold;
@@ -503,6 +524,7 @@ class Strobe extends EventEmitter {
                     if (stopWhy) { end = ['Strobe stopped: ' + stopWhy, 'warn']; break; }
                     if (this.now() - t0 > ms) { end = ['Strobe done (' + Math.round(ms / 1000) + ' s)', 'dim']; break; }
                     const at = this.now();
+                    used = true;
                     const r = await this._fn('high', flash.on);
                     if (r !== true) { end = ['Strobe stopped: refused (' + r + ')', 'warn']; break; }
                     if (step === 0) this._say('Strobe on · police');
@@ -514,9 +536,9 @@ class Strobe extends EventEmitter {
             if (!end) end = ['Strobe stopped', 'dim'];
         } finally {
             if (held !== null) await this._ask(held, 0x31, [0x02, 0x30, 0x00]);
-            await this._fn('high', 0);
-            for (const a of m.sides) await this._ask(a, 0x10, [0x01]);
-            await this._ask(this.fnAt, 0x10, [0x01]);
+            if (used) await this._fn('high', 0);
+            for (const a of tried.slice(1)) await this._ask(a, 0x10, [0x01]);
+            if (tried.length) await this._ask(tried[0], 0x10, [0x01]);
             this.running = null;
             if (step > 0) this._rest(t0);
             this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + step + ' flashes (police)');
@@ -525,7 +547,7 @@ class Strobe extends EventEmitter {
     }
 
     _why() {
-        if (!this.kind) return 'no headlight or lamp output control found';
+        if (!this.kind) return this.unverified || 'no headlight or lamp output control found';
         if (this.head && !this.high) return 'the high beam\'s channels are not known yet (Learn)';
         return this._resting() || this.allowed('strobe');
     }
@@ -679,7 +701,7 @@ class Strobe extends EventEmitter {
     show(o) { return this._held(() => this._show(o)); }
     async _show(o) {
         if (this.running) return;
-        const why = !this.kind ? 'no headlight or lamp output control found' : this._resting() || this.allowed('show');
+        const why = !this.kind ? this.unverified || 'no headlight or lamp output control found' : this._resting() || this.allowed('show');
         if (why) { this._say('Light show not started: ' + why, 'warn'); return; }
         const s0 = this.now();
         if (this.kind === 'fn') {

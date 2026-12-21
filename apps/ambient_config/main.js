@@ -261,15 +261,15 @@ async function background(bg) {
     const strobe = new Lamps({ diag, log, allowed: gate, channels, hold: (on) => lights.hold('strobe', on) });
     strobe.on('learned', (c) => { try { if (chFile) fs.writeFileSync(chFile, JSON.stringify(c)); } catch (e) { log.warn('strobe: ' + e); } });
     // the headlight units for Stealth (reads only), only with its setting on
-    let headsAsked = false;
-    const findHeads = () => {
-        if (settings.get('strobe') !== true || settings.get('stealth') !== true || headsAsked) return;
-        headsAsked = true;
-        strobe.findHeads().catch((e) => { headsAsked = false; log.warn('stealth: ' + e); });
-    };
-    const findStrobe = () => {
-        if (settings.get('strobe') === true && !strobe.kind) strobe.find().then(findHeads, (e) => log.warn('strobe: ' + e));
-        else findHeads();
+    let finding = false;
+    const findStrobe = async () => {
+        if (finding || settings.get('strobe') !== true) return;
+        finding = true;
+        try {
+            if (!strobe.kind) await strobe.find();
+            if (settings.get('strobe') === true && settings.get('stealth') === true && !strobe.headKind) await strobe.findHeads();
+        } catch (e) { log.warn('strobe: ' + e); }
+        finally { finding = false; }
     };
     findStrobe();
     // the flasher lever (lever.js): three quick pulls while parked (also while driving with strobeLeverDriving, for
@@ -586,7 +586,7 @@ mgu.run({
             G.panel(cv, t, 24, 44, 736, 468, 'Strobe');
             const kindText = !strobe ? 'Not available' : strobe.kind ? 'Lamps: ' + strobe.kindName
                 + (strobe.head ? (strobe.high ? ' · high beam channel ' + strobe.high.map((c) => c.ch).join(', ') : ' · high beam not learned yet') : '')
-                : 'Looking for the headlights\' lamp control...';
+                : strobe.unverified || 'Looking for the headlights\' lamp control...';
             cv.text(kindText, 44, 112, 18, t.dim);
             // (three checks in the room two had: 26 px apart, the warning and the note under them)
             checks().filter((c) => !c[3] || c[3] === 'show').forEach(([label, ok, why], i) => {
