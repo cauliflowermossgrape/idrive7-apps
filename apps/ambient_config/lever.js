@@ -18,6 +18,8 @@
  *   const lv = new Lever({ pulls }); lv.beam(on, t) -> true once for each set of lv.pulls pulls (t: ms); lv.cool(t)
  *   lv.flashing(on, t) -> true once when the lever is held while the strobe flashes; lv.flashEnd(t)
  *   lv.flashSeen() -> what the reads showed while it flashed (for the log), null when nothing was read
+ *   leverLog(log) -> { value(name, raw), pull(ms, count, of), refused(why) }: for the log, what the car's lever signals
+ *   sent (each new value once), each pull read and why a full set of pulls did not start it (#347: a lever that does nothing)
  */
 const ARM_MS = 1000, PULSE_MS = 1500, GAP_MS = 1200, PULLS = 3, COOL_MS = 2000, HOLD_MS = 2000, LEARN_MS = 1000;
 
@@ -93,4 +95,22 @@ class Lever {
     flashEnd(t) { this.run = null; this.onAt = null; this.offAt = null; this.cool(t); }
 }
 
-module.exports = { Lever, beamOf, pullsOf, holdOf, HOLDS, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };
+const LOG_VALUES = 12, LOG_PULLS = 20;
+function leverLog(log) {
+    const seen = {};
+    let pulls = 0;
+    return {
+        value(name, raw) {
+            const of = seen[name] = seen[name] || [], s = JSON.stringify(raw === undefined ? null : raw);
+            if (of.length >= LOG_VALUES || of.indexOf(s) >= 0) return;
+            of.push(s);
+            log.info('flasher lever: the car sends ' + name + ' ' + s);
+        },
+        pull(ms, count, of) {
+            if (pulls++ < LOG_PULLS) log.info('flasher lever: on for ' + ms + ' ms, ' + (count ? 'pull ' + count + ' of ' + of : 'not a quick pull'));
+        },
+        refused(why) { log.info('flasher lever: pulled enough times, not started: ' + why); },
+    };
+}
+
+module.exports = { leverLog, Lever, beamOf, pullsOf, holdOf, HOLDS, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };

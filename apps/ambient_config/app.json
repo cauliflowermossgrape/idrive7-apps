@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.8.28",
+  "version": "2.8.29",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -55,7 +55,8 @@
     },
     "de.bmw.body.Light": {
       "_optional": "the turn signals: that side's lights breathe green",
-      "StatusFunctionsIndicators": "s"
+      "StatusFunctionsIndicators": "s",
+      "LampExterior2": "s"
     },
     "de.bmw.body.DoorsWindowsRoofMirrors": {
       "_optional": "an open door: its lights red",

@@ -33,7 +33,7 @@ const { gateChecks, gateWhy } = require('./strobe');
 const { Lamps, stealthWhy, playWhy } = require('./lamps');
 const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
-const { Lever, beamOf, pullsOf, holdOf, HOLDS } = require('./lever');
+const { Lever, leverLog, beamOf, pullsOf, holdOf, HOLDS } = require('./lever');
 const Parked = require('./kit/parked');
 const { t: translate } = require('./kit/i18n');
 const { legendMark } = require('./cabin');
@@ -225,8 +225,8 @@ async function background(bg) {
     // the turn signals: that side's door lines blink green; an open door: its line red (settings turnGlow, doorRed, both off
     // until switched on)
     // each value the car sends logged once (#330: why a glow doesn't come on), with the settings that show it
-    const turnSeen = [];
-    signals.watch('de.bmw.body.Light', '1', { StatusFunctionsIndicators: (v) => {
+    const turnSeen = [], leverSays = leverLog(log);
+    const lightFields = { StatusFunctionsIndicators: (v) => {
         const raw = v && typeof v === 'object' ? [v.controlIndicateDirection, v.activeFunctionIndicateDirection] : v, side = turnOf(v);
         if (turnSeen.length < 16 && turnSeen.indexOf(String(raw)) < 0) {
             turnSeen.push(String(raw));
@@ -234,7 +234,11 @@ async function background(bg) {
                 + ' (Turn signal glow ' + (settings.get('turnGlow') === true ? 'on' : 'off') + ', Hazard red ' + (settings.get('hazardRed') === true ? 'on' : 'off') + ')');
         }
         control.turn(side);
-    } }, log).then((r) => { if (r && r.error) log.warn('turn signals: ' + r.error); }, (e) => log.warn('turn signals: ' + (e && e.message || e)));
+    } };
+    // the main beam as the light units are told it, for the log only (#347: an XM whose flasher status never comes on), with
+    // Lever start on when the app starts: the same watch, one per interface
+    if (settings.get('strobeLever') === true) lightFields.LampExterior2 = (v) => leverSays.value('main beam', v && v.controlFunctionMainBeam);
+    signals.watch('de.bmw.body.Light', '1', lightFields, log).then((r) => { if (r && r.error) log.warn('turn signals: ' + r.error); }, (e) => log.warn('turn signals: ' + (e && e.message || e)));
     signals.watch('de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => control.doors(doorsOf(v)) }, log)
         .catch((e) => log.warn('doors: ' + (e && e.message || e)));
     settings.onChange((key) => {
@@ -294,7 +298,8 @@ async function background(bg) {
         if (leverWatch || settings.get('strobeLever') !== true) return;
         leverWatch = Promise.resolve(signals.watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
             statusLightStatus: (v) => {
-                const t = Date.now(), on = beamOf(v && v.statusMainBeam_headlightFlasher);
+                const t = Date.now(), raw = v && v.statusMainBeam_headlightFlasher, on = beamOf(raw);
+                leverSays.value('flasher', raw);
                 // while the lights flash the signal follows them: the lever held stops it (however it was started;
                 // stopping needs no checks), and their flashes are no pulls, then or just after
                 if (strobe.running) {
@@ -309,10 +314,14 @@ async function background(bg) {
                         + ' reads, longest on ' + (seen.onMax / 1000).toFixed(1) + ' s, hold needed ' + (seen.hold / 1000).toFixed(1) + ' s');
                     leverRun = false; lever.flashEnd(t);
                 }
-                if (!lever.beam(on, t)) return;
+                const from = lever.onAt, set = lever.beam(on, t);
+                if (on === false && from !== null) leverSays.pull(t - from, set ? lever.pulls : lever.count, lever.pulls);
+                if (!set) return;
                 // (while driving only with its setting, for private property)
                 const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
-                if (settings.get('strobeLever') !== true || !strobe.kind || strobe.running || gate('strobe') !== null || !parkedOk) return;
+                if (settings.get('strobeLever') !== true) return;
+                const why = !strobe.kind ? 'no lamp control found' : gate('strobe') || (parkedOk ? null : 'driving');
+                if (why) { leverSays.refused(why); return; }
                 lever.cool(t);
                 log.info('strobe: started with the flasher lever');
                 strobe.start(strobeOptions(settings, strobe)).catch((e) => log.warn('strobe: ' + e));

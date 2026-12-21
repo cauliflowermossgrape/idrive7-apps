@@ -96,4 +96,14 @@ ok(sh && sh.default === '2000' && sh.options.map((o) => o[0]).join() === '500,10
     ok(lv3.holdMs() === Math.max(ms, 600), ms / 1000 + ' s hold: a long flash of its own (0.2 s) still raises it to three times that (' + lv3.holdMs() + ' ms)');
 });
 ok(new Lever({ hold: '7' }).hold === HOLD_MS && new Lever().hold === HOLD_MS, 'no or a wrong hold: ' + HOLD_MS / 1000 + ' s');
+// the log of what the lever did (#347)
+{
+    const said = [], say = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'lever.js')).leverLog({ info: (m) => said.push(m) });
+    ['AUS', 'AUS', 'EIN', 'AUS', undefined].forEach((v) => say.value('flasher', v));
+    ok(said.length === 3 && /flasher "AUS"/.test(said[0]) && /flasher "EIN"/.test(said[1]) && /flasher null/.test(said[2]), 'each new lever value logged once: ' + said);
+    say.pull(300, 1, 3); say.pull(2500, 0, 3); say.refused('driving');
+    ok(/300 ms, pull 1 of 3/.test(said[3]) && /2500 ms, not a quick pull/.test(said[4]) && /not started: driving/.test(said[5]), 'pulls and why not: ' + said.slice(3));
+    for (let i = 0; i < 100; i++) { say.pull(100, 1, 3); say.value('x', i); }
+    ok(said.length < 45, 'the log stays short: ' + said.length);
+}
 console.log('ambient lever: ' + n + ' checks pass');

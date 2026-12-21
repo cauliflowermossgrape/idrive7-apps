@@ -68,6 +68,16 @@ function modeOf(raw) {
     return { mode: BY_NUMBER[n] || null, phev: PHEV.indexOf(n) >= 0, sub: SUB_BY_NUMBER[n] || null };
 }
 
+/* A status for the log without the fields the car leaves unfilled (they pushed the engine mode out of the line, #347). */
+function filledOf(v) {
+    const out = {};
+    Object.keys(v || {}).forEach((k) => {
+        const x = v[k], n = x && typeof x === 'object' && x.name !== undefined ? x.name : x;
+        if (n !== 'SIGNAL_UNBEFUELLT' && n !== 255) out[k] = n;
+    });
+    return Object.keys(out).length ? JSON.stringify(out) : 'nothing filled';
+}
+
 /* M Setup's engine mode (controlDisplayEngineMode, a name or its wire number) -> 'comfort' | 'sport' | null (Redline's
  * hud.js mSetupEngineModeOf). */
 function mSetupModeOf(raw) {
@@ -300,7 +310,7 @@ class Ambient extends EventEmitter {
         // each new M Drive value logged once, known or not (#347: an XM's M1 / M2 not seen yet)
         const key = JSON.stringify(v);
         this._mSeen = this._mSeen || [];
-        if (this._mSeen.length < 20 && this._mSeen.indexOf(key) < 0) { this._mSeen.push(key); this.log.info('ambient: the car sends M Drive ' + key.slice(0, 300)); }
+        if (this._mSeen.length < 20 && this._mSeen.indexOf(key) < 0) { this._mSeen.push(key); this.log.info('ambient: the car sends M Drive ' + filledOf(v).slice(0, 600)); }
         const sub = value === 3 || value === '3' || value === 'SPORT_PLUS' ? 'sportPlus' : null;
         if (!m) return;
         this._sawSub(sub);
