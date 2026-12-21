@@ -189,6 +189,10 @@ class Ambient extends EventEmitter {
     mSetup(v) {
         const raw = v && v.controlDisplayEngineMode, m = mSetupModeOf(raw);
         const value = raw && typeof raw === 'object' ? (raw.name === undefined ? raw.value : raw.name) : raw;
+        // each new M Drive value logged once, known or not (#347: an XM's M1 / M2 not seen yet)
+        const key = JSON.stringify(v);
+        this._mSeen = this._mSeen || [];
+        if (this._mSeen.length < 20 && this._mSeen.indexOf(key) < 0) { this._mSeen.push(key); this.log.info('ambient: the car sends M Drive ' + key.slice(0, 300)); }
         const sub = value === 3 || value === '3' || value === 'SPORT_PLUS' ? 'sportPlus' : null;
         if (!m) return;
         this._sawSub(sub);

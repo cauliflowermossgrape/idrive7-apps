@@ -134,6 +134,7 @@ class Strobe extends EventEmitter {
         this.running = null; this.note = null; this.noteType = 'dim'; this._stop = false;
         this.hold = o.hold || null;              // hold(on) -> Promise: the app's other writes to the body controller
         this._starting = false;
+        this.fnAt = BDC;                         // where the light functions answered: the body controller, or 0x10 (#347)
     }
 
     /** fn() run with the app's other writes to the body controller held (hold), let go when it has ended. */
@@ -189,8 +190,8 @@ class Strobe extends EventEmitter {
     }
 
     _useFn(r) {
-        this.kind = 'fn'; this.sides = [BDC];
-        this.log.info('strobe: body controller light functions (22 D542 ' + hex(r.slice(3, 9)) + ')'
+        this.kind = 'fn'; this.sides = [this.fnAt];
+        this.log.info('strobe: body controller light functions' + (this.fnAt !== BDC ? ' at ' + hex([this.fnAt]) : '') + ' (22 D542 ' + hex(r.slice(3, 9)) + ')'
             + (this.mask ? ', police with the ' + this.mask.head.name : ''));
         this.emit('change');
         return 'fn';
@@ -230,6 +231,14 @@ class Strobe extends EventEmitter {
         }
         const first = await this._probeFn(FN_PATIENCE_MS);
         if (first && first[0] === 0x62) { await this._findMask(); return this._useFn(first); }
+        // no body controller at 0x40 at all (an XM on iDrive 8, #347: its ambient lights take writes at 0x10): the light
+        // functions asked there once (a read)
+        if (!first) {
+            const alt = await this._probe(0x10, 0x22, FN, 4000);
+            this.log.info('strobe: light functions at 10: ' + (alt ? hex(alt.slice(0, 9)) : 'no answer'));
+            if (alt && alt[0] === 0x62) { this.fnAt = 0x10; await this._findMask(); return this._useFn(alt); }
+        }
+        const seen = [];                                          // what the headlights answered, for the log
         // unanswered (not "not supported"): asked once more before settling for another way, the bus has
         // usually cleared by then
         const again = async () => {
@@ -243,6 +252,7 @@ class Strobe extends EventEmitter {
             const sides = [];
             for (const a of SIDES) {
                 const r = await this._probe(a, 0x22, HEAD[kind].read, 3000);
+                seen.push(kind + '@' + hex([a]) + ' ' + (!r ? 'none' : r[0] === 0x62 ? r.length + ' bytes' : hex(r.slice(0, 3))));
                 if (r && r[0] === 0x62 && r.length >= readLen(HEAD[kind])) sides.push(a);
             }
             if (sides.length) {
@@ -265,7 +275,7 @@ class Strobe extends EventEmitter {
             }
         }
         this.kind = null; this.sides = [];
-        this.log.info('strobe: no headlight or lamp output control found');
+        this.log.info('strobe: no headlight or lamp output control found (headlights: ' + seen.join(', ') + ')');
         this.emit('change');
         return null;
     }
@@ -408,7 +418,7 @@ class Strobe extends EventEmitter {
 
     /** One light function on for ticks x 10 ms (0: off). */
     async _fn(name, ticks) {
-        const r = await this._ask(BDC, 0x2E, FN.concat([0x00, F[name], (ticks >> 8) & 0xFF, ticks & 0xFF]));
+        const r = await this._ask(this.fnAt, 0x2E, FN.concat([0x00, F[name], (ticks >> 8) & 0xFF, ticks & 0xFF]));
         return r && r[0] === 0x6E ? true : r ? 'NRC ' + hex([r[2]]) : 'no answer';
     }
 
@@ -417,7 +427,7 @@ class Strobe extends EventEmitter {
         const t0 = this.now(), used = {};
         let step = 0, end = null;
         try {
-            const r = await this._ask(BDC, 0x10, [0x03]);
+            const r = await this._ask(this.fnAt, 0x10, [0x03]);
             if (!r || r[0] !== 0x50) { end = [what + ': the body controller refused the diagnostic session', 'warn']; return; }
             while (!this._stop) {
                 const stopWhy = this.allowed(this.running);
@@ -436,7 +446,7 @@ class Strobe extends EventEmitter {
             if (!end) end = [what + ' stopped', 'dim'];
         } finally {
             for (const name of Object.keys(used)) await this._fn(name, 0);
-            await this._ask(BDC, 0x10, [0x01]);
+            await this._ask(this.fnAt, 0x10, [0x01]);
             this.running = null;
             if (step > 0) this._rest(t0);
             this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + step + ' flashes');
@@ -456,7 +466,7 @@ class Strobe extends EventEmitter {
         const base = {};
         let step = 0, end = null, held = null;
         try {
-            for (const a of [BDC].concat(m.sides)) {
+            for (const a of [this.fnAt].concat(m.sides)) {
                 const r = await this._ask(a, 0x10, [0x03]);
                 if (!r || r[0] !== 0x50) { end = ['Strobe: ' + hex([a]) + ' refused the diagnostic session', 'warn']; return; }
             }
@@ -506,7 +516,7 @@ class Strobe extends EventEmitter {
             if (held !== null) await this._ask(held, 0x31, [0x02, 0x30, 0x00]);
             await this._fn('high', 0);
             for (const a of m.sides) await this._ask(a, 0x10, [0x01]);
-            await this._ask(BDC, 0x10, [0x01]);
+            await this._ask(this.fnAt, 0x10, [0x01]);
             this.running = null;
             if (step > 0) this._rest(t0);
             this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + step + ' flashes (police)');

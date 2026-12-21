@@ -32,6 +32,8 @@ function fakeCar(car, o, clock) {
         async physical(target, sid, data) {
             sent.push(hex([target, sid].concat(data)));
             clock.t += 200; await new Promise((r) => setImmediate(r));       // a request takes ~200 ms on the car
+            // at10: no unit at 0x40, the body controller's light functions at 0x10 (an XM on iDrive 8, #347)
+            if (opt.at10) { if (target === 0x40) return null; if (target === 0x10) target = 0x40; }
             const isHead = (car === 'flm' || car === 'fle' || car === 'fnflm') && (target === 0x43 || target === 0x44);
             if (target !== 0x40 && !isHead) return null;
             if (sid === 0x10) {
@@ -108,6 +110,29 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
     for (const [car, want] of [['fn', 'fn'], ['flm', 'flm'], ['fle', 'fle'], ['bdc', 'bdc'], ['g05', 'g05'], ['none', null]]) {
         const { s, diag } = make(car);
         ok(await s.find() === want && diag.sent.every((x) => / 22 /.test(x)), car + ': found as ' + want + ' with reads only');
+    }
+
+    // an XM (#347): nothing at 0x40, the light functions at 0x10: found there, and the flashes and session go there
+    {
+        const said = [];
+        const { s, diag } = make('fn', { at10: true });
+        s.log = { info: (m) => said.push(m), warn: (m) => said.push(m) };
+        ok(await s.find() === 'fn' && s.fnAt === 0x10 && diag.sent.every((x) => / 22 /.test(x)), 'light functions at 0x10: found with reads only (' + s.fnAt + ')');
+        ok(said.some((m) => /light functions at 10: 62 D5 42/.test(m)), 'light functions at 0x10: said');
+        diag.sent.length = 0;
+        const run = s.start({ pattern: 'both', lights: 'high', rate: 'fast' });
+        stopAfter(s, diag, 10);
+        await run;
+        ok(diag.sent[0] === '10 10 03' && diag.sent.some((x) => /^10 2E D5 42/.test(x)) && !diag.sent.some((x) => /^40 /.test(x)) && diag.sent[diag.sent.length - 1] === '10 10 01',
+            'light functions at 0x10: the session and the flashes there, given back there (' + diag.sent.slice(0, 3).join(' / ') + ' ... ' + diag.sent.slice(-1) + ')');
+    }
+    // nothing found: what the headlights answered is said
+    {
+        const said = [];
+        const { s } = make('none');
+        s.log = { info: (m) => said.push(m), warn: (m) => said.push(m) };
+        await s.find();
+        ok(said.some((m) => /no headlight or lamp output control found \(headlights: flm@43 none, flm@44 none/.test(m)), 'nothing found: the headlights\' answers said (' + said.filter((m) => /no headlight/.test(m)) + ')');
     }
 
     // the body controller's light functions: one request one flash, timed by the car

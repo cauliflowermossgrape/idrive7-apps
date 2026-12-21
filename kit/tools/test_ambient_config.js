@@ -107,6 +107,11 @@ const tick = () => new Promise((res) => setImmediate(res));
         t2 += 5000; fes('COMFORT'); await tick();
         ok(b.mode() === 'comfort', 'and back');
         b.stop();
+        // every new M Drive value logged once, an unknown one too (#347: an XM's M1 / M2)
+        const said = [];
+        b.log = { info: (m) => said.push(m), warn() {}, error() {} };
+        ms('M1_ELEKTRISCH'); ms('M1_ELEKTRISCH'); await tick();
+        ok(said.filter((m) => /the car sends M Drive .*M1_ELEKTRISCH/.test(m)).length === 1 && b.mode() === 'comfort', 'an unknown M Drive value: logged once, the mode kept');
     }
     {
         // a car without MDrive: as before
