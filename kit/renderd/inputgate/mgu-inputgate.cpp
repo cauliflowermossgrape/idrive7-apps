@@ -211,6 +211,8 @@ void forward(const uint8_t *d, uint32_t n)
 std::mutex g_mu;
 uint16_t g_offset, g_hmi_pos;
 bool g_have_pos, g_was_closed;
+uint16_t g_real_pos;        // the real position of the event before (while held too): where the knob stood
+bool g_have_real;
 
 // the HMI re-centred the knob (g_mu held)
 void recentred()
@@ -238,7 +240,8 @@ void filter(const std::shared_ptr<vsomeip::message> &msg)
     bool had_pos = g_have_pos;
     // the knob the HMI's: it moves on from where the HMI last saw it ("invalid" passes as it is)
     if (pos != 0xffff && !knob_held) {
-        if (g_was_closed && g_have_pos) g_offset = uint16_t(pos - g_hmi_pos);   // carry on
+        // carry on from where the knob stood before this event, so that this event's own turn reaches the HMI
+        if (g_was_closed && g_have_pos) g_offset = uint16_t((g_have_real ? g_real_pos : pos) - g_hmi_pos);
         g_was_closed = false;
         uint16_t hmi = uint16_t(pos - g_offset);
         if (g_offset && g_have_pos) {
@@ -268,6 +271,7 @@ void filter(const std::shared_ptr<vsomeip::message> &msg)
         if (held & HOLD_TILT) d[4] = 0;         // centre
         pl->set_data(d, n);
     }
+    if (pos != 0xffff) { g_real_pos = pos; g_have_real = true; }
     if (n > 5 && d[5] == 1 && pos != 0xffff && had_pos && g_hmi_pos != hmi_was) recentred();   // overflow
 }
 
