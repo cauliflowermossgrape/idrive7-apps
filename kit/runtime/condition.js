@@ -76,24 +76,32 @@ const POWER = { SLEEP_MODE_ALL_OFF: 0, POWERDOWN_MODE_USER_OFF: 7, FLASH_MODE_US
     ICONIC_EXPERIENCE_MODE: 60, FETRAWE_USER_OFF: 70, FOND_LOCK: 80, WELCOME_SCREEN: 90, GOODBYE_SCREEN: 92,
     FULL_ON_USER_ON: 99, ENTERTAINMENT_MODE_USER_ON: 100 };
 const POWER_ON = [60, 80, 90, 92, 99, 100];
-/** a powerStateDetailed value (name or number) -> true (in use), false (off / going to sleep), undefined (invalid) */
-function powerOn(v) {
+const SLEEP = [POWER.SLEEPDELAY_MODE_USER_OFF, POWER.SLEEP_MODE_ALL_OFF, POWER.POWERDOWN_MODE_USER_OFF,
+    POWER.SHUTDOWN_MODE_USER_OFF, POWER.TEMPSHUTDOWN_USER_OFF];
+function powerState(v) {
     const x = v && typeof v === 'object' ? (v.powerStateDetailed !== undefined ? v.powerStateDetailed : v.value) : v;
     const n = typeof x === 'number' ? x : POWER[x];
     if (typeof n !== 'number' || n === 255) return undefined;
-    if (POWER_ON.indexOf(n) >= 0) return true;
-    return Object.keys(POWER).some((k) => POWER[k] === n) ? false : undefined;
+    if (POWER_ON.includes(n)) return 'on';
+    if (SLEEP.includes(n)) return 'sleep';
+    return Object.keys(POWER).some((k) => POWER[k] === n) ? 'off' : undefined;
 }
-/** Watch the head unit's power mode; onPower(on, raw) on each change. Never throws. */
-function watchPower(signals, log, onPower) {
+/** a powerStateDetailed value (name or number) -> true (in use), false (off / going to sleep), undefined (invalid) */
+function powerOn(v) {
+    const state = powerState(v);
+    return state === undefined ? undefined : state === 'on';
+}
+/** onPower(on, raw, sleeping). Only the diagnostic link needs changes between screen off and sleep. */
+function watchPower(signals, log, onPower, opts) {
     if (!signals || typeof signals.watch !== 'function') return Promise.resolve(null);
     let last;
     return Promise.resolve().then(() => signals.watch(POWER_IFACE, 'Front', {
         powerStateDetailed: (v) => {
-            const on = powerOn(v);
-            if (on === undefined || on === last) return;
-            last = on;
-            try { onPower(on, v && typeof v === 'object' ? JSON.stringify(v) : String(v)); } catch (e) { if (log) log.warn('power mode: ' + (e && e.message || e)); }
+            const state = powerState(v);
+            const on = state === 'on', key = opts && opts.distinguishSleep ? state : on;
+            if (state === undefined || key === last) return;
+            last = key;
+            try { onPower(on, v && typeof v === 'object' ? JSON.stringify(v) : String(v), state === 'sleep'); } catch (e) { if (log) log.warn('power mode: ' + (e && e.message || e)); }
         },
     }, log)).catch((e) => { if (log) log.warn('power mode: ' + (e && e.message || e)); return null; });
 }
