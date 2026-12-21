@@ -132,6 +132,7 @@ class Ambient extends EventEmitter {
         this.error = null;
         this.active = this.brightness = null;
         this._native = false;
+        this._switchedOff = false;
         this._profiles = new Set();
         this._stopped = false;
         this.allowed = o.allowed || (() => true);
@@ -173,6 +174,11 @@ class Ambient extends EventEmitter {
                     return;
                 }
                 this._useNative();
+                // switched off in BMW's menu while the app runs (seen on, then off): the app's own lights handed back
+                // until it is on again. Off from the start (someone who keeps BMW's ambient off and uses the app's
+                // scenes) or not known (the service gone for a moment) blocks nothing
+                if (v) this._switchedOff = false;
+                else if (this.active === true) this._switchedOff = true;
                 this.active = v;
                 if (!v) this._want = null;
             },
@@ -233,7 +239,7 @@ class Ambient extends EventEmitter {
         this._resetSlots();
     }
 
-    get lightBlocked() { return this._native && this.active !== true; }
+    get lightBlocked() { return this._native && this._switchedOff; }
 
     async start() {
         try { await this._watchNative(); }

@@ -80,7 +80,7 @@ const tick = () => new Promise((res) => setImmediate(res));
         ok(native.slot() === 4, 'whole-cabin profile 4 to 13 and back');
         native.setSlot(13);
         offer(false);
-        ok(!native.available && native.lightBlocked && native.slot() === null, 'loss of service clears profile and permission');
+        ok(!native.available && !native.lightBlocked && native.slot() === null, 'loss of service clears profile and permission, the app\'s own lights go on');
         offer(true);
         await tick();
         const old = late;
@@ -94,6 +94,27 @@ const tick = () => new Promise((res) => setImmediate(res));
         events[field]({ currentLightProfileId: 'MODE1' });
         ok(native.slot() === null, 'a mode is not a colour slot');
         native.stop();
+    }
+    // BMW's ambient light off from the start (the app's scenes used instead): nothing blocked; switched off while the
+    // app runs: the app's lights handed back until it is on again
+    {
+        const events = {};
+        const off = new Ambient({ settings, log, signals: {
+            proxy: async () => ({ getValue: async (name) => (name === 'ambientLightActive' ? false : 100) }),
+            onAvailable: async (p, fn) => { fn(true); },
+            on: async (p, name, fn) => { events[name] = fn; },
+            watch: async () => ({ proxy: {}, available: true }),
+            set: async () => {},
+        } });
+        await off.start();
+        await tick();
+        ok(off.active === false && !off.lightBlocked, 'BMW ambient off from the start: the app\'s own scenes not blocked');
+        events.ambientLightActive(true);
+        events.ambientLightActive(false);
+        ok(off.lightBlocked, 'switched off in BMW\'s menu while running: handed back');
+        events.ambientLightActive(true);
+        ok(!off.lightBlocked, 'on again: the app\'s lights again');
+        off.stop();
     }
     {
         const sent = [];
