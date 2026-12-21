@@ -1,4 +1,4 @@
-// test_inputgate: the controller gate's steering-wheel part (inputgate/mgu-inputgate.cpp) on fake SOME/IP
+// test_inputgate: the controller gate's steering-wheel part and its knob (inputgate/mgu-inputgate.cpp) on fake SOME/IP
 // notifications, as the HMI gets them. The gate's own source, its files in a scratch directory.
 //   g++ -std=c++14 -Iinputgate/vsomeip-include/interface/compat -DMGU_GATE_DIR='"dir"' test/test_inputgate.cpp -ldl
 #include "../inputgate/mgu-inputgate.cpp"
@@ -77,6 +77,20 @@ void gate(const char *words)        // touch (or remove: null) the wheel gate's 
     else { FILE *f = fopen(WHEEL_FILE, "w"); fputs(words, f); fclose(f); }
     usleep(60 * 1000);              // past the gate's 50 ms look-up
 }
+
+// the knob position the HMI gets for a real position (press and tilt at rest)
+uint16_t knob(uint16_t pos)
+{
+    auto d = through(SVC_CCU, EVT_ROTARY, { 1, uint8_t(pos >> 8), uint8_t(pos), 0, 0, 0 });
+    return uint16_t(d[1] << 8 | d[2]);
+}
+
+void knob_gate(bool held)           // the controller's gate file, as mgu-renderd touches it (an empty file holds all three)
+{
+    if (held) { FILE *f = fopen(GATE_FILE, "w"); fclose(f); }
+    else unlink(GATE_FILE);
+    usleep(60 * 1000);              // past the gate's 50 ms look-up
+}
 }  // namespace
 
 int main()
@@ -124,6 +138,25 @@ int main()
     usleep(60 * 1000);
     ok(one(EVT_STEPS, 130) == 130, "a symlink to an old file: open (its age is the target's), and no words read through it");
     gate(nullptr);
+
+    // the knob: what the HMI gets is the real position less what the app's turns took meanwhile
+    knob_gate(false);
+    ok(knob(0x8000) == 0x8000 && knob(0x8001) == 0x8001, "knob open: the HMI gets the real position");
+    knob_gate(true);
+    ok(knob(0x8002) == 0x8001 && knob(0x8005) == 0x8001, "knob held: the HMI's position stands still");
+    knob_gate(false);
+    ok(knob(0x8006) == 0x8002, "knob released: the first turn after the hold reaches the HMI (one detent)");
+    ok(knob(0x8007) == 0x8003, "knob released: the next one too");
+    knob_gate(true);
+    ok(knob(0x8005) == 0x8003, "knob held again: the HMI's position stands still");
+    knob_gate(false);
+    ok(knob(0x8002) == 0x8000, "knob released: the first turn is also taken backwards, three detents");
+    ok(knob(0x8003) == 0x8001, "knob released: the next one too");
+    knob_gate(true);
+    ok(knob(0x8003) == 0x8001, "knob held a third time: no turn, the HMI stays");
+    knob_gate(false);
+    ok(knob(0x8003) == 0x8001, "knob released with no turn in between: the HMI stays");
+    knob_gate(false);
 
     ok(strstr(mgu_inputgate_wheel, "mgu-inputgate-wheel:") == mgu_inputgate_wheel, "the marker renderers look for");
     printf("inputgate: %d checks, %d failed\n", checks, fails);
