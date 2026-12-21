@@ -378,7 +378,7 @@ At most four readouts fit the row; past that the last one gives way.
 | Readouts: a place of their own | off by default; on the layouts with a readouts row (Standard, Vector arcade, 80s digital dash, VFD glow) and on Ramp (its readout under the gear and its list on the right become one row, in Ramp's cream; the gear stays): the readouts (and the shift grade) leave the gauge and get their own size (50–200 %) and position, so a big gauge (G80-sized shift lights over BMW's rev bar) no longer puts the boost on the gear (issue #325). At 100 % and no move they sit where they were in the gauge. The directions and the indicators keep clear of them |
 
 *HUD looks → Place* has each part's size and position in one place: pick *Gauge*, *Readouts*, *Indicators* or
-*Directions*; the preview shows the whole HUD picture with every part where it goes, the one you edit outlined. Every part's size and place is each setup's own (Sport, Comfort, Hybrid), the directions' corner too (2.1.34).
+*Directions*; the preview shows the whole HUD picture with every part where it goes, the one you edit outlined. Every part's size and place is each setup's own (Sport, Comfort, Hybrid), the directions' corner too (2.1.34), and their size (2.2.2, #345: 50 to 200 %, the street names bigger to read).
 
 ### Directions (experimental)
 
@@ -458,7 +458,7 @@ glass's edge. Checked for every size and position the settings allow.
   units). With lanes on the second line, the small arrow sits after the distance.
 - **Settings:** *Directions on the HUD*: **While a route runs** (default) / **Near turns** (under 1 km, and
   whenever there are lanes) / **Off** (as before 2.0: Redline keeps the HUD, BMW's card stays hidden).
-  Under *Advanced*: *Directions left / right* and *up / down* (px from the corner). The test pattern shows a sample
+  Under *Advanced*: *Directions: size* (50 to 200 %), *Directions left / right* and *up / down* (px from the corner). The test pattern shows a sample
   turn where they go.
 - A picture, like the rest of the HUD since 1.16.7 (no GPU drawing). It is redrawn only when what it shows
   changes (the distance counting down), and only the changed part is sent.

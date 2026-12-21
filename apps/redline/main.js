@@ -1025,7 +1025,7 @@ async function runRedline(ctx) {
                     // the directions' corner (and the tyre widget's, which shows there when the directions have no turn)
                     cv.text('The turn-by-turn directions; the tyre widget shows there too', RX, R1 + 27, 16, t.dim, { font: 'bold' });
                     const corner = (v) => (v === 0 ? 'corner' : (v > 0 ? '+' : '') + v);
-                    steps3(null, 'hudNavX', 'hudNavY', corner, corner, [['hudNavX', 0], ['hudNavY', 0]]);
+                    steps3('hudNavSize', 'hudNavX', 'hudNavY', corner, corner, [['hudNavSize', 100], ['hudNavX', 0], ['hudNavY', 0]]);
                 }
             }
         }

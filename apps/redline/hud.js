@@ -256,7 +256,9 @@ function signalsPlaceOf(settings, look) {
     return { x: clamp(r.x, 0, SCENE.w - w), y: clamp(r.y, 0, SCENE.h - h), w: w, h: h };
 }
 function navPlaceOf(settings) {
-    const w = HudNav.NW, h = HudNav.NH, t = placeOf(settings);
+    // its size ("hudNavSize", each setup's own, #345: the street names bigger to read): the picture drawn as it is, scaled
+    const k = clamp(Number(settings.get('hudNavSize')) || 100, 50, 200) / 100;
+    const w = Math.round(HudNav.NW * k), h = Math.round(HudNav.NH * k), t = placeOf(settings);
     const dx = clamp(Number(settings.get('hudNavX')) || 0, -400, 100), dy = clamp(Number(settings.get('hudNavY')) || 0, -200, 100);
     const at = (x, y) => ({ x: clamp(Math.round(x), 0, SCENE.w - w), y: clamp(Math.round(y), 0, SCENE.h - h), w: w, h: h });
     const corner = at(SCENE.navRight - w, SCENE.navBottom - h);
@@ -322,7 +324,7 @@ const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hud
     // the indicators strip, shown or not and its look (#323, 2026-12-16: Comfort's own, as the rest of a setup)
     'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndBlind', 'hudIndSize', 'hudIndX', 'hudIndY',
     // the directions' corner (and the tyre widget there), each setup's own (#325, 2026-12-19)
-    'hudNavX', 'hudNavY'];
+    'hudNavX', 'hudNavY', 'hudNavSize'];
 /*
  * The setups besides Sport: Comfort (Comfort / Eco Pro, Adaptive) and, on a car known to be a plug-in hybrid
  * (hudHybridSeen), Hybrid (its Hybrid, Electric and battery modes; 2026-11-10: a hybrid's everyday mode, where its
@@ -1593,7 +1595,7 @@ function start(ctx, src) {
         if (m === 'test') showTestPattern(); else showTach();
     });
 
-    const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNav', 'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY'];
+    const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNavSize', 'hudNav', 'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY'];
     settings.onChange(safe('setting', (key) => {
         if (key === 'hudMEnabled' && src.mMode && !mEnabled()) src.mMode.reset();
         if (mItems && /^hud/.test(key)) {

@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.2.1",
+  "version": "2.2.2",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -173,6 +173,7 @@
     {"key": "hudWithMap", "label": "With Cluster functions' map on the HUD", "type": "choice", "default": "redline", "when": {"hud": ["on", "test"], "hudAll": [true]}, "options": [["redline", "Redline's HUD shows"], ["route", "The map shows while a route runs"], ["map", "The map shows"]], "group": "HUD: place"},
     {"key": "hudHybridSetup", "label": "Hybrid HUD setup", "type": "object", "default": {}, "hidden": true},
     {"key": "hudNav", "label": "Directions on the HUD (experimental)", "type": "choice", "default": "route", "when": {"hud": ["on", "test"]}, "options": [["route", "While a route runs"], ["near", "Near turns (under 1 km, and lanes)"], ["off", "Off"]]},
+    {"key": "hudNavSize", "label": "Directions: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "Advanced"},
     {"key": "hudNavX", "label": "Directions left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Bottom right corner"}, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [-400, -360, -320, -280, -240, -200, -160, -120, -80, -40, -20, 0, 20, 40], "group": "Advanced"},
     {"key": "hudNavY", "label": "Directions up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Bottom right corner"}, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [-200, -160, -120, -100, -80, -60, -40, -20, -10, 0, 10, 20], "group": "Advanced"},
     {"key": "hudAll", "label": "All HUD options here (else on the HUD looks page)", "type": "bool", "default": false, "when": {"hud": ["on", "test"]}},

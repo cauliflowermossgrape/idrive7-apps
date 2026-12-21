@@ -239,8 +239,10 @@ function start(opts) {
         if (!t || !same) return;
         reps++;
         const g = at - (lastStart || v.turnAt), first = !lastStart && g < 0.25 * beatOf(v);
-        // the ~80 ms repeat: none of a flash's start, but a sign the car sends its beat (as the lamp's off: wait for the next)
-        if (!first && (g < 0.4 * beatOf(v) || echo)) { if (src === 'rep') v.offs++; return; }
+        // the ~80 ms repeat: none of a flash's start, but a sign the car sends its beat (as the lamp's off: wait for the
+        // next) once it has sent a second flash start: the signal's own echo alone isn't (#346, a G23 sends the
+        // signal and its echo once, then nothing: each flash after the first waited for an edge that never came)
+        if (!first && (g < 0.4 * beatOf(v) || echo)) { if (src === 'rep' && v.edges >= 2) v.offs++; return; }
         const had = lastStart; lastStart = at;
         if (had && (src === 'rep' || src === null)) {
             const r = g / v.periodMs, flip = v.fast ? r > 0.8 && r < 1.25 : r > 0.35 && r < 0.65;
