@@ -54,6 +54,7 @@ jobs:
           python-version: '3.12'
       - run: python3 kit/tools/build.py live_data --preview-only
       - run: node kit/tools/test_hmi_language.js
+      - run: node kit/tools/test_i18n_switch.js
       - run: node kit/tools/test_runtime.js
       - run: node kit/tools/test_carclock.js
       - run: node kit/tools/test_dids.js
@@ -158,6 +159,7 @@ jobs:
       - run: node kit/tools/test_redline_dmegear.js
       - run: node kit/tools/test_redline_hud.js
       - run: node kit/tools/test_redline_m_mode.js
+      - run: node kit/tools/test_i18n_switch.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
       - run: node kit/tools/test_redline_navlog.js

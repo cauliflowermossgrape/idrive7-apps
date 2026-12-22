@@ -14,6 +14,7 @@ function setHmiLanguage(value) {
     language = next;
     dict = locale.hmiStrings[next];
     localizedValues = new Set(Object.values(dict));
+    index();
     cache.clear();
     return true;
 }
@@ -42,22 +43,29 @@ function plural(n, one, other, lang) {
     const forms = dict[key].split('|'), rule = PLURAL_RULES[lng] || PLURAL_RULES.en;
     return forms[Math.min(rule(n), forms.length - 1)];
 }
-const folded = Object.create(null);
-Object.keys(dict).forEach((key) => { folded[key.toLowerCase()] = dict[key]; });
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const phrases = Object.keys(dict).filter((s) => s.length >= 4 && s.indexOf('|') < 0).sort((a, b) => b.length - a.length);
+// What t() looks up besides dict, made from it: by any case, and the phrases inside a longer text. Made again whenever
+// the language changes (#353: left as the start's empty English list, the pattern matched at every space and drew
+// "undefined" there). No phrases: no pattern.
+let folded = Object.create(null), pattern = null;
+function index() {
+    folded = Object.create(null);
+    Object.keys(dict).forEach((key) => { folded[key.toLowerCase()] = dict[key]; });
+    const phrases = Object.keys(dict).filter((s) => s.length >= 4 && s.indexOf('|') < 0).sort((a, b) => b.length - a.length);
+    pattern = phrases.length ? new RegExp('(^|[^A-Za-z0-9_./])(' + phrases.map(escape).join('|') + ')(?=$|[^A-Za-z0-9_./])', 'gi') : null;
+}
+index();
 // Spanish: a text found only through a key of another case takes the case the English draws it in:
 // "HARDEST STOP" by "Hardest stop" stays uppercase, "Dial" by "dial" starts with a capital, "shifts" in
 // a sentence by "Shifts" starts small (unless the translation starts with an acronym such as HUD).
-// Other catalogs keep their own case.
+// Other catalogs keep their own case. (No \p{..} in a pattern: the car's Node 8 doesn't know it.)
 function caseLike(word, text) {
     if (language !== 'es' || !text) return text;
     if (/[A-Z]/.test(word) && word === word.toUpperCase()) return text.toUpperCase();
     if (/^[A-Z]/.test(word)) return text.charAt(0).toUpperCase() + text.slice(1);
-    if (/^[a-z]/.test(word) && /^.\p{Ll}/u.test(text)) return text.charAt(0).toLowerCase() + text.slice(1);
+    if (/^[a-z]/.test(word) && text.length > 1 && text[1] !== text[1].toUpperCase()) return text.charAt(0).toLowerCase() + text.slice(1);
     return text;
 }
-const pattern = new RegExp('(^|[^A-Za-z0-9_./])(' + phrases.map(escape).join('|') + ')(?=$|[^A-Za-z0-9_./])', 'gi');
 function t(value) {
     const s = String(value == null ? '' : value);
     if (language === 'en') return s;
@@ -85,7 +93,7 @@ function t(value) {
                 // "2 of 3" -> "2 de 3"; "5 min ago" (or a number before a translated "min atrás") -> "hace 5 min"
                 .replace(/(\d) of (?=[~\d])/g, '$1 de ')
                 .replace(/(\d+) ?(s|m|min|h|days|días) (?:ago|atrás)\b/g, (_, n, u) => 'hace ' + n + ' ' + ({ m: 'min', days: 'días' }[u] || u)) : s;
-        out = out.replace(pattern, (_, before, word) => before + (dict[word] || caseLike(word, folded[word.toLowerCase()])));
+        if (pattern) out = out.replace(pattern, (_, before, word) => before + (dict[word] || caseLike(word, folded[word.toLowerCase()])));
     }
     if (cache.size >= 2048) cache.clear();
     cache.set(s, out);

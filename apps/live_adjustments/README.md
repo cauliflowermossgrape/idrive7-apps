@@ -163,8 +163,8 @@ state, ABS / stability control in motion, other DSC variants, prolonged use. Use
 
 ### The exhaust flap by the steering wheel (experimental)
 
-Setting *Steering wheel: Cancel hold 4 s* → *Exhaust flap* (ships **Off**, issue #342). Holding the cruise
-control's **Cancel** key for 4 s opens the flap; holding it again goes back to what was chosen before
+Setting *Steering wheel: hold Cancel* → *Exhaust flap* (ships **Off**, issue #342). Holding the cruise
+control's **Cancel** key for 4 s (or 2 or 3 s: *Steering wheel: how long Cancel is held*) opens the flap; holding it again goes back to what was chosen before
 (Close, OEM or Drive mode; OEM when it was open already). It is the same as pressing the tab's buttons, so
 *Exhaust Flap* has to be **Armed** for the real valve and Stop all still wins. The keys are read the same way as
 for xDrive (below), but with the ignition on at any speed, xDrive on or off: only reads go to the BDC, and the
@@ -173,7 +173,7 @@ hold while the cruise control runs also cancels the cruise control, as it always
 
 ### xDrive by the steering wheel (experimental)
 
-Setting *Steering wheel: Cancel hold 4 s* → *xDrive* (ships **Off**; only with *xDrive (experimental)* on). Holding the
+Setting *Steering wheel: hold Cancel* → *xDrive* (ships **Off**; only with *xDrive (experimental)* on). Holding the
 cruise control's **Cancel** key for 4 s while stationary switches xDrive off; holding it again
 switches it back on (only where *xDrive on* is offered). It is the same request as the tab's
 buttons - one hold stands for both presses - and the same gate, so nothing is sent while moving.

@@ -450,10 +450,21 @@ class Strobe extends EventEmitter {
         return r && r[0] === 0x6E ? true : r ? 'NRC ' + hex([r[2]]) : 'no answer';
     }
 
+    /** For the log, once: what else this car answers for its lamps, when its light functions refused every flash (#341).
+     *  Reads only; the way in use stays. */
+    async _otherWays() {
+        if (this._looked) return;
+        this._looked = true;
+        const seen = [], say = (r) => (!r ? 'none' : r[0] === 0x62 ? r.length + ' bytes' : hex(r.slice(0, 3)));
+        for (const kind of ['flm', 'fle', 'flm2']) for (const a of SIDES) seen.push(kind + '@' + hex([a]) + ' ' + say(await this._ask(a, 0x22, HEAD[kind].read, 1500)));
+        for (const kind of ['bdc', 'g05']) seen.push(kind + ' ' + say(await this._ask(BDC, 0x22, KINDS[kind].status, 1500)));
+        this.log.info('strobe: other ways to the lamps: ' + seen.join(', '));
+    }
+
     /** Flash the functions in seq round and round until stop, ms, a refusal or allowed() saying no. */
     async _runFn(seq, flash, ms, what) {
-        const t0 = this.now(), used = {};
-        let step = 0, end = null;
+        const t0 = this.now(), used = {}, refused = {};
+        let step = 0, end = null, lit = 0;
         try {
             const r = await this._ask(this.fnAt, 0x10, [0x03]);
             if (!r || r[0] !== 0x50) { end = [what + ': the body controller refused the diagnostic session', 'warn']; return; }
@@ -463,11 +474,19 @@ class Strobe extends EventEmitter {
                 if (this.now() - t0 > ms) { end = [what + ' done (' + Math.round(ms / 1000) + ' s)', 'dim']; break; }
                 const at = this.now(), name = seq[step % seq.length];
                 if (name === 'pause') { step++; await this.sleep(Math.max(200, flash.gap)); continue; }
+                if (refused[name]) { step++; continue; }
                 const res = await this._fn(name, flash.on);
                 used[name] = true;
+                // a light the car won't switch now (conditions not correct, out of range) is left out, the others go on
+                // (#341: only the high beam, the first of every run, had ever been asked); all of them: the end
+                if (res === 'NRC 22' || res === 'NRC 31') {
+                    refused[name] = res;
+                    this.log.info('strobe: ' + name + ' refused (' + res + ')');
+                    if (seq.some((n) => n !== 'pause' && !refused[n])) { step++; continue; }
+                }
                 if (res !== true) { end = [what + ' stopped: refused (' + res + ')', 'warn']; break; }
-                if (step === 0) this._say(what + ' on');
-                step++;
+                if (!lit) this._say(what + ' on');
+                step++; lit++;
                 const left = flash.gap - (this.now() - at);
                 if (left > 0) await this.sleep(left);
             }
@@ -475,9 +494,10 @@ class Strobe extends EventEmitter {
         } finally {
             for (const name of Object.keys(used)) await this._fn(name, 0);
             await this._ask(this.fnAt, 0x10, [0x01]);
+            if (!lit && !this.only && Object.keys(refused).length) { this._say(end[0], end[1]); await this._otherWays(); }
             this.running = null;
-            if (step > 0) this._rest(t0);
-            this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + step + ' flashes');
+            if (lit > 0) this._rest(t0);
+            this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + lit + ' flashes');
             this._say(end ? end[0] : what + ' stopped', end ? end[1] : 'dim');
         }
     }

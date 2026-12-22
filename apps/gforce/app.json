@@ -8,7 +8,7 @@
       "description": "绘制 G 值摩擦圆和抓地范围，记录各方向峰值及行程数据，并在符合记录条件时保存最近一分钟的行驶数据供回放。"
     }
   },
-  "version": "1.7.8",
+  "version": "1.7.9",
   "vendor": "custom",
   "loggingId": "OA9B",
   "iconGlyph": "gforce",

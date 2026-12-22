@@ -245,6 +245,13 @@ async function cancelHoldChecks() {
         assert.strictEqual(flap, 1, 'flap: a 4 s hold did not fire the flap');
         assert.strictEqual(xd, 0, 'flap: the hold fired xDrive');
         assert(/exhaust flap/.test(f.view().text) || f.downAt, f.view().text);
+        // the setting's 2 s: fires at 2 s, not before
+        vals.xdriveWheelHold = '2'; clock += 10000; await feed(E4B4());
+        for (let i = 0; i < 8; i++) await feed(E4B4({ 5: 1 }));
+        assert.strictEqual(flap, 1, 'flap: 2 s: fired too soon');
+        await feed(E4B4({ 5: 1 }));
+        assert.strictEqual(flap, 2, 'flap: a 2 s hold did not fire the flap');
+        await feed(E4B4()); assert(/Hold Cancel 2 s/.test(f.view().text), f.view().text);
         ign = false; calls.length = 0; await f.poll();
         assert.deepStrictEqual(calls, [], 'flap: the BDC was read with the ignition off');
         assert(/ignition on$/.test(f.view().text), f.view().text);

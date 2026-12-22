@@ -8,7 +8,7 @@
       "description": "记录全油门加速时的功率和扭矩曲线，支持保存和对比。"
     }
   },
-  "version": "1.7.1",
+  "version": "1.7.2",
   "vendor": "custom",
   "loggingId": "OA98",
   "iconGlyph": "dyno",
