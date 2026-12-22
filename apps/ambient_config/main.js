@@ -44,7 +44,7 @@ const S = require('./scenes');
 const W = 1600, H = 520;
 const TABS = ['Colour', 'Animations', 'Driving modes', 'Favourites'];
 const MODE_NAMES = { sport: 'Sport', comfort: 'Comfort', eco: 'Eco Pro', adaptive: 'Adaptive', hybrid: 'Hybrid', electric: 'Electric',
-    sportPlus: 'Sport Plus', sportInd: 'Sport Individual' };
+    sportPlus: 'Sport Plus', sportInd: 'Sport Individual', m1: 'M1', m2: 'M2' };
 const QUICK = [['Red', [255, 0, 0]], ['Orange', [255, 100, 0]], ['Amber', [255, 170, 0]], ['Yellow', [255, 235, 0]], ['Green', [0, 255, 60]],
     ['Cyan', [0, 230, 255]], ['Blue', [0, 70, 255]], ['Violet', [120, 60, 255]], ['Pink', [255, 40, 170]], ['White', [255, 255, 255]]];
 const RING = { cx: 290, cy: 288, R: 186, r: 136 }, DIAL = { cx: 655, cy: 400, R: 54, r: 43 };
@@ -284,12 +284,20 @@ async function background(bg) {
     const strobe = new Lamps({ diag, log, allowed: gate, channels, hold: (on) => lights.hold('strobe', on) });
     strobe.on('learned', (c) => { try { if (chFile) fs.writeFileSync(chFile, JSON.stringify(c)); } catch (e) { log.warn('strobe: ' + e); } });
     // the headlight units for Stealth (reads only), only with its setting on
-    let finding = false;
+    let finding = false, findAgain = null, findTries = 0;
     const findStrobe = async () => {
         if (finding || settings.get('strobe') !== true) return;
         finding = true;
+        clearTimeout(findAgain); findAgain = null;
         try {
             if (!strobe.kind) await strobe.find();
+            // no answer at the head unit's start is not "none": looked for again, 1, 2, 4 ... min apart, six times (#347: an
+            // XM's body controller missed the one search, and the strobe did nothing until the next start)
+            if (strobe.kind) findTries = 0;
+            else if (strobe.unanswered && findTries < 6) {
+                log.info('strobe: the body controller did not answer, looked for again in ' + Math.pow(2, findTries) + ' min');
+                findAgain = setTimeout(() => { if (!control._away) findStrobe(); }, Math.pow(2, findTries++) * 60000);
+            }
             if (settings.get('strobe') === true && settings.get('stealth') === true && !strobe.headKind) await strobe.findHeads();
         } catch (e) { log.warn('strobe: ' + e); }
         finally { finding = false; }
@@ -327,7 +335,7 @@ async function background(bg) {
         const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
         if (settings.get('strobeLever') !== true) return;
         const why = !strobe.kind ? 'no lamp control found' : gate('strobe') || (parkedOk ? null : 'driving');
-        if (why) { leverSays.refused(why); return; }
+        if (why) { leverSays.refused(why); if (!strobe.kind) findStrobe(); return; }
         lever.cool(t);
         log.info('strobe: started with the flasher lever');
         strobe.start(strobeOptions(settings, strobe)).catch((e) => log.warn('strobe: ' + e));
@@ -562,26 +570,26 @@ mgu.run({
 
         function drawModes(cv, t) {
             G.panel(cv, t, 24, 44, 1552, 468, 'By driving mode');
-            const mine = control.look(), vr = ambient.variant ? ambient.variant() : null;
-            // the row in use: Sport's kind (Sport Plus, Sport Individual) when it has a look of its own, else the mode's
-            const cur = vr && (control.modeLook(vr) || control.modeOriginal(vr)) ? vr : ambient.mode();
+            const mine = control.look();
+            const cur = control.modeKey();           // the row in use
             const rows = ambient.modes(), step = rows.length <= 4 ? 72 : Math.floor(316 / rows.length);
+            const bh = Math.min(48, step - 4), dy = Math.round((48 - bh) / 2);      // (more than six rows: lower ones)
             rows.forEach((m, i) => {
                 const y = 92 + i * step, ml = control.modeLook(m);
                 if (m === cur) cv.roundRect(40, y - (step < 72 ? 1 : 6), 1520, step < 72 ? step - 2 : 62, 10, withAlpha(t.accent, 0.14));
                 const name = m === 'sportPlus' && ambient.settings && ambient.settings.get('carKind') === 'hybrid' ? 'Sport Plus / XtraBoost' : MODE_NAMES[m];
-                cv.text(name, 60, y + 34, name.length > 18 ? 22 : 28, t.text, { font: 'bold' });
+                cv.text(name, 60, y + 34 - dy, name.length > 18 ? 22 : 28, t.text, { font: 'bold' });
                 const orig = control.modeOriginal(m), sub = m === 'sportPlus' || m === 'sportInd';
-                if (ml) { cv.roundRect(320, y + 6, 38, 38, 9, ml.upper.rgb); cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ', ' + S.NAMES[ml.kind] : ''), 374, y + 33, 22, t.text); }
-                else cv.text(orig ? 'BMW\'s original colour' : sub ? 'Sport\'s colour' : 'The Colour tab\'s colour', 320, y + 33, 22, t.dim);
+                if (ml) { cv.roundRect(320, y + 6 - (dy ? 3 : 0), 38, Math.min(38, bh - 6), 9, ml.upper.rgb); cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ', ' + S.NAMES[ml.kind] : ''), 374, y + 33 - dy, 22, t.text); }
+                else cv.text(orig ? 'BMW\'s original colour' : sub ? 'Sport\'s colour' : m === 'm1' || m === 'm2' ? 'The driving mode\'s colour' : 'The Colour tab\'s colour', 320, y + 33 - dy, 22, t.dim);
                 // any colour: the Colour and Animations tabs change this mode's look
-                G.button(cv, t, 760, y + 1, 250, 48, 'Choose colour', () => { editing = m; page = 0; return redraw(); }, { primary: !!ml, key: m + '-any' });
+                G.button(cv, t, 760, y + 1, 250, bh, 'Choose colour', () => { editing = m; page = 0; return redraw(); }, { primary: !!ml, key: m + '-any' });
                 // the animation, one tap each: Solid, Breathing, Rainbow, Smooth fade, Colour wave
                 const kind = ml ? ml.kind : 'solid', next = S.KINDS[(S.KINDS.indexOf(kind) + 1) % S.KINDS.length];
-                G.button(cv, t, 1026, y + 1, 250, 48, S.NAMES[kind], () => { control.setModeLook(m, Object.assign(ml || mine, { kind: next })); return redraw(); },
+                G.button(cv, t, 1026, y + 1, 250, bh, S.NAMES[kind], () => { control.setModeLook(m, Object.assign(ml || mine, { kind: next })); return redraw(); },
                     { primary: !!ml && kind !== 'solid', key: m + '-anim' });
                 // Original colour: BMW's colour in this mode; tapped again, the Colour tab's colour back
-                G.button(cv, t, 1292, y + 1, 250, 48, 'Original colour', () => { control.setModeLook(m, orig ? null : 'original'); return redraw(); },
+                G.button(cv, t, 1292, y + 1, 250, bh, 'Original colour', () => { control.setModeLook(m, orig ? null : 'original'); return redraw(); },
                     { primary: orig, key: m + '-orig' });
             });
             const subRows = rows.filter((m) => m === 'sportPlus' || m === 'sportInd').map((m) => MODE_NAMES[m]).join(' and ');

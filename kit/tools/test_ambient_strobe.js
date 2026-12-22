@@ -180,6 +180,14 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         await s.start({});
         ok(/refused \(no answer\)/.test(s.note) && s.running === null, 'no answer three times: ended (' + s.note + ')');
     }
+    // no answer at either address (the head unit's start, #347): not the same as none, the app looks again later
+    {
+        const { s } = make('none');
+        s._probeFn = async () => null; await s.find();
+        ok(s.kind === null && s.unanswered === true, 'no answer: said, to be looked for again');
+        s._probeFn = async (ms, at) => (at === 0x10 ? [0x7F, 0x22, 0x31] : null); await s.find();
+        ok(s.unanswered === false, 'refused: not looked for again');
+    }
     // the app: no search for the ambient lights in the middle of a run or on its tab, only moving lights paused there (#347)
     {
         const main = require('fs').readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'main.js'), 'utf8');

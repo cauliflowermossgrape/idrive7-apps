@@ -276,6 +276,27 @@ const tick = () => new Promise((res) => setImmediate(res));
         subs5['de.bmw.infotainment.misc.MDrive'].controlDisplayMSystems({ controlDisplayEngineMode: 'SPORT_PLUS' }); await tick();
         ok(e.mode() === 'sport' && e.variant() === 'sportPlus' && e.modes().indexOf('sportPlus') === 1, 'M Setup Sport Plus: Sport Plus, its row');
         e.stop();
+        // M1 / M2 (#347, an XM: the driving mode stays Comfort)
+        const subs6 = {}, v6 = { carKind: 'hybrid', follow: true, on: true };
+        const set6 = { get: (k) => v6[k], set: (k, v) => { v6[k] = v; } };
+        const f = new Ambient({ settings: set6, signals: { watch: async (i, n, h) => { subs6[i] = h; return { proxy: {}, error: null }; }, set: async () => {} }, log, now: () => 1 });
+        await f.start();
+        const m6 = (d) => subs6['de.bmw.infotainment.misc.MDrive'].controlDisplayMSystemsMDrive({ controlDisplayMSystemsDisclaimerMDrive: d });
+        subs6['de.bmw.infotainment.drivingexcitement.FES'].statusFESVehicleDynamicSwitchHMI({ actualValueModeDrivingExperience: 'COMFORT' });
+        ok(f.mActive() === null && f.modes().indexOf('m1') < 0, 'M1 / M2: no rows until the car has said one is on');
+        const { Control } = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'control.js'));
+        const shown = [], c6 = new Control({ settings: set6, lights: { show: (l) => shown.push(l), on() {}, giveBack() {}, set() {} }, ambient: f, log });
+        const RED = { kind: 'solid', upper: { rgb: [255, 0, 0], bright: 50 }, lower: { rgb: [255, 0, 0], bright: 50 } };
+        c6.apply = () => {}; c6._show = () => {}; c6.start();
+        const why = () => { const t6 = c6.target(); return t6.why + ':' + (t6.look ? t6.look.upper.rgb.join() : '-'); }, base6 = why();
+        v6.mode_m2 = RED; m6('M1_AKTIV');
+        ok(f.mActive() === 'm1' && f.modes().slice(-1)[0] === 'm1' && why() === base6, 'M1 on with no look of its own: its row, the colour as it was');
+        m6('M2_AKTIV');
+        ok(f.modes().slice(-2).join() === 'm1,m2' && why() === 'mode:255,0,0' && c6.modeKey() === 'm2', 'M2 on: its look (' + why() + ')');
+        m6('SIGNAL_UNBEFUELLT'); ok(f.mActive() === 'm2', 'no value: as it was');
+        m6('KEINE_MKONFIGURATION_AKTIV'); ok(f.mActive() === null && why() === base6, 'back to Hybrid: the colour before');
+        m6(1); m6(0); ok(f.mActive() === null && f.modes().length === 6, 'by wire number too');
+        c6.stop(); f.stop();
     }
     a.stop();
     console.log('ambient config: ' + checks + ' checks, ' + fails + ' failed');
