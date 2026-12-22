@@ -475,8 +475,10 @@ class Strobe extends EventEmitter {
                 const at = this.now(), name = seq[step % seq.length];
                 if (name === 'pause') { step++; await this.sleep(Math.max(200, flash.gap)); continue; }
                 if (refused[name]) { step++; continue; }
-                const res = await this._fn(name, flash.on);
+                let res = await this._fn(name, flash.on);
                 used[name] = true;
+                // one request lost (another app's in between, #347) does not end the run: asked again, twice at most
+                for (let k = 0; k < 2 && res === 'no answer' && !this._stop && !this._gate(this.running); k++) res = await this._fn(name, flash.on);
                 // a light the car won't switch now (conditions not correct, out of range) is left out, the others go on
                 // (#341: only the high beam, the first of every run, had ever been asked); all of them: the end
                 if (res === 'NRC 22' || res === 'NRC 31') {

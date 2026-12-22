@@ -53,6 +53,7 @@ const ON_BY_DEFAULT = ['follow', 'flashAlerts'];
 const MOVE_DRAW_MS = 250;            // a moving scene's picture: at most 4 a second
 const FIND_LATER_MS = 5000;          // lights known from an earlier start: read again once the first colour is out
 const FAULT_RECHECK_MS = 30000;      // a light faulty at the search: read again this long after our colour is on
+const HELD_FIND_MS = 5000;           // a search for the lights put off while the strobe or its tab is on: looked at again this often
 const IDLE_MS = 15 * 60000;          // without the car's own state: not driven nor the app used this long = parked and left
 /* The car's turn signals (Light.StatusFunctionsIndicators activeFunctionIndicateDirection, by name or number): the
  * driver's (held or tapped), the driving assistant's, and the hazards; the lock and alarm flashes are none. */
@@ -161,7 +162,15 @@ async function background(bg) {
         if (!l.length || lights.retryProbe) again();
         return l;
     };
-    const find = () => control._away ? again() : lights.find().then(counted, (e) => { log.warn('lights: ' + e); again(); });
+    // not while the strobe or its tab has the body controller: a search in the middle of a run took the strobe's answer
+    // and ended it (#347); looked at again until they are done
+    let waiting = null;
+    const find = () => {
+        if (!lights.held) return search();
+        if (!waiting) waiting = setTimeout(() => { waiting = null; find(); }, HELD_FIND_MS);
+        return null;
+    };
+    const search = () => control._away ? again() : lights.find().then(counted, (e) => { log.warn('lights: ' + e); again(); });
     setTimeout(find, lights.lights.length ? FIND_LATER_MS : 0);
     // a light read as faulty at the search may only have been off (IterioDev's Comfort 0.6.5: an M8's footwells read
     // "faulty" with the car off and clean later): read once more FAULT_RECHECK_MS after our colour is on, once a start
@@ -726,7 +735,7 @@ mgu.run({
             cv.text('Only for use on private property.', 796, 190, 20, t.warn, { font: 'bold' });
             ['Flashing headlights on public roads is illegal and dangerous', 'to other drivers.'].forEach((l, i) => cv.text(l, 796, 220 + i * 26, 18, t.text));
             if (paused) {
-                cv.text(paused.moving ? 'Ambient animation paused while this tab is open.' : 'Ambient light updates paused while this tab is open.', 796, 300, 20, t.warn, { font: 'bold' });
+                cv.text('Ambient animation paused while this tab is open.', 796, 300, 20, t.warn, { font: 'bold' });
                 cv.text('They carry on when you leave the Strobe tab.', 796, 326, 18, t.dim);
             }
             const srate = settings.get('showRate') === 'fast' ? 'fast' : 'normal';
@@ -789,23 +798,24 @@ mgu.run({
             await ui.image('MAIN_GFX', cv);
         }
         /*
-         * The Strobe tab on screen: the ambient lights stop writing (their animation's requests to the body controller
+         * The Strobe tab on screen: moving ambient lights stop writing (their animation's requests to the body controller
          * in between got the strobe's diagnostic session refused, issue #157), and carry on once the tab is left: another
-         * tab, the screen gone (the loop stops ticking) or the Strobe setting off. paused: { moving } while held.
+         * tab, the screen gone (the loop stops ticking) or the Strobe setting off. A still colour goes on: it is only renewed
+         * every 40 s, a run holds it by itself, and paused it ran out after 60 s, BMW's own colour in its place (#347).
          */
-        let paused = null, strobeSeen = 0;
+        let paused = false, strobeSeen = 0;
         const PAUSE_KEY = 'strobe-tab', SEEN_MS = 1500;
         const animating = () => !!((lights.scene && S.moves(lights.scene)) || (lights._overs && lights._overs.size));
         const pauseCheck = () => {
             // (and the Sequencer and Stealth tabs: the same body controller and headlights)
-            const want = page >= 4 && tabs().length > 4 && Date.now() - strobeSeen < SEEN_MS;
+            const want = page >= 4 && tabs().length > 4 && Date.now() - strobeSeen < SEEN_MS && (paused || animating());
             if (want && !paused) {
-                paused = { moving: animating() };
-                log.info('ambient: ' + (paused.moving ? 'animation' : 'light updates') + ' paused for the Strobe tab');
+                paused = true;
+                log.info('ambient: animation paused for the Strobe tab');
                 lights.hold(PAUSE_KEY, true).catch((e) => log.warn('ambient: hold: ' + e));
                 dirty = true;
             } else if (!want && paused) {
-                paused = null;
+                paused = false;
                 log.info('ambient: the Strobe tab left, the lights carry on');
                 lights.hold(PAUSE_KEY, false);
                 dirty = true;

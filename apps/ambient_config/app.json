@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.8.31",
+  "version": "2.8.32",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -36,7 +36,9 @@
       "controlDisplayMSystems": "rs",
       "controlDisplayMSystemsMDrive": "rs",
       "statusMDriveTwo": "rs",
-      "statusMHybrid": "s"
+      "statusMHybrid": "s",
+      "statusMHybrid2": "s",
+      "statusMConfigurationMDrive": "rs"
     },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "_instances": "SystemFunctionsInternalTasuInst1",

@@ -222,7 +222,7 @@ const tick = () => new Promise((res) => setImmediate(res));
         b.log = { info: (m) => said.push(m), warn() {}, error() {} };
         ms('M1_ELEKTRISCH'); ms('M1_ELEKTRISCH'); await tick();
         ok(!said.some((m) => /M Drive .*UNBEFUELLT/.test(m)), 'fields the car leaves unfilled are not in the M Drive line');
-        ok(said.filter((m) => /the car sends M Drive .*M1_ELEKTRISCH/.test(m)).length === 1 && b.mode() === 'comfort', 'an unknown M Drive value: logged once, the mode kept');
+        ok(said.filter((m) => /ambient: M Drive .*M1_ELEKTRISCH/.test(m)).length === 1 && b.mode() === 'comfort', 'an unknown M Drive value: logged once, the mode kept');
     }
     {
         // a car without MDrive: as before

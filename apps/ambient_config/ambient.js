@@ -68,18 +68,9 @@ function modeOf(raw) {
     return { mode: BY_NUMBER[n] || null, phev: PHEV.indexOf(n) >= 0, sub: SUB_BY_NUMBER[n] || null };
 }
 
-/* A status for the log without the fields the car leaves unfilled (they pushed the engine mode out of the line, #347). */
-function filledOf(v) {
-    const out = {};
-    Object.keys(v || {}).forEach((k) => {
-        const x = v[k], n = x && typeof x === 'object' && x.name !== undefined ? x.name : x;
-        if (n !== 'SIGNAL_UNBEFUELLT' && n !== 255) out[k] = n;
-    });
-    return Object.keys(out).length ? JSON.stringify(out) : 'nothing filled';
-}
-
-/* M Drive's other statuses, for the log only: which one an XM's M1 / M2 change (#347: controlDisplayMSystems did not). */
-const M_LOGGED = ['controlDisplayMSystemsMDrive', 'statusMDriveTwo', 'statusMHybrid'];
+/* M Drive's other statuses, for the log only: which one says M1 / M2 on an XM, and when
+ * they end (#347: controlDisplayMSystemsMDrive said M1_AKTIV and M2_AKTIV, and nothing on the way back). */
+const M_LOGGED = ['controlDisplayMSystemsMDrive', 'statusMConfigurationMDrive', 'statusMDriveTwo', 'statusMHybrid', 'statusMHybrid2'];
 
 /* M Setup's engine mode (controlDisplayEngineMode, a name or its wire number) -> 'comfort' | 'sport' | null (Redline's
  * hud.js mSetupEngineModeOf). */
@@ -322,11 +313,24 @@ class Ambient extends EventEmitter {
         this._pick();
     }
 
+    /* A status of M Drive, for the log: all of it the first time, then only what changed, each change (at most 40 a status). */
     _mSays(name, v) {
-        const key = JSON.stringify(v), all = this._mSeen = this._mSeen || {}, of = all[name] = all[name] || [];
-        if (of.length >= 12 || of.indexOf(key) >= 0) return;
-        of.push(key);
-        this.log.info('ambient: the car sends M Drive ' + (name ? name + ' ' : '') + filledOf(v).slice(0, 600));
+        const all = this._mSeen = this._mSeen || {}, was = all[name] || (all[name] = { n: 0, last: {} }), now = {}, diff = {};
+        Object.keys(v || {}).forEach((k) => {
+            const x = v[k];
+            now[k] = x && typeof x === 'object' ? (x.name === undefined ? x.value : x.name) : x;
+        });
+        Object.keys(now).forEach((k) => { if (was.n ? now[k] !== was.last[k] : now[k] !== UNFILLED && now[k] !== 255) diff[k] = now[k]; });
+        const keys = Object.keys(diff);
+        if ((was.n && !keys.length) || was.n >= 40) return;
+        was.n++; was.last = now;
+        // the names without what each repeats, a few to a line: the log cuts a long one
+        const words = keys.map((k) => k.replace(/^(controlDisplayMSystems|statusMConfiguration)/, '').replace(/MDrive$/, '') + ' ' + diff[k]);
+        do {
+            let line = words.splice(0, 1)[0] || 'nothing filled';
+            while (words.length && line.length + words[0].length < 150) line += ', ' + words.shift();
+            this.log.info('ambient: M Drive ' + (name || 'controlDisplayMSystems') + ': ' + line);
+        } while (words.length);
     }
 
     /* The mode: the driving mode's or M Setup's, whichever changed last (either alone). */

@@ -168,6 +168,23 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         await s.start({});
         ok(/refused \(NRC 22\)/.test(s.note) && diag.sent[diag.sent.length - 1] === '40 10 01', 'light functions refused: stopped, the session dropped');
     }
+    // one flash's answer lost (#347): the run goes on; no answer any more: it ends
+    {
+        let n = 0;
+        const { s, diag } = make('fn');
+        await s.find(); diag.sent.length = 0;
+        const fn = s._fn.bind(s); s._fn = async (name, on) => (on && ++n === 3 ? 'no answer' : fn(name, on));
+        const run = s.start({}); stopAfter(s, diag, 8); await run;
+        ok(n > 4 && /stopped$/.test(s.note), 'one answer lost: asked again, the run goes on (' + n + ' flashes, ' + s.note + ')');
+        s._fn = async (name, on) => (on ? 'no answer' : fn(name, on)); s._clock.t += 60000;
+        await s.start({});
+        ok(/refused \(no answer\)/.test(s.note) && s.running === null, 'no answer three times: ended (' + s.note + ')');
+    }
+    // the app: no search for the ambient lights in the middle of a run or on its tab, only moving lights paused there (#347)
+    {
+        const main = require('fs').readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'main.js'), 'utf8');
+        ok(/if \(!lights\.held\) return search\(\);/.test(main) && /< SEEN_MS && \(paused \|\| animating\(\)\)/.test(main), 'main.js: the search waits, a still colour is not paused');
+    }
     // the high beam refused (#341): the light show goes on with the others; every light refused: ended, and the other ways to
     // the lamps looked at for the log, reads only, once
     {
