@@ -20,6 +20,7 @@
  *   lv.flashSeen() -> what the reads showed while it flashed (for the log), null when nothing was read
  *   leverLog(log) -> { value(name, raw), pull(ms, count, of), refused(why) }: for the log, what the car's lever signals
  *   sent (each new value once), each pull read and why a full set of pulls did not start it (#347: a lever that does nothing)
+ *   const b = new Beams(); b.flasher(raw), b.main(raw) -> the lever's state from both signals (Beams below), for lv.beam
  */
 const ARM_MS = 1000, PULSE_MS = 1500, GAP_MS = 1200, PULLS = 3, COOL_MS = 2000, HOLD_MS = 2000, LEARN_MS = 1000;
 
@@ -32,6 +33,27 @@ const pullsOf = (x) => { const n = Number(x); return n >= 2 && n <= 5 && Math.fl
 
 /* The signal's value: true on, false off, null not known (names or wire numbers). */
 const beamOf = (v) => (v === 'EIN' || v === 1 ? true : v === 'AUS' || v === 0 ? false : null);
+
+/* Light.LampExterior2.controlFunctionMainBeam, the main beam as the light units are told it: OFF_MAB (1), ON_MAB_MODE_1..4. */
+const mainOf = (v) => (v === 'OFF_MAB' || v === 1 ? false : /^ON_MAB/.test(String(v)) || [2, 5, 6, 7].indexOf(v) >= 0 ? true : null);
+
+/* The lever from two signals: the flasher status, and the main beam for a car whose flasher status stays off when the lever
+ * is pulled (#347, an XM: main beam ON_MAB_MODE_3 only). Once the flasher has been on, it alone counts. took: the flasher
+ * came on just now for the first time, after the main beam had already gone off again: the same pull seen twice. */
+class Beams {
+    constructor() { this.f = null; this.m = null; this.seen = false; this.took = false; }
+
+    flasher(raw) {
+        this.f = beamOf(raw);
+        this.took = this.f === true && !this.seen && this.m === false;
+        if (this.f === true) this.seen = true;
+        return this.on();
+    }
+
+    main(raw) { this.m = mainOf(raw); this.took = false; return this.on(); }
+
+    on() { return this.seen || this.m === null ? this.f : this.m; }
+}
 
 class Lever {
     constructor(o) { this.pulls = pullsOf(o && o.pulls); this.hold = holdOf(o && o.hold); this.offAt = null; this.onAt = null; this.pull = false; this.count = 0; this.lastEnd = null; this.coolUntil = 0; }
@@ -113,4 +135,4 @@ function leverLog(log) {
     };
 }
 
-module.exports = { leverLog, Lever, beamOf, pullsOf, holdOf, HOLDS, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };
+module.exports = { leverLog, Lever, Beams, mainOf, beamOf, pullsOf, holdOf, HOLDS, ARM_MS, PULSE_MS, GAP_MS, PULLS, COOL_MS, HOLD_MS, LEARN_MS };

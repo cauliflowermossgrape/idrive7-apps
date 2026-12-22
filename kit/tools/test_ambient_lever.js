@@ -96,6 +96,27 @@ ok(sh && sh.default === '2000' && sh.options.map((o) => o[0]).join() === '500,10
     ok(lv3.holdMs() === Math.max(ms, 600), ms / 1000 + ' s hold: a long flash of its own (0.2 s) still raises it to three times that (' + lv3.holdMs() + ' ms)');
 });
 ok(new Lever({ hold: '7' }).hold === HOLD_MS && new Lever().hold === HOLD_MS, 'no or a wrong hold: ' + HOLD_MS / 1000 + ' s');
+// the main beam for a car whose flasher status stays off (#347)
+{
+    const { Beams, mainOf } = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'lever.js'));
+    ok(mainOf('OFF_MAB') === false && mainOf(1) === false && mainOf('ON_MAB_MODE_3') === true && mainOf(6) === true && mainOf('SIGNAL_UNGUELTIG') === null && mainOf(undefined) === null, 'the main beam by name or number');
+    /* pulls of 0.3 s, 0.7 s apart, the flasher read every 100 ms; f / m: when each signal is on for a pull (ms from its start) */
+    const drive = (f, m, n) => {
+        const b = new Beams(), l = new Lever(), hits = [];
+        const at = (r, t) => { for (let i = 0; i < n; i++) { const d = t - 2000 - i * 700; if (r && d >= r[0] && d < r[1]) return true; } return false; };
+        let lastM = null;
+        for (let t = 0; t < 2000 + n * 700 + 1000; t += 10) {
+            const mm = m === undefined ? null : at(m, t);
+            if (mm !== null && mm !== lastM) { lastM = mm; const on = b.main(mm ? 'ON_MAB_MODE_3' : 'OFF_MAB'); if (l.beam(on, t)) hits.push(t); }
+            if (t % 100 === 0) { const on = b.flasher(at(f, t) ? 'EIN' : 'AUS'); if (b.took) l.count = 0; if (l.beam(on, t)) hits.push(t); }
+        }
+        return hits.length;
+    };
+    ok(drive(null, [0, 300], 3) === 1 && drive(null, [0, 300], 2) === 0, 'main beam only (an XM): three pulls make a set, two do not');
+    ok(drive([0, 300], undefined, 3) === 1, 'flasher only: as before');
+    ok(drive([0, 300], [20, 320], 3) === 1 && drive([0, 300], [20, 320], 2) === 0 && drive([100, 400], [0, 300], 3) === 1 && drive([100, 400], [0, 300], 2) === 0, 'both, either first: each pull counts once');
+    ok(drive([350, 550], [0, 300], 2) === 0, 'the flasher after the main beam went off: the same pull is not counted twice');
+}
 // the log of what the lever did (#347)
 {
     const said = [], say = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'lever.js')).leverLog({ info: (m) => said.push(m) });

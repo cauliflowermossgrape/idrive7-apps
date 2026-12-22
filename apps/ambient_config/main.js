@@ -33,7 +33,7 @@ const { gateChecks, gateWhy } = require('./strobe');
 const { Lamps, stealthWhy, playWhy } = require('./lamps');
 const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
-const { Lever, leverLog, beamOf, pullsOf, holdOf, HOLDS } = require('./lever');
+const { Lever, Beams, leverLog, pullsOf, holdOf, HOLDS } = require('./lever');
 const Parked = require('./kit/parked');
 const { t: translate } = require('./kit/i18n');
 const { legendMark } = require('./cabin');
@@ -235,10 +235,8 @@ async function background(bg) {
         }
         control.turn(side);
     } };
-    // the main beam as the light units are told it, for the log only (#347: an XM whose flasher status never comes on), with
-    // Lever start on when the app starts: the same watch, one per interface
-    if (settings.get('strobeLever') === true) lightFields.LampExterior2 = (v) => leverSays.value('main beam', v && v.controlFunctionMainBeam);
-    signals.watch('de.bmw.body.Light', '1', lightFields, log).then((r) => { if (r && r.error) log.warn('turn signals: ' + r.error); }, (e) => log.warn('turn signals: ' + (e && e.message || e)));
+    const lightWatch = signals.watch('de.bmw.body.Light', '1', lightFields, log);
+    lightWatch.then((r) => { if (r && r.error) log.warn('turn signals: ' + r.error); }, (e) => log.warn('turn signals: ' + (e && e.message || e)));
     signals.watch('de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => control.doors(doorsOf(v)) }, log)
         .catch((e) => log.warn('doors: ' + (e && e.message || e)));
     settings.onChange((key) => {
@@ -294,39 +292,52 @@ async function background(bg) {
     // is shorter than a slower read)
     const lever = new Lever({ pulls: settings.get('strobeLeverPulls'), hold: settings.get('strobeLeverHold') });
     let leverWatch = null, leverRun = false;
+    const beams = new Beams();
+    // one reading of the lever: on, off or not known, at each flasher read and each main beam message
+    const leverRead = (on) => {
+        const t = Date.now();
+        if (beams.took) lever.count = 0;
+        // while the lights flash the signal follows them: the lever held stops it (however it was started;
+        // stopping needs no checks), and their flashes are no pulls, then or just after
+        if (strobe.running) {
+            leverRun = true;
+            if (lever.flashing(on, t)) { log.info('strobe: stopped with the flasher lever held'); strobe.stop(); }
+            return;
+        }
+        if (leverRun) {
+            // what the lever's reads showed while it flashed: tells a hold the strobe broke off from none (#317)
+            const seen = lever.flashSeen();
+            if (seen) log.info('strobe: flasher lever while it flashed: on in ' + Math.round(seen.on * 100) + '% of ' + seen.reads
+                + ' reads, longest on ' + (seen.onMax / 1000).toFixed(1) + ' s, hold needed ' + (seen.hold / 1000).toFixed(1) + ' s');
+            leverRun = false; lever.flashEnd(t);
+        }
+        const from = lever.onAt, set = lever.beam(on, t);
+        if (on === false && from !== null) leverSays.pull(t - from, set ? lever.pulls : lever.count, lever.pulls);
+        if (!set) return;
+        // (while driving only with its setting, for private property)
+        const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
+        if (settings.get('strobeLever') !== true) return;
+        const why = !strobe.kind ? 'no lamp control found' : gate('strobe') || (parkedOk ? null : 'driving');
+        if (why) { leverSays.refused(why); return; }
+        lever.cool(t);
+        log.info('strobe: started with the flasher lever');
+        strobe.start(strobeOptions(settings, strobe)).catch((e) => log.warn('strobe: ' + e));
+    };
     const watchLever = () => {
         if (leverWatch || settings.get('strobeLever') !== true) return;
         leverWatch = Promise.resolve(signals.watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
             statusLightStatus: (v) => {
-                const t = Date.now(), raw = v && v.statusMainBeam_headlightFlasher, on = beamOf(raw);
+                const raw = v && v.statusMainBeam_headlightFlasher;
                 leverSays.value('flasher', raw);
-                // while the lights flash the signal follows them: the lever held stops it (however it was started;
-                // stopping needs no checks), and their flashes are no pulls, then or just after
-                if (strobe.running) {
-                    leverRun = true;
-                    if (lever.flashing(on, t)) { log.info('strobe: stopped with the flasher lever held'); strobe.stop(); }
-                    return;
-                }
-                if (leverRun) {
-                    // what the lever's reads showed while it flashed: tells a hold the strobe broke off from none (#317)
-                    const seen = lever.flashSeen();
-                    if (seen) log.info('strobe: flasher lever while it flashed: on in ' + Math.round(seen.on * 100) + '% of ' + seen.reads
-                        + ' reads, longest on ' + (seen.onMax / 1000).toFixed(1) + ' s, hold needed ' + (seen.hold / 1000).toFixed(1) + ' s');
-                    leverRun = false; lever.flashEnd(t);
-                }
-                const from = lever.onAt, set = lever.beam(on, t);
-                if (on === false && from !== null) leverSays.pull(t - from, set ? lever.pulls : lever.count, lever.pulls);
-                if (!set) return;
-                // (while driving only with its setting, for private property)
-                const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
-                if (settings.get('strobeLever') !== true) return;
-                const why = !strobe.kind ? 'no lamp control found' : gate('strobe') || (parkedOk ? null : 'driving');
-                if (why) { leverSays.refused(why); return; }
-                lever.cool(t);
-                log.info('strobe: started with the flasher lever');
-                strobe.start(strobeOptions(settings, strobe)).catch((e) => log.warn('strobe: ' + e));
+                leverRead(beams.flasher(raw));
             },
         }, log, { pollMs: 100 })).catch((e) => { leverWatch = null; log.warn('flasher lever: ' + (e && e.message || e)); });
+        // the main beam too, on the light watch's own proxy (one watch per interface)
+        lightWatch.then((r) => r && r.proxy && signals.on(r.proxy, 'LampExterior2', (v) => {
+            const raw = v && v.controlFunctionMainBeam;
+            leverSays.value('main beam', raw);
+            leverRead(beams.main(raw));
+        }, log)).catch((e) => log.warn('flasher lever: main beam: ' + (e && e.message || e)));
     };
     watchLever();
     settings.onChange((key) => {
