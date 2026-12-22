@@ -8,7 +8,7 @@
       "description": "记录全油门加速时的功率和扭矩曲线，支持保存和对比。"
     }
   },
-  "version": "1.7.2",
+  "version": "1.7.3",
   "vendor": "custom",
   "loggingId": "OA98",
   "iconGlyph": "dyno",
@@ -27,6 +27,11 @@
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusActualValueTorque2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the gear a pull was made in",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "_optional": "the outside temperature (air density, correction to standard air)",
