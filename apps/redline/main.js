@@ -906,7 +906,7 @@ async function runRedline(ctx) {
             // TYRES only once the car has sent tyre pressures
             const panels = [['look', 'Look'], ['gauge', 'Gauge'], ['readouts', 'Readouts'], ['alerts', 'Alerts']].concat(tyres.seen() ? [['tyres', 'Tyres']] : [], [['indicators', 'Indicators'], ['place', 'Place']]);
             studioTabs(cv, t, panels, studio.panel, (v) => { studio.panel = v; });
-            const nOn = [o.speed, o.rpm && o.style !== 'digital' && o.style !== 'vfd', o.boost, o.torque, o.power, o.g, o.knock, o.fuel, o.oil, o.coolant, o.gearbox, o.outside, o.tyres,
+            const nOn = [o.speed, o.rpm && o.style !== 'digital' && o.style !== 'vfd', o.boost, o.torque, o.power, o.g, o.knock, o.fuel, o.oil, o.coolant, o.gearbox, o.iat, o.outside, o.tyres,
                 o.soc12, o.volt12, o.hvSoc, o.hvPower, o.hvBar, o.hvTemp, o.hvVolt].filter(Boolean).length;
             // the power bar takes no place in the row on the layouts that draw it along their gauge (2026-11-10 review)
             const over = studio.panel === 'readouts' && nOn - (o.hvBar && Hud.METER_STYLES.indexOf(o.style) >= 0 ? 1 : 0) > Hud.MAX_READOUTS;
@@ -971,6 +971,7 @@ async function runRedline(ctx) {
                     ['Oil', o.oil, () => P.set('hudShowOil', !o.oil)],
                     ['Coolant', o.coolant, () => P.set('hudShowWater', !o.coolant)],
                     ['Gearbox', o.gearbox, () => P.set('hudShowGearbox', !o.gearbox)],
+                    ['IAT', o.iat, () => P.set('hudShowIat', !o.iat)],
                     ['Outside', o.outside, () => P.set('hudShowOutside', !o.outside)],
                     ['Cold limit', o.limit, () => P.set('hudShowLimit', !o.limit)],
                     ['Only when cold or hot', o.smartTemps, () => P.set('hudTempsMode', o.smartTemps ? 'always' : 'smart')],
@@ -1421,7 +1422,7 @@ async function runRedline(ctx) {
             extras: () => (car.data().demo ? null : Object.assign(electrical.value(), { tyres: tyres.value() }, {
                 torque: Date.now() - torque.t < 2000 ? torque.v : null,
                 gLat: fresh(extra.gLat, 2000), gLong: fresh(extra.gLong, 2000),
-                outside: fresh(extra.outside, 600000),
+                outside: fresh(extra.outside, 600000), iat: iat.value(),
                 knock: knock.value().retard,
                 // the engine off (electric driving, auto start-stop) uses no fuel: 0, once the engine unit has given
                 // a rate this run, rather than the readout dropping out (2026-11-10 review)

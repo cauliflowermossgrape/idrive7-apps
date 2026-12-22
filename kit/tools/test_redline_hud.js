@@ -104,6 +104,14 @@ ok(!r.some((it) => it.label === 'WATER'), 'water at operating temperature is hid
 r = Hud.readoutsFor({ rpm: 5500 }, null, null, null, Object.assign({}, o, { rpm: false, boost: false, oil: false, coolant: false, gearbox: false, outside: false, throttle: false, g: false, powerUnit: 'kw', torqueUnit: 'nm' }), { torque: 400 });
 ok(JSON.stringify(r) === JSON.stringify([{ label: 'TORQUE', value: '400', tone: 'text' }, { label: 'KW', value: '230', tone: 'text' }]), 'torque Nm and power kW: ' + JSON.stringify(r));
 // kgm: 420 Nm = 42.8 kgm, rounded to 1 (not to 5 as Nm and lb-ft); lb-ft: 420 Nm = 309.8, to 5
+{
+    // the intake air (#354): the engine's, in the unit chosen; boost labelled with its unit alone
+    const only = { rpm: false, boost: false, torque: false, power: false, throttle: false, g: false, oil: false, coolant: false, gearbox: false, outside: false, iat: true };
+    const one = (more, xx) => Hud.readoutsFor({ rpm: 3000 }, null, 1, null, Object.assign({}, o, only, more), xx).map((i) => i.label + ' ' + i.value).join();
+    ok(one({}, { iat: 34 }) === 'IAT 34°' && one({ fahrenheit: true }, { iat: 34 }) === 'IAT 93°' && one({}, { iat: null }) === '' && one({}, { iat: 34, engineOff: true }) === '', 'IAT readout: ' + one({}, { iat: 34 }));
+    ok(one({ iat: false, boost: true, boostUnit: 'psi' }, {}) === 'PSI 15' && one({ iat: false, boost: true, boostUnit: 'bar' }, {}) === 'BOOST 1.0', 'boost: PSI, BOOST in bar');
+    ok(optsDefault.iat === false, 'IAT: off by default');
+}
 const tqOnly = Object.assign({}, o, { rpm: false, boost: false, power: false, throttle: false, g: false, oil: false, coolant: false, gearbox: false, outside: false });
 r = Hud.readoutsFor({ rpm: 5500 }, null, null, null, Object.assign({}, tqOnly, { torqueUnit: 'kgm' }), { torque: 420 });
 ok(JSON.stringify(r) === JSON.stringify([{ label: 'KGM', value: '43', tone: 'text' }]), 'torque in kgm: ' + JSON.stringify(r));

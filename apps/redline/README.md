@@ -197,7 +197,7 @@ missing falls back to Ubuntu.
     colour: the centre screen's too), which parts show (rev bar, gear, gear mode) and unlit
     segments (dim or hidden). Every part can be turned off, so the HUD can be, say, the lights alone.
   - **Readouts:** *Engine*: RPM, Boost, Torque, Power, G-force, Knock, Tyres. *Temps*: Oil, Coolant,
-    Gearbox, Outside, the cold-engine limit, and *Only when cold or hot*. Up to four show, in this
+    Gearbox, IAT, Outside, the cold-engine limit, and *Only when cold or hot*. Up to four show, in this
     order; when more are on, the last plain ones give way, so a cold or hot reading keeps its place.
     *Engine / Electric* switches to the electrical readouts: *12 V*: Charge, Voltage (every car);
     *Hybrid*: Charge, Power, Temp, Voltage (only on a plug-in hybrid: see
@@ -289,6 +289,7 @@ HUD looks opens on the setup of the mode the car is in; *Play on HUD* plays the 
   G21 it read 60-96 % at a light touch). It comes back once checked against the engine unit.
 - **G-force:** sideways and forward / braking together, from the car's acceleration sensor. Off
   by default.
+- **Intake air temperature (IAT):** from the engine unit. Off by default.
 - **Outside temperature:** blue at 3 °C and below, where ice is possible. Off by default.
 - **Boost:** in bar, from the iDrive sport display. It shows only once the car has sent a value
   that moves; some cars send a constant.
@@ -876,7 +877,7 @@ Useful lines:
 | File | What |
 |---|---|
 | `main.js` | The app: the screen pages, settings, scoring, and the wiring of everything below |
-| `iat.js` | The intake air temperature for the Tach page, from the engine unit while that page shows |
+| `iat.js` | The intake air temperature for the Tach page and the HUD's IAT readout, from the engine unit while either shows |
 | `hud.js` | The HUD layer: connect, pace, smooth the rpm, decide what to show (readouts, grade, peak), send; `shiftCue()` (shared with the screen); the test pattern |
 | `m-mode.js` | M5 M MODE display events and cluster slot recognition for HUD visibility |
 | `m-layout.js` | M Mode widget settings, placement and readouts |

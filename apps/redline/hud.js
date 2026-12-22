@@ -314,7 +314,7 @@ const STYLES = ['standard', 'minimal', 'wings', 'digital', 'vfd', 'vector', 'arc
  */
 const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hudRpmFormat', 'hudUnlit', 'hudLightStyle',
     'hudShowBar', 'hudShowGear', 'hudShowMode', 'hudShowSpeed', 'hudShowRpm', 'hudBoost', 'hudShowTorque', 'hudShowPower', 'hudShowG', 'hudShowKnock',
-    'hudShowOil', 'hudShowWater', 'hudShowGearbox', 'hudShowOutside', 'hudShowLimit', 'hudTempsMode',
+    'hudShowOil', 'hudShowWater', 'hudShowGearbox', 'hudShowIat', 'hudShowOutside', 'hudShowLimit', 'hudTempsMode',
     'hudShowTyres', 'hudShowFuel', 'hudShowBattSoc', 'hudShowBattVolt', 'hudShowHvSoc', 'hudShowHvPower', 'hudShowHvBar', 'hudShowHvTemp', 'hudShowHvVolt',
     'hudChip', 'hudKnockWarn', 'hudLaunch', 'hudPeak', 'hudShake',
     // size and place: a setup of its own can sit elsewhere (2026-11-10: a small one in a corner for Comfort)
@@ -399,7 +399,7 @@ function migrateProfiles(settings) {
     else if (v.hudComfort === 'lights') {
         const st = profileSnapshot(settings);
         ['hudShowSpeed', 'hudShowRpm', 'hudBoost', 'hudShowTorque', 'hudShowPower', 'hudShowG', 'hudShowKnock', 'hudShowOil', 'hudShowWater',
-            'hudShowGearbox', 'hudShowOutside', 'hudShowLimit', 'hudPeak', 'hudShake', 'hudLaunch'].forEach((k) => { st[k] = false; });
+            'hudShowGearbox', 'hudShowIat', 'hudShowOutside', 'hudShowLimit', 'hudPeak', 'hudShake', 'hudLaunch'].forEach((k) => { st[k] = false; });
         st.hudChip = 'off';
         settings.set('hudComfortSetup', st);
         settings.set('hudComfortMode', 'own');
@@ -435,7 +435,7 @@ function optsFrom(settings, drive) {
         speed: settings.get('hudShowSpeed') === true,
         // throttle: off until the accelerator pedal's scaling is checked on a car (readoutsFor keeps it)
         throttle: false, g: settings.get('hudShowG') === true,
-        outside: settings.get('hudShowOutside') === true,
+        iat: settings.get('hudShowIat') === true, outside: settings.get('hudShowOutside') === true,
         // tyres: the condensed readout (off unless switched on) in the unit set (Units, or the TYRES tab); the big
         // tyre widget is the directions' corner's (hud-tyres.js widgetOf)
         tyres: settings.get('hudShowTyres') === true,
@@ -561,13 +561,13 @@ function yieldsToMap(settings, mapOn, routing) {
 /** o (optsFrom) with only the shift lights, rev bar and gear left on (Comfort / Eco Pro on "lights"). */
 function calmOpts(o) {
     return Object.assign({}, o, { rpm: false, boost: false, torque: false, power: false, throttle: false, g: false, limit: false,
-        oil: false, coolant: false, gearbox: false, outside: false, tyres: false, fuel: false, soc12: false, volt12: false, hvSoc: false, hvPower: false, hvBar: false, hvTemp: false,
+        oil: false, coolant: false, gearbox: false, iat: false, outside: false, tyres: false, fuel: false, soc12: false, volt12: false, hvSoc: false, hvPower: false, hvBar: false, hvTemp: false,
         hvVolt: false, chip: 'off', peak: false, shake: false });
 }
 
 const TEMPS = [['OIL', 'oil', { cold: 60, hot: 130, warmOil: true }], ['WATER', 'coolant', { cold: 60, hot: 112 }], ['GEARBOX', 'gearbox', { cold: 50, hot: 120 }]];
 // boost in the unit chosen: bar (1 decimal), psi or kPa (whole numbers); temperatures in °C or °F
-const BOOST_UNITS = { bar: [1, 1, 'BOOST'], psi: [14.5038, 0, 'BOOST PSI'], kpa: [100, 0, 'BOOST KPA'] };
+const BOOST_UNITS = { bar: [1, 1, 'BOOST'], psi: [14.5038, 0, 'PSI'], kpa: [100, 0, 'KPA'] };
 // torque from Nm: [factor, label, rounded to] (Nm and lb-ft to 5, kgm to 1); power from kW: [factor, label]
 const TORQUE_UNITS = { nm: [1, 'TORQUE', 5], lbft: [0.737562, 'LB-FT', 5], kgm: [1 / 9.80665, 'KGM', 1] };
 const POWER_UNITS = { hp: [1.34102, 'HP'], kw: [1, 'KW'], ps: [1.35962, 'PS'] };
@@ -638,6 +638,8 @@ function readoutsFor(d, gb, boost, sp, o, x) {
         if (o.smartTemps && tone === 'text') return;
         items.push({ label: t[0], value: Math.round(o.fahrenheit ? v * 9 / 5 + 32 : v) + '°', tone: tone });
     });
+    // the intake air (iat.js, #354), the engine's
+    if (eng && o.iat && isNum(x.iat)) items.push({ label: 'IAT', value: Math.round(o.fahrenheit ? x.iat * 9 / 5 + 32 : x.iat) + '°', tone: 'text' });
     // outside: blue at 3 °C and below (ice is possible)
     if (o.outside && isNum(x.outside)) items.push({ label: 'OUTSIDE', value: Math.round(o.fahrenheit ? x.outside * 9 / 5 + 32 : x.outside) + '°', tone: x.outside <= 3 ? 'cold' : 'text' });
     // tyres: TYRES and the four pressures (hud-draw's 2x2 block), or the worst one where readouts are a label and a value
@@ -702,7 +704,7 @@ function demoAt(tMs) {
     // the extras: full throttle while climbing, off while braking
     const pull = r.down || t >= 8.6 ? 0 : t >= 7.6 ? 0.3 : 1;
     r.pedal = pull * 100; r.torque = pull ? 180 + 220 * clamp(r.boost / 1.3, 0, 1) : 0;
-    r.gLong = r.down ? -0.85 : pull * 0.45; r.gLat = 0.1; r.outside = 14;
+    r.gLong = r.down ? -0.85 : pull * 0.45; r.gLat = 0.1; r.outside = 14; r.iat = 31;
     // the speed from the gear and revs (km/h per 1000 rpm, an 8-speed's 2nd to 4th)
     r.kmh = r.rpm / 1000 * ({ 2: 13.6, 3: 20.6, 4: 27 }[r.gear] || 20);
     // tyres for the previews: front right of target, rear left a little under, rear right well under
@@ -1473,6 +1475,7 @@ function start(ctx, src) {
         // (with the options it draws with: "lights only" in Comfort / Eco Pro has no gearbox readout)
         const oNow = optsNow();
         if (src.gearbox) { if (oNow.gearbox) src.gearbox.start(); else src.gearbox.stop(); }
+        wantsIntake = oNow.iat;             // (and the intake air: main.js reads it while the HUD or the Tach page wants it)
         // the electrical reads only for the readouts that need them (and, until known, one look for a hybrid battery)
         if (src.electrical) src.electrical.start(electricalWants(oNow));
         // the engine unit's knock values only while wanted and the engine runs
