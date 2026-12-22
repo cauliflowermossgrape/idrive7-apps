@@ -371,8 +371,16 @@ mgu.run({
          * the oil life with the engine running; it is asked again every 30 s)
          */
         function active(u, ur) {
+            const held = heldRow(u, ur);
+            if (held) return held;
             const m = ur.cands.filter((r) => maybe(u, r));
             return m.find((r) => { const s = state(u.res[r.key]); return s === 'unread' || (s === 'ok' && !usefulOne(u, ur, r).bad); }) || m[0] || ur.cands[0] || null;
+        }
+        /** a drive total's identifier that has counted this drive: kept, answering just now or not */
+        function heldRow(u, ur) {
+            if (!ur.item.count) return null;
+            const key = dc.held(ur.cands.map((r) => countKey(u, r.key)));
+            return key === null ? null : ur.cands.find((r) => countKey(u, r.key) === key);
         }
         const usefulRows = (u, ur) => (ur.parts ? ur.parts : [active(u, ur)]).filter(Boolean);
         /** a Useful entry's value: what usefulOne gives (for a "minus" entry the difference of its two) */
@@ -383,8 +391,11 @@ mgu.run({
                 if (cyls.every((c) => c === null)) return vs[0] || { s: 'absent' };
                 return { n: cyls.reduce((a, c) => a + (c || 0), 0), u: '', cyls, names: ur.members.map((m) => m.item.cyl || '?') };
             }
-            // this drive's total (useful.js count) once its value reads, 0 until its first reading this drive
+            // this drive's total (useful.js count) once its value reads, 0 until its first reading this drive; one that has
+            // counted stays shown while the unit doesn't answer (a "-" for one cylinder while parking, #344)
             if (ur.item.count) {
+                const h = heldRow(u, ur);
+                if (h) return { n: dc.get(countKey(u, h.key)), u: '' };
                 const a = active(u, ur), v = a ? usefulOne(u, ur, a) : { s: 'absent' };
                 return typeof v.n === 'number' || v.text !== undefined ? { n: dc.get(countKey(u, a.key)), u: '' } : v;
             }
@@ -1174,6 +1185,8 @@ mgu.run({
                 }
                 return;
             }
+            // (a lost reply now and then in a long drive is no reason to go back to one a request)
+            if (u.multiFails) u.multiFails = Math.max(0, u.multiFails - 0.1);
             if (u.multi !== true) { u.multi = true; log.info('unit ' + hex(u.addr) + ': up to ' + MAX_DIDS + ' identifiers a request'); }
             rows.forEach((row) => {
                 if (parts[row.e.id]) record(u, row, parts[row.e.id]);
@@ -1187,11 +1200,16 @@ mgu.run({
         // one that didn't answer within 5 s (each wait for it holds the link up to 1.5 s), one refused as
         // missing within 30 s (it may answer in another state)
         // (fg: this app's screen is shown; else the widget's values, each asked again after 500 ms at the soonest)
+        const KNOCK_MS = 1000;
         let liveNext = 0;
         function liveJob(fg) {
             const pg = fg ? current() : null, its = fg ? itemsOf(pg) : widgetItems();
             // what is shown: [unit, rows to ask] (a screen, the widget: each value from its own unit; a list: its rows in sight)
-            const asks = (u, ur) => usefulRows(u, ur).concat(ur.along || []);
+            const knocks = {};
+            const asks = (u, ur) => {
+                (ur.along || []).forEach((r) => { if (state(u.res[r.key]) === 'ok' || state(u.res[r.key]) === 'unread') knocks[u.addr + ':' + r.key] = 1; });
+                return usefulRows(u, ur).concat(ur.along || []);
+            };
             const rowAsks = (u, r) => (r.header || r.sig ? [] : r.useful ? asks(u, r.useful) : [r]);
             const shown = its.length ? its.filter((x) => x.unit).map((x) => [x.unit, x.useful ? asks(x.unit, x.useful) : x.row ? [x.row] : []])
                 : pg && pg.group === 'energy' ? shownRows(pg).filter((r) => r.unit).map((r) => [r.unit, rowAsks(r.unit, r)])
@@ -1219,10 +1237,13 @@ mgu.run({
                 });
             });
             if (!todo.length) return null;
-            liveNext = (liveNext + 1) % todo.length;
-            const first = todo[liveNext], rows = [first.row];
+            // knock control's retard once a second while the knocks this drive are shown, whatever else is: it comes and
+            // goes within a second or two, and in its turn among a full screen's values it was missed (#344)
+            const kn = todo.findIndex((x) => knocks[x.u.addr + ':' + x.row.key] && !(x.u.res[x.row.key] && Date.now() - x.u.res[x.row.key].t < KNOCK_MS));
+            const at = kn >= 0 ? kn : (liveNext = (liveNext + 1) % todo.length);      // (the others' turn stays where it was)
+            const first = todo[at], rows = [first.row];
             for (let k = 1; k < todo.length && rows.length < MAX_DIDS && batchable(first.u, first.row); k++) {
-                const x = todo[(liveNext + k) % todo.length];
+                const x = todo[(at + k) % todo.length];
                 if (x.u === first.u && batchable(x.u, x.row)) rows.push(x.row);
             }
             return { u: first.u, rows };

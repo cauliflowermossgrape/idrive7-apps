@@ -162,6 +162,9 @@ class Counts {
     /** a total to start from (the demo car's drive so far) */
     set(key, n) { this.n[key] = n; this.ver++; }
     has(key) { return this.n[key] !== undefined; }
+    /** of an entry's keys, best first, the one its total is counted on this drive (null: none yet): one answer missed must
+     *  not move the entry to its next counter, which counts something else (#344) */
+    held(keys) { const k = keys.find((x) => this.has(x)); return k === undefined ? null : k; }
 }
 
 /** l/100 km of a distance and its fuel, null below 1 km */

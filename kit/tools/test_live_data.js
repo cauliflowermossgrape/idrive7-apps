@@ -707,6 +707,11 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
         dc.reset();
         dc.feed('12:MON A2', 'cycle', 5);
         assert.strictEqual(dc.get('12:MON A2'), 5, 'cycle after a new trip: the engine unit\'s count again');
+        // the counter an entry is on stays, whatever the others have
+        assert.strictEqual(dc.held(['12:MON A2', '12:F6A2', '12:4B23']), '12:MON A2', 'held: the one that counted');
+        assert.strictEqual(dc.held(['12:MON A3', '12:F6A3']), null, 'held: none yet');
+        dc.feed('12:4B24', 'rise', 0);
+        assert.strictEqual(dc.held(['12:MON A3', '12:F6A3', '12:4B24']), '12:4B24', 'held: a counter still at 0 too');
         // the demo car has no monitors: its misfires this drive are the live counters added up, as before
         assert.deepStrictEqual([DEMO.reply(0x12, 0x06, 0xA2, 2, null), DEMO.reply(0x12, 0x22, 0xF6A2, 2, STD.MON.F6A2)], [[0x7F, 0x06, 0x11], [0x7F, 0x22, 0x31]], 'demo: no monitors');
     }
