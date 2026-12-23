@@ -842,14 +842,14 @@ mgu.run({
         // a knock (#344): the knock flag set, or knock control pulling the ignition KNOCK_DEG or more (554C, the mean of the
         // cylinders' retards, on the unit types whose SGBD gives it that meaning: useful.js KNOCK_SGBD), as Redline's knock warning: the flag is only set for a moment and is
         // seldom caught between two readings, the retard stays a while. Each start of either counts once.
-        const KNOCK_DEG = 2.25;
+        const KNOCK_DEG = 2.25, knockNow = {};
         function countFeed(u, row) {
             if ((row.key === '4A36' || (row.key === '554C' && USEFUL.KNOCK_SGBD.indexOf(u.variant) >= 0)) && (u.addr === 0x12 || u.addr === 0x13)) {
                 const x = (valuesOf(u, row) || [])[0];
                 if (!x || x.why || typeof x.value !== 'number') return;
-                const kn = u.knock || (u.knock = { flag: 0, retard: 0 });
+                // (kept by the total's key: a scan ending makes the unit anew, and a knock going on then counted twice)
+                const k = countKey(u, '4A36'), kn = knockNow[k] || (knockNow[k] = { flag: 0, retard: 0 });
                 if (row.key === '4A36') kn.flag = x.raw ? 1 : 0; else kn.retard = x.value >= KNOCK_DEG ? 1 : 0;
-                const k = countKey(u, '4A36');
                 if (u.demo && demoSeed && demoSeed['4A36'] && !dc.has(k)) dc.set(k, demoSeed['4A36']);
                 dc.feed(k, 'onset', kn.flag || kn.retard ? 1 : 0);
                 return;
@@ -1152,9 +1152,9 @@ mgu.run({
         function pages() {
             const eu = engineUnit();
             const s2 = slaveUnit();
-            const v = [layoutVer, SIGU.ver, scrVer, tripsOn(), scrolls, eu.ver, s2 ? s2.ver : '-', units.map((u) => u.ver).join(','), hunterTab.on()].join(':');
+            const v = [layoutVer, SIGU.ver, scrVer, tripsOn(), scrolls, eu.ver, s2 ? s2.ver : '-', units.map((u) => u.ver).join(','), hunterTab.on(), logger.on, logOf, logOpen, logger.list().length].join(':');
+            if (pagesCache && pagesCache.v === v) return pagesCache.list;
             const lg = scrolls ? 1 : Math.max(1, Math.ceil(logView().length / ROWS));
-            if (pagesCache && pagesCache.v === v && pagesCache.lg === lg) return pagesCache.list;
             const list = [], n = (rows) => (scrolls ? 1 : Math.max(1, Math.ceil(rows / ROWS)));
             const ns = screens.length + (screens.length < SCR.MAX_SCREENS ? 1 : 0);
             screens.forEach((sc, i) => list.push({ group: 'gauges', screen: sc, p: i, n: ns }));
@@ -1173,7 +1173,7 @@ mgu.run({
                 for (let p = 0; p < un; p++) list.push({ group: 'units', unit: u, p, n: un });
             });
             if (hunterTab.on()) for (let p = 0; p < 5; p++) list.push({ group: 'hunter', p, n: 5 });
-            pagesCache = { v, lg, list };
+            pagesCache = { v, list };
             return list;
         }
         const current = () => { const l = pages(); page = Math.max(0, Math.min(page, l.length - 1)); return l[page]; };

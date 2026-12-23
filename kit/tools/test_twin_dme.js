@@ -839,7 +839,10 @@ test('Live Data: this drive\'s misfires and knocks, added up from the readings o
         let texts = [];
         for (const [m, k] of steps) {
             vals['4B30'] = m; vals['4A36'] = [k];
+            // until both were read as they are now (a busy machine: later than half a second)
+            const from = app.link.asked.length, read = (did) => app.link.asked.slice(from).filter((x) => x.indexOf('12:22') === 0 && x.indexOf(did) > 0).length >= 2;
             await sleep(500);
+            for (let i = 0; i < 100 && !(read('4B30') && read('4A36')); i++) await sleep(50);
             texts = await app.draw();
         }
         // the gauges' numbers in the screen's order (their names are drawn in capitals, fitted)
