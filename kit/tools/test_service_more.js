@@ -99,6 +99,13 @@ for (let l = 12; l <= 50; l += 2) { g.feed({ speed: 0, tank: l, odo: 50000 }, gt
 ok(!g.pending, 'garage: no refuel until the level stayed up a minute');
 for (let i = 0; i < 40; i++) { g.feed({ speed: 0, tank: 50, odo: 50000 }, gt); gt += 2000; }
 ok(g.pending && g.pending.litres === 40 && g.pending.before === 10 && g.pending.after === 50, 'garage: refuel seen, 10 > 50 l');
+// a pump gives about 35 l a minute: 50 l take longer than the minute the level has to stay up
+const gf = new Garage();
+const fill = (from, to) => { for (let l = from; l < to; l += 35 / 30) { gf.feed({ speed: 0, tank: Math.floor(l), odo: 50000 }, gt); gt += 2000; } for (let i = 0; i < 40; i++) { gf.feed({ speed: 0, tank: to, odo: 50000 }, gt); gt += 2000; } };
+gf.feed({ speed: 0, tank: 8, odo: 50000 }, gt); fill(8, 58);
+ok(gf.pending && gf.pending.litres === 50 && gf.pending.before === 8 && gf.pending.after === 58, 'garage: a fill of 85 s is one refuel, 8 > 58 l: ' + JSON.stringify(gf.pending));
+gf.dropRefuel(); fill(58, 58);
+ok(!gf.pending, 'garage: a dropped refuel does not come back while the car stands');
 const g2 = new Garage();
 for (let i = 0; i < 50; i++) g2.feed({ speed: 40, tank: 10 + i, odo: 50000 + i }, gt + i * 2000);
 ok(!g2.pending, 'garage: a level rising while driving is not a refuel');
