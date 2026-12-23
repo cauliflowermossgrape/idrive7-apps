@@ -140,13 +140,20 @@ function drawMap(cv, G, t, m, act, bottom) {
         { align: 'center', font: 'bold', spacing: 0.3 });
     cv.text(m.map ? (m.mapConfirmed ? 'Active map · read from the DME' : 'Selected map · accepted by the DME')
         : 'Pick a map', W / 2, cy + 74, 18, t.dim, { align: 'center', font: 'label', spacing: 0.3 });
-    const pw = 120, pg = 18, px0 = (W - (4 * pw + 3 * pg)) / 2;
+    // MHD: each map's fuel and power (or the tune's name) under the bars, which then stand over their buttons
+    const info = m.info || {}, pw = info.maps ? 200 : 120, pg = info.maps ? 26 : 18, px0 = (W - (4 * pw + 3 * pg)) / 2;
     for (let i = 0; i < 4; i++) {
         cv.roundRect(px0 + i * (pw + pg), cy + 96, pw, 8, 4, m.map === i + 1 ? RED(t) : G.withAlpha('#ffffff', 0.12));
     }
+    const label = (s, x, y, i) => cv.text(s, x, y, 21, m.map === i + 1 ? t.text : t.dim, { align: 'center', font: 'label', literal: true });
+    (info.maps || []).forEach((p, i) => {
+        const x = px0 + i * (pw + pg) + pw / 2;
+        label(p.fuel, x, cy + 130, i); label(p.power + ' %', x, cy + 155, i);
+    });
+    if (info.name) label(info.name, W / 2, cy + 130);
     // seen on the owner's MG1 (MHD): the DME flashes the engine light while it changes maps
     if (m.tuner === 'mhd') {
-        cv.text('The engine light may flash while the map changes — that is normal', W / 2, cy + 134, 16,
+        cv.text('The engine light may flash while the map changes — that is normal', W / 2, cy + (info.maps ? 182 : info.name ? 160 : 134), 16,
             t.dim, { align: 'center', font: 'label' });
     }
     noteLine(cv, G, t, m, bottom);
