@@ -13,6 +13,7 @@ on:
       - 'kit/tools/sgbd_catalog.py'
       - 'kit/tools/test_live_data.js'
       - 'kit/tools/test_bm3_protocol.js'
+      - 'kit/tools/test_live_log.js'
       - 'kit/tools/test_zf8hp.js'
       - 'kit/tools/test_live_adjustments.js'
       - 'kit/tools/test_live_adjustments_exhaust.js'
@@ -32,6 +33,7 @@ on:
       - 'kit/tools/sgbd_catalog.py'
       - 'kit/tools/test_live_data.js'
       - 'kit/tools/test_bm3_protocol.js'
+      - 'kit/tools/test_live_log.js'
       - 'kit/tools/test_zf8hp.js'
       - 'kit/tools/test_live_adjustments.js'
       - 'kit/tools/test_live_adjustments_exhaust.js'
@@ -52,6 +54,7 @@ jobs:
         with:
           node-version: '22'
       - run: node kit/tools/test_bm3_protocol.js
+      - run: node kit/tools/test_live_log.js
       - run: node kit/tools/test_zf8hp.js
       - run: node kit/tools/test_live_adjustments.js
       - run: node kit/tools/test_live_adjustments_exhaust.js
