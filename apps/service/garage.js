@@ -14,9 +14,10 @@
  *   milestoneRate(milestones, odo, now) { perDay, nextKm, nextAt }
  *
  * A refuel: the tank level rises by REFUEL_L or more while the car stands (speed under 2 km/h, or none) and has
- * stayed up for SETTLE_MS; before = the lowest level seen while standing, after = the level now. Consumption per tank
- * is the litres put in against the km since the refuel before: right when the tank is filled the same way each
- * time, which the page says.
+ * stayed up for SETTLE_MS; before = the lowest level seen while standing, after = the level now. A fill takes longer
+ * than SETTLE_MS: while the level still rises, the refuel waiting grows with it. Consumption per tank is the litres
+ * put in against the km since the refuel before: right when the tank is filled the same way each time, which the
+ * page says.
  */
 const MAX_FUEL = 60, MAX_PARTS = 80, MAX_MARKS = 40, REFUEL_L = 5, SETTLE_MS = 60000, STEP_KM = 10000;
 const DAY = 86400000, WEEK = 7 * DAY;
@@ -32,21 +33,27 @@ class Garage {
         this.marks = Array.isArray(o.marks) ? o.marks.slice(-MAX_MARKS) : [];
         this.pending = o.pending || null;
         this.lastOdo = isNum(o.lastOdo) ? o.lastOdo : null;
-        this.stand = null;          // { min, since } while the car stands
+        this.stand = null;          // { min, up, seen } while the car stands (seen: the refuel noted since it stopped)
         this.changed = false;
     }
 
     feed(v, now) {
         const standing = !isNum(v.speed) || v.speed < 2;
         if (isNum(v.tank) && standing) {
-            if (!this.stand) this.stand = { min: v.tank, up: null };
+            if (!this.stand) this.stand = { min: v.tank, up: null, seen: null };
+            // (saved or dropped: what comes after it counts from the level now)
+            if (this.stand.seen && this.stand.seen !== this.pending) this.stand = { min: v.tank, up: null, seen: null };
             this.stand.min = Math.min(this.stand.min, v.tank);
-            if (v.tank - this.stand.min >= REFUEL_L) {
+            if (this.stand.seen) {
+                // still filling: the same refuel, up to the level now
+                const p = this.pending, after = Math.round(v.tank);
+                if (after > p.after) { p.after = after; p.litres = after - p.before; this.changed = true; }
+            } else if (v.tank - this.stand.min >= REFUEL_L) {
                 if (!this.stand.up) this.stand.up = now;
                 if (now - this.stand.up >= SETTLE_MS) {
                     this.pending = { at: now, km: isNum(v.odo) ? Math.round(v.odo) : null, before: Math.round(this.stand.min), after: Math.round(v.tank),
                         litres: Math.round(v.tank - this.stand.min) };
-                    this.stand = { min: v.tank, up: null }; this.changed = true;
+                    this.stand.seen = this.pending; this.changed = true;
                 }
             } else this.stand.up = null;
         } else if (!standing) this.stand = null;
