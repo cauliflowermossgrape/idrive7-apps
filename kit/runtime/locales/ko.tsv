@@ -3817,3 +3817,309 @@ IterioDev's Comfort tool has its ambient colour on and changes the same lights, 
 Misfires, all cylinders	실화, 전체 실린더
 Misfires, cylinder	실화, 실린더
 Gear (display data)	기어 (표시 데이터)
+
+# 2026-12-23 upstream d7f8b92: Ambient config 2.8.33 (strobe tuning, lever hold, M1 / M2)
+Strobe: flashes a second (Max: about 5)	스트로브: 초당 깜빡임 (최대: 약 5회)
+Police: flashes on one side before the other	경찰: 반대쪽으로 넘어가기 전 한쪽 깜빡임 횟수
+Strobe: how long each flash is lit	스트로브: 한 번 켜져 있는 시간
+How long the flasher stalk is held to stop the strobe	스트로브를 멈추려고 상향등 레버를 당기고 있는 시간
+Quick flasher pulls that start the strobe	스트로브를 시작하는 상향등 레버 당김 횟수
+Sharp	선명
+Even	균등
+Short gap	짧은 간격
+Hold	유지
+On 50 · dark 150 · on 50 ms a side, then	한쪽에 50 ms 켜짐 · 150 ms 꺼짐 · 50 ms 켜짐, 이후
+On 60 · dark 140 · on 60 ms a side, then	한쪽에 60 ms 켜짐 · 140 ms 꺼짐 · 60 ms 켜짐, 이후
+On 80 · dark 120 · on 80 ms a side, then	한쪽에 80 ms 켜짐 · 120 ms 꺼짐 · 80 ms 켜짐, 이후
+On 100 · dark 100 · on 100 ms a side, then	한쪽에 100 ms 켜짐 · 100 ms 꺼짐 · 100 ms 켜짐, 이후
+On 150 · dark 50 · on 150 ms a side, then	한쪽에 150 ms 켜짐 · 50 ms 꺼짐 · 150 ms 켜짐, 이후
+1 flash	1회
+2 flashes	2회
+3 flashes	3회
+4 flashes	4회
+5 flashes	5회
+3 flashes of	3회 깜빡임, 한쪽에
+4 flashes of	4회 깜빡임, 한쪽에
+One flash of	한쪽에 1회,
+ms a side	ms씩
+ms a side, then	ms씩, 이후
+ms apart, then	ms 간격, 이후
+ms dark	ms 꺼짐
+How long each flash is lit	한 번 켜져 있는 시간
+Flashes a second (Max: about 5, as fast as the car takes them)	초당 깜빡임 (최대: 약 5회, 차량이 받는 최대 속도)
+Lever: start / stop	레버: 시작 / 정지
+times quickly while parked to start it. Hold the stalk on	번 빠르게 당기면 시작합니다. 멈추려면 레버를
+to stop it.	동안 당기고 있으세요.
+Not with this car's body controller.	이 차량의 바디 제어기에서는 사용할 수 없습니다.
+not with this car's body controller	이 차량의 바디 제어기에서는 사용 불가
+no lamp control found	램프 제어를 찾지 못함
+no headlight or lamp output control found	헤드라이트·램프 출력 제어를 찾지 못함
+not used on this car	이 차량에서는 사용 안 함
+Controller detected, lamp control unverified	제어기 감지됨, 램프 제어는 확인되지 않음
+Strobe not started: not with this car's body controller	스트로브 시작 안 됨: 이 차량의 바디 제어기에서는 사용 불가
+Sport Plus / XtraBoost	스포츠 플러스 / XtraBoost
+The driving mode's colour	주행 모드의 색상
+Nothing chosen: the Colour tab's colour	선택 없음: 색상 탭의 색상
+Tap Original colour again to undo it.	순정 색상을 다시 누르면 취소됩니다.
+Sport Plus and Sport Individual: Sport's	스포츠 플러스·스포츠 개별 설정: 스포츠 색상
+Sport Plus: Sport's	스포츠 플러스: 스포츠 색상
+Sport Individual: Sport's	스포츠 개별 설정: 스포츠 색상
+Roof hub driver side	루프 허브 운전석 쪽
+Roof hub passenger side	루프 허브 조수석 쪽
+Driver seat back, 2nd row	운전석 등받이, 2열
+Passenger seat back, 2nd row	조수석 등받이, 2열
+Footwell lights white with a door open (the car's own entry light)	문을 열면 풋웰 조명 흰색 (차량 자체 승하차 조명)
+Footwell lights always the car's (keeps the white reading light)	풋웰 조명은 항상 차량이 제어 (흰색 독서등 유지)
+Ambient animation paused while this tab is open.	이 탭이 열려 있는 동안 앰비언트 애니메이션이 일시 중지됩니다.
+They carry on when you leave the Strobe tab.	스트로브 탭을 나가면 다시 이어집니다.
+Dash and door lines	대시보드와 문 라인
+Footwells, door pockets and handles	풋웰, 문 수납함과 손잡이
+It shows whenever Sport Plus is on.	스포츠 플러스 모드일 때마다 표시됩니다.
+It shows whenever Sport Individual is on.	스포츠 개별 설정 모드일 때마다 표시됩니다.
+It shows whenever M1 is on.	M1 모드일 때마다 표시됩니다.
+It shows whenever M2 is on.	M2 모드일 때마다 표시됩니다.
+Every lamp output flashes for 15 s, run by the body controller	바디 제어기가 모든 램프 출력을 15초간 깜빡입니다
+The headlights flash fully on and dark, left and right in	헤드라이트가 완전히 켜졌다 꺼지기를 좌우 번갈아
+Flashing headlights on public roads is illegal and dangerous	공공 도로에서 헤드라이트를 깜빡이는 것은 불법이며 위험합니다
+Effect	효과
+Effect:	효과:
+Wig-Wag	좌우 교대
+Dual Flash	2회 깜빡임
+Chase	추격
+Knight Rider	나이트 라이더
+All Flash	전체 깜빡임
+Alternating	교대
+Heartbeat	심장 박동
+Sparkle	반짝임
+High beam learned: channel	상향등 학습됨: 채널
+Learn: no channel reading from the headlight	학습: 헤드라이트 채널을 읽지 못함
+Learn: no high beam seen (was it on already?)	학습: 상향등이 감지되지 않음 (이미 켜져 있었나요?)
+Learning: switch the high beam on with the stalk now	학습 중: 지금 레버로 상향등을 켜세요
+Strobe not started: the headlights are hot	스트로브 시작 안 됨: 헤드라이트가 뜨거움
+Strobe stopped: the headlights got hot	스트로브 중지: 헤드라이트가 뜨거워짐
+Strobe stopped: the high beams did not follow	스트로브 중지: 상향등이 따라오지 않음
+Strobe: no channel reading from the headlight	스트로브: 헤드라이트 채널을 읽지 못함
+Strobe: refused	스트로브: 거부됨
+Strobe: the body controller refused the diagnostic session	스트로브: 바디 제어기가 진단 세션을 거부했습니다
+Strobe: the headlights refused the diagnostic session	스트로브: 헤드라이트가 진단 세션을 거부했습니다
+Light show not started: the headlights are hot	라이트 쇼 시작 안 됨: 헤드라이트가 뜨거움
+Light show: no channel reading from the headlight	라이트 쇼: 헤드라이트 채널을 읽지 못함
+Light show: the body controller refused	라이트 쇼: 바디 제어기가 거부함
+Light show: the body controller refused the diagnostic session	라이트 쇼: 바디 제어기가 진단 세션을 거부했습니다
+Light show: the headlights refused the diagnostic session	라이트 쇼: 헤드라이트가 진단 세션을 거부했습니다
+
+# Virtual Dyno 1.7.3, M Vitals 2.28.17, eDrive, Fault Scanner
+Calculation	계산 방식
+As before 1.7 (the acceleration sensor alone)	1.7 이전 방식 (가속도 센서만 사용)
+1.7 model, being tried on cars: spinning parts, road slope, the sensor anchored to the wheel speed	1.7 모델, 실차 시험 중: 회전 부품, 도로 경사, 센서를 휠 속도에 맞춰 보정
+Correct to standard air	표준 대기로 보정
+SAE J1349 (pressure from the engine unit)	SAE J1349 (기압은 엔진 제어기 값)
+Hold a steady speed for 3 s first: that measures the road's slope	먼저 3초간 일정한 속도를 유지하세요. 도로 경사를 측정합니다
+1.7 model	1.7 모델
+Tyre sensor details (ID, battery, state)	타이어 센서 상세 정보 (ID, 배터리, 상태)
+Earlier	이전
+12 V: in use again (driving)	12 V: 다시 사용 중 (주행)
+12 V: parked, reads paused, the car can sleep	12 V: 주차 중, 읽기 일시 중지, 차량 절전 가능
+48 V battery answers: mild hybrid	48 V 배터리 응답: 마일드 하이브리드
+High-voltage system	고전압 시스템
+
+# Engine Config 0.9.29: the steering wheel's Cancel key for xDrive or the exhaust flap; PIN; xDrive notes
+Steering wheel: hold Cancel	스티어링 휠: 취소 버튼 길게 누르기
+Steering wheel: how long Cancel is held	스티어링 휠: 취소 버튼을 누르는 시간
+Off · the steering wheel is not read	꺼짐 · 스티어링 휠을 읽지 않음
+Learn · hold Cancel 3 s, release	학습 · 취소 버튼을 3초 누른 뒤 놓기
+xDrive · hold Cancel: xDrive off / on	xDrive · 취소 버튼 길게: xDrive 해제 / 켜기
+Exhaust flap · hold Cancel: open / back	배기 밸브 · 취소 버튼 길게: 열기 / 되돌리기
+Cancel gesture off (Settings)	취소 버튼 동작 꺼짐 (설정)
+Cancel learned · hold Cancel	취소 버튼 학습됨 · 길게 누르기
+Hold Cancel	취소 버튼 길게 누르기
+xDrive off / on	xDrive 해제 / 켜기
+xDrive off / back on	xDrive 해제 / 다시 켜기
+exhaust flap open / back	배기 밸브 열기 / 되돌리기
+Cancel not learned yet · Settings > Steering wheel: hold Cancel > Learn	취소 버튼 학습 전 · 설정 > 스티어링 휠: 취소 버튼 길게 누르기 > 학습
+Cancel hold waits for: ignition on	취소 버튼 대기 조건: 점화 켜짐
+Cancel hold waits for: ignition on, car stationary	취소 버튼 대기 조건: 점화 켜짐, 차량 정차
+Got it · now release Cancel	확인됨 · 이제 취소 버튼을 놓으세요
+Hold Cancel about 3 s, then release	취소 버튼을 약 3초 누른 뒤 놓으세요
+Learn: hold Cancel about 3 s, then release	학습: 취소 버튼을 약 3초 누른 뒤 놓으세요
+Not learned: that value stays after release · try again	학습 안 됨: 버튼을 놓아도 값이 그대로임 · 다시 시도하세요
+Looking for the steering-wheel buttons in the BDC...	BDC에서 스티어링 휠 버튼을 찾는 중...
+This BDC does not report the steering-wheel buttons (NRC	이 BDC는 스티어링 휠 버튼을 보고하지 않음 (NRC
+Choose a 4-digit PIN	4자리 PIN을 정하세요
+Enter the new PIN again	새 PIN을 다시 입력하세요
+Enter the PIN to turn the lock off	잠금을 끄려면 PIN을 입력하세요
+Enter the PIN on the touchscreen	터치스크린에서 PIN을 입력하세요
+BM3 burble profile unavailable	BM3 버블 프로필 사용 불가
+MGU diagnostic transport unavailable	MGU 진단 통신 사용 불가
+Accepted by the VIP · the front-axle torque shows the effect	VIP가 수락함 · 앞 차축 토크에서 효과 확인
+Sent through the VIP · the front-axle torque shows the effect	VIP로 전송함 · 앞 차축 토크에서 효과 확인
+Accepted by the VIP · drive without switching off and watch the front-axle torque	VIP가 수락함 · 시동을 끄지 말고 주행하며 앞 차축 토크를 확인하세요
+Accepted by the DSC	DSC가 수락함
+Accepted by the DSC · drive without switching the ignition off	DSC가 수락함 · 점화를 끄지 말고 주행하세요
+Read only · wheel slip compared between the wheels, above 5 km/h	읽기 전용 · 5 km/h 초과에서 휠 간 슬립 비교
+The transfer case reports the mode once read	읽고 나면 트랜스퍼 케이스가 모드를 보고합니다
+Confirm xDrive on	xDrive 켜기 확인
+Press again to switch xDrive off	다시 누르면 xDrive가 해제됩니다
+xDrive on	xDrive 켜기
+xDrive on is not offered on this DSC · it returns after an ignition cycle	이 DSC는 xDrive 켜기를 지원하지 않음 · 점화를 껐다 켜면 복구됩니다
+Ignition on	점화 켜짐
+
+# Live Data 1.2.23: this drive's misfires and knocks, knock sensors, superknock; units
+press on a "this drive" total: reset	"이번 주행" 합계에서 누르기: 초기화
+Misfires this driving cycle, cylinder	이번 주행 사이클 실화, 실린더
+Misfires this drive, all cylinders	이번 주행 실화, 전체 실린더
+Misfires this drive, cylinder	이번 주행 실화, 실린더
+Knocks this drive	이번 주행 노킹
+Knock sensor signal	노킹 센서 신호
+Knock sensor signal, cylinder	노킹 센서 신호, 실린더
+Knock reference level	노킹 기준 레벨
+Knock reference level, cylinder	노킹 기준 레벨, 실린더
+Superknock (pre-ignition)	슈퍼노크 (조기 점화)
+Superknocks, all drives	슈퍼노크, 모든 주행
+Superknock injection cuts, rpm range	슈퍼노크 연료 분사 차단, 회전수 구간
+load range	부하 구간
+OBD monitoring test results	OBD 모니터링 시험 결과
+no test result	시험 결과 없음
+Diagnostic buck	진단 저크
+Fuel and exhaust	연료 및 배기
+Fuel quality	연료 품질
+Refuellings, medium quality	주유 횟수, 중간 품질
+AFR (air-fuel ratio)	AFR (공연비)
+Distance and speed	거리 및 속도
+Fuel volume (with miles: consumption in mpg)	연료량 (마일 선택 시 연비는 mpg)
+Pressure unit (boost, oil, fuel, tyres)	압력 단위 (부스트, 오일, 연료, 타이어)
+litres	리터
+US gallons	미국 갤런
+UK gallons	영국 갤런
+standing	정차
+22 F1 50 to all units: no answer - asking each address	모든 제어기에 22 F1 50 전송: 응답 없음 - 주소별로 조회 중
+
+# Redline 2.2.5: HUD indicators, readouts apart, the map on the HUD, M Mode's HUD
+HUD setup on this hybrid	이 하이브리드 차량의 HUD 설정
+Auto (Hybrid / Electric's while the engine is off)	자동 (엔진이 꺼져 있으면 하이브리드 / 전기 설정)
+Engine (the driving mode's)	엔진 (주행 모드 설정)
+Electric (Hybrid / Electric's)	전기 (하이브리드 / 전기 설정)
+Enable M mode in HUD	HUD에서 M 모드 사용
+In M Mode SPORT / TRACK	M 모드 SPORT / TRACK에서
+M Mode HUD layout	M 모드 HUD 레이아웃
+With Cluster functions' map on the HUD	HUD에 Cluster functions 지도가 있을 때
+Redline's HUD shows	레드라인 HUD 표시
+The map shows while a route runs	경로 안내 중에 지도 표시
+The map shows	지도 표시
+Time on the HUD	HUD 시각 표시
+HUD: indicators	HUD: 방향지시등
+Indicators	방향지시등
+Auto Hold	오토 홀드
+Indicators under the tach (turn signals, Auto Hold)	회전계 아래 표시 (방향지시등, 오토 홀드)
+Indicators: between the arrows	방향지시등: 화살표 사이
+Snowflake at 3 °C or colder	3 °C 이하에서 눈송이
+Indicators: colour of the time	방향지시등: 시각 색상
+Grey	회색
+As the arrows	화살표와 동일
+Indicators: blink earlier by (to match the cluster)	방향지시등: 깜빡임 앞당기기 (클러스터에 맞춤)
+As the car	차량과 동일
+Indicators: colour	방향지시등: 색상
+Indicators: the other arrow while one blinks	방향지시등: 한쪽이 깜빡일 때 반대쪽 화살표
+Indicators: gap between the arrows	방향지시등: 화살표 간격
+Wide	넓게
+Indicators: blind spot warnings (beside the arrows)	방향지시등: 사각지대 경고 (화살표 옆)
+Indicators: size	방향지시등: 크기
+Indicators: left / right	방향지시등: 좌우 위치
+Indicators: up / down	방향지시등: 상하 위치
+Automatic	자동
+This car has the blind spot warning (found by the app)	이 차량에 사각지대 경고 있음 (앱이 감지)
+Readouts: a place of their own (their own size and position)	표시값: 별도 위치 (크기와 위치를 따로 설정)
+Readouts: size	표시값: 크기
+Readouts: left / right	표시값: 좌우 위치
+Readouts: up / down	표시값: 상하 위치
+Hybrid power reads (faster: more requests to the battery unit)	하이브리드 출력 읽기 (빠를수록 배터리 제어기 요청 증가)
+A sample: the left turn signal and Auto Hold holding	예시: 왼쪽 방향지시등과 오토 홀드 작동 중
+A sample: the left turn signal and the time	예시: 왼쪽 방향지시등과 시각
+A sample: the left turn signal and the snowflake (3 °C or colder)	예시: 왼쪽 방향지시등과 눈송이 (3 °C 이하)
+A sample: the left turn signal and nothing between the arrows	예시: 왼쪽 방향지시등, 화살표 사이 비움
+your car blinks every	내 차의 깜빡임 주기
+Later	늦게
+ms early	ms 빠르게
+ms late	ms 늦게
+Show on HUD	HUD에 표시
+Time: white	시각: 흰색
+Time: grey	시각: 회색
+Time: as arrows	시각: 화살표 색
+With map	지도와 함께
+Map on a route	경로 안내 중 지도
+Own size and place	크기·위치 따로
+This layout keeps its readouts in the gauge	이 레이아웃은 표시값이 게이지 안에 있습니다
+as in gauge	게이지와 동일
+Switch on to size and move the readouts apart from the gauge	켜면 표시값의 크기와 위치를 게이지와 따로 조절합니다
+The turn-by-turn directions; the tyre widget shows there too	회전별 길 안내. 타이어 위젯도 이 자리에 표시됩니다
+Its corner: Place > Directions	위젯 자리: 위치 > 길 안내
+Middle	가운데
+Frost	눈송이
+Other arrow	반대쪽 화살표
+Gap	간격
+Blind spot	사각지대
+Size and place: Place > Indicators	크기와 위치: 위치 > 방향지시등
+The turn signals, Auto Hold and the blind spot, under the tach unless moved on Place	방향지시등, 오토 홀드, 사각지대 경고. 위치에서 옮기지 않으면 회전계 아래
+Each part's size and place on the glass, for this setup; the part you edit is outlined	이 설정에서 각 부분의 HUD 크기와 위치. 편집 중인 부분은 테두리로 표시
+Fine steps	미세 조정
+BMW HUD only in SPORT and TRACK	SPORT와 TRACK에서는 BMW HUD만 표시
+Choose Custom to add Redline widgets. ROAD uses your usual driving profile.	레드라인 위젯을 추가하려면 사용자 지정을 선택하세요. ROAD는 평소 주행 프로필을 사용합니다.
+SPORT and TRACK  ·  Simulated display  ·  Positions are approximate	SPORT 및 TRACK  ·  모의 화면  ·  위치는 대략적입니다
+Possible overlap with BMW or another widget	BMW 표시나 다른 위젯과 겹칠 수 있음
+Enable Show on HUD in Settings	설정에서 HUD에 표시를 켜세요
+Select a readout in the preview or open Place to move and resize it.	미리 보기에서 표시값을 선택하거나 위치를 열어 옮기고 크기를 바꾸세요.
+Yellow shift band on the rev bar (warm engine)	회전 막대의 노란 변속 구간 (예열된 엔진)
+From the shift point to the redline	변속 시점부터 레드라인까지
+500 rpm before the shift point	변속 시점 500 rpm 전부터
+1000 rpm before the shift point	변속 시점 1000 rpm 전부터
+1500 rpm before the shift point	변속 시점 1500 rpm 전부터
+# (i18n.js has made "1 of 2" "1 / 2" by the time the phrase is looked up)
+1 / 2 limiter hits seen	리미터 도달 2회 중 1회 확인
+5656 of both engine units	두 엔진 제어기의 5656
+5656 of both engine units, OBD 5E	두 엔진 제어기의 5656, OBD 5E
+
+# The same without "(": a number follows it on the screen, and a phrase must end before one
+Strobe done	스트로브 완료
+Light show stopped: refused	라이트 쇼 중지: 거부됨
+Strobe stopped: refused	스트로브 중지: 거부됨
+Sequence stopped: refused	시퀀스 중지됨: 거부
+Stealth stopped: refused	스텔스 중지됨: 거부
+Stealth done	스텔스 끝남
+Every service marked	표시한 정비 전체
+Saved recordings	저장 기록
+Saved windows	저장한 구간
+Last kickdowns	최근 킥다운
+The last starts	최근 시동
+hard stop saves here	급정지 저장 기준
+Found so far	지금까지 찾은 것
+The unit does not give snapshots	제어기가 스냅숏을 주지 않음
+Not enough driving recorded since the last service yet	최근 정비 이후 기록된 주행이 아직 부족합니다
+
+# Status and warning texts that were still partly English
+Every outside light flashes in turn for 15 s: high beam,	15초간 외부 조명이 차례로 깜빡입니다: 상향등,
+cornering, fog, indicators, brake, reverse and more.	코너링, 안개등, 방향지시등, 제동등, 후진등 등.
+turn, for 15 s.	15초간 반복합니다.
+itself (BDC_G11 and BDC_G05).	(BDC_G11 및 BDC_G05).
+to other drivers.	다른 운전자도 위험해집니다.
+the high beam's channels are not known yet (Learn)	상향등 채널을 아직 모름 (학습 필요)
+Strobe: the headlights' lamp test did not answer	스트로브: 헤드라이트 램프 테스트 응답 없음
+Strobe not started: the lamp test does not light the high beam's channels (Learn again)	스트로브 시작 안 됨: 램프 테스트로 상향등 채널이 켜지지 않음 (다시 학습)
+Light show: the headlights' lamp test did not answer	라이트 쇼: 헤드라이트 램프 테스트 응답 없음
+refused the diagnostic session	진단 세션을 거부함
+Too many wrong PINs · try again in	PIN을 여러 번 틀림 · 다시 시도까지
+The two PINs didn't match · choose again	두 PIN이 일치하지 않음 · 다시 정하세요
+is locked	잠김
+Refuellings, low quality	주유 횟수, 낮은 품질
+Refuellings, high quality	주유 횟수, 높은 품질
+All stops (flat road)	모든 제동 (평지)
+Paused - parked, car can sleep	일시 중지 - 주차 중, 차량 절전 가능
+RPM drop at each change	변속별 rpm 하락
+front axle torque with the xDrive tab's setting	앞 차축 토크는 xDrive 탭 설정 필요
+xDrive on not offered on this variant	이 사양은 xDrive 켜기를 지원하지 않음
+xDrive on restores it, or an ignition cycle	xDrive를 켜거나 점화를 껐다 켜면 복구됩니다
+xDrive off · the transfer case reports it · drive without switching the ignition off	xDrive 해제됨 · 트랜스퍼 케이스가 보고함 · 점화를 끄지 말고 주행하세요
+Accepted by the VIP · start the engine without switching the ignition off	VIP가 수락함 · 점화를 끄지 말고 엔진 시동을 거세요
+stays stored in the DSC as a historic entry	코드가 DSC에 이력으로 남습니다
+The DSC does not offer LMV_FUNKTION	DSC가 LMV_FUNKTION을 지원하지 않음
+refused the extended diagnostic session	확장 진단 세션을 거부함
+the engine is running · switch it off, keep the ignition on, then try again	엔진 작동 중 · 엔진을 끄고 점화는 켠 상태에서 다시 시도하세요
