@@ -55,6 +55,7 @@ class TuneControl {
     }
 
     _reset() {
+        this.info = null;            // MHD: the maps' fuel and power, or the tune's name (mhd.js parseTune)
         this.verified = false;       // BM3: the ROM marker matched a known profile
         this.map = null;             // 1..4, the map last read from the DME or accepted by it
         this.mapConfirmed = false;   // true = read back from the DME
@@ -112,6 +113,7 @@ class TuneControl {
         this.targetAgg = target;
         if (!this.armed) return;
         if (!this.link || !this.link.available) { this.note = 'Waiting for the diagnostic link'; this.noteType = 'warn'; return; }
+        if (this.tuner === 'mhd') mhdMemory(this.link).forget();         // it may have been flashed meanwhile
         if (this.tuner === 'bm3') {
             try {
                 await this._identifyBm3();
@@ -139,7 +141,15 @@ class TuneControl {
         if (this.map !== map) this.note = null;          // it was about another map
         this.map = map;
         this.mapConfirmed = true;
-        return changed;
+        const info = await mhdMemory(this.link).tune(), named = this.tuner === 'mhd' && !!info && this.info !== info;
+        if (named) this.info = info;
+        return changed || named;
+    }
+
+    /** The app came on screen: the tune may be another one since. Sends nothing, the map tab asks. */
+    opened() {
+        this.info = null;
+        if (this.link) mhdMemory(this.link).forget();
     }
 
     /** The active map again, while its tab is shown (MHD: it also changes in MHD's own menu). */
@@ -266,6 +276,7 @@ class TuneControl {
             features: this.features(),
             map: this.map,
             mapConfirmed: this.mapConfirmed,
+            info: this.info,
             cooling: this.cooling,
             burbles: this.burbles,
             asd: this.asd,

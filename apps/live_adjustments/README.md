@@ -58,7 +58,7 @@ command — and no extra tab appears. Code: `tune.js`.
 | Tab | BM3 | MHD |
 |---|---|---|
 | Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back; BMW's job when the DME doesn't have it |
-| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back |
+| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back; each map's fuel and power, or the tune's name |
 | Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — |
 | Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — |
 | Max Cooling | — | `2F 03 01` / `2F 03 00`, accepted on the echo; **On only with the engine running** (live engine speed over 500 rpm, demo data never counts); Off always |
@@ -81,6 +81,11 @@ while its tab is on screen with the ignition on):
 when the DME's software list (`22 F1 01`) names `00005C64` or `00005D55`. With other software, or when the DME refuses
 the read, nothing is selected until something is pressed. One car (`00005D55`) answered both; that they follow a change
 in MHD's menu is not confirmed yet.
+
+The map tab also shows what each map is for. Once the active map has been read, the DME is asked for the tune's name
+(`31 01 02 05` and the calibration's entry of `22 F1 01`: its info text, the name in the last 64 bytes), once each time
+the app is opened. An MHD multi-map names the fuel and power of its four maps, shown under them; for a single map or a
+custom tune the name itself is shown. Read on one car with an MHD Stage 1 multi-map.
 
 **Validated on a car** (one MG1 with MHD multi-map): Engine Map and Max Cooling work from the
 app. Over ENET, `2F 01 01` was echoed and the engine note changed (map 2), and `2F 01 02` made

@@ -8,12 +8,14 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { TuneControl } = require('../../apps/live_adjustments/tune');
+const { parseTune } = require('../../apps/live_adjustments/mhd');
 const { XDriveControl } = require('../../apps/live_adjustments/xdrive');
 
 function dme(kind) {
     const calls = [];
     const memory = { D001D006: [1, 1], D001D099: [0], D001D116: Array(24).fill(0) };   // BM3 ROM 011000 layout
-    const mhd = { map: 0, rom: [0x08, 0, 0, 0x5C, 0x64, 0x14, 0x6E, 0x06] };       // MHD's active map in the DME's memory
+    const mhd = { map: 0, rom: [0x08, 0, 0, 0x5C, 0x64, 0x14, 0x6E, 0x06], cal: [0x0D, 0, 0, 1, 2, 3, 4, 5],       // MHD's active map in the DME's memory
+        name: 'x1 v1.0 stg1 91_95 - 93 100 - E30 60 - 95 80-1', mute: false };
     let inflight = 0;
     const physical = async (target, sid, data) => {
         assert.strictEqual(target, 0x12);
@@ -35,7 +37,8 @@ function dme(kind) {
         }
         if (sid === 0x2C) return [0x7F, 0x2C, 0x33];                    // no BM3 ROM (as on an MHD car)
         if (kind === 'mhd' && sid === 0x2F) { if (data[0] === 1) mhd.map = data[1]; return [0x6F].concat(data); }  // MHD-style: echo
-        if (kind === 'mhd' && sid === 0x22 && data[0] === 0xF1 && data[1] === 0x01) return [0x62, 0xF1, 0x01, 1, 1].concat(mhd.rom);
+        if (kind === 'mhd' && sid === 0x22 && data[0] === 0xF1 && data[1] === 0x01) return [0x62, 0xF1, 0x01].concat(Array(17).fill(1), mhd.rom, mhd.cal);
+        if (kind === 'mhd' && sid === 0x31) return mhd.mute ? null : [0x71].concat(data.slice(0, 3), Array(60).fill(0x5F), [...Buffer.from(mhd.name.padEnd(64, '\0'))]);
         if (kind === 'mhd' && sid === 0x23) return addr() === 'B00060FD' ? [0x63, mhd.map] : [0x7F, 0x23, 0x31];
         return [0x7F, sid, 0x31];                                       // untuned: requestOutOfRange
     };
@@ -819,7 +822,7 @@ async function xdriveChecks() {
     let s = await setup('mhd', 'mhd');
     assert.deepStrictEqual(s.d.calls, []);
     await s.tune.readMap();
-    assert.deepStrictEqual(s.d.calls, ['22 f1 01', MAP_READ]);
+    assert.deepStrictEqual(s.d.calls.slice(0, 2), ['22 f1 01', MAP_READ]);
     assert.strictEqual(s.tune.map, 1);
     assert.strictEqual(s.tune.mapConfirmed, true);
     assert.deepStrictEqual(s.tune.features(), { map: true, cooling: true, burbles: false, asd: false });
@@ -860,6 +863,32 @@ async function xdriveChecks() {
         assert.strictEqual(tune.map, null);
         if (d.mhd.map !== 7) assert(!d.calls.some((c) => c.startsWith('23')), 'read the memory of another ROM');
     }
+
+    // The tune's name: asked once with the map, again when the app is opened; each map's fuel and power, or the name.
+    const NAME = '31 01 02 05 0d 00 00 01 02 03 04 05', named = () => s.d.calls.filter((c) => c === NAME).length;
+    s = await setup('mhd', 'mhd');
+    s.d.mhd.mute = true;
+    await s.tune.readMap();
+    assert.strictEqual(s.tune.info, null);
+    s.d.mhd.mute = false;
+    assert.strictEqual(await s.tune.readMap(), true, 'the name came: painted');
+    assert.deepStrictEqual(s.tune.view().info, { maps: [{ fuel: '91 oct / 95 RON', power: 100 }, { fuel: '93 oct / 98 RON', power: 100 },
+        { fuel: 'E30', power: 60 }, { fuel: '95 oct / 102 RON', power: 80 }] });
+    assert.strictEqual(await s.tune.readMap(), false);
+    assert.strictEqual(named(), 2, 'asked again once it was known');
+    s.d.mhd.name = 'My_Tune v3.bin';
+    s.d.mhd.cal = [0x0D, 0, 0, 1, 2, 3, 4, 6];
+    const before = s.d.calls.length;
+    s.tune.opened();                                                // flashed since: the app opened again
+    assert.strictEqual(s.tune.info, null, 'the old tune still shown');
+    assert.strictEqual(s.d.calls.length, before, 'opening sent something');
+    await s.tune.readMap();
+    assert.strictEqual(s.d.calls.at(-1), '31 01 02 05 0d 00 00 01 02 03 04 06', 'the new calibration');
+    assert.deepStrictEqual(s.tune.info, { name: 'My_Tune v3' });
+    const pad = (n) => n.padEnd(64, '\0');
+    assert.deepStrictEqual([pad(''), '_'.repeat(64), pad('#DME_86T0#CX'), pad('G20_AWD______')].map(parseTune), [null, null, null, null], 'not a tune name');
+    assert.deepStrictEqual(parseTune(pad('G20__stage2 #4.bin')), { name: 'G20__stage2 #4' });
+    assert.deepStrictEqual(parseTune(pad('v1 Stage 2 - 93 100')), { name: 'v1 Stage 2 - 93 100' }, 'not four maps');
 
     // A second press while a command is in flight is not sent (it would share the first one's echo).
     s = await setup('mhd', 'mhd');

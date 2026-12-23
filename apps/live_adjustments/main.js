@@ -133,7 +133,7 @@ mgu.run({
         const pin = new PinLock({ get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) });
         acts.pinDigit = (n) => () => { pin.digit(n); repaint(); };
         acts.pinBack = () => { pin.back(); repaint(); };
-        if (ui.onVisible) ui.onVisible((name, on) => { if (name === 'MAIN' && !on) pin.lock(); });
+        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; if (on) tune.opened(); else pin.lock(); });
         const pages = () => pagesFor(tune.features(), xdrive.enabled, xlive.seen);
 
         const render = async () => {
