@@ -67,7 +67,8 @@ class MhdMemory {
             (u) => (u[0] === 0x71 && u[1] === 0x01 && u[2] === 0x02 && u[3] === 0x05) || (u[0] === 0x7F && u[1] === 0x31));
         if (!r || (r[0] === 0x7F && NOT_NOW.indexOf(r[2]) >= 0)) return;
         this.info = r[0] === 0x71 && r.length > NAME_LEN ? parseTune(Buffer.from(r.slice(-NAME_LEN)).toString('latin1')) : null;
-        if (this.link.log) this.link.log.info('MHD tune: ' + JSON.stringify(this.info));
+        // (never the name itself: a custom file's can hold its owner's name or VIN, and logs get posted)
+        if (this.link.log) this.link.log.info('MHD tune: ' + (!this.info ? 'no name' : this.info.maps ? 'multi-map' : 'a name'));
     }
 
     /** 'flap' | 'map' -> its value, or null (no answer, refused, other software, a value out of range). */

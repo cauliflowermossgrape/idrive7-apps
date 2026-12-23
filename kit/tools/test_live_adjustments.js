@@ -735,7 +735,7 @@ async function xdriveChecks() {
     s = await mk('on', 'g22', { condition: 7 });
     const err = new Error('test transport unavailable');
     s.d.link.diag.physical = async () => { throw err; };
-    await assert.rejects(s.x._exchange(0x29, 0x22, [0xDB, 0xE1], 2500, () => true),
+    await assert.rejects(() => s.x._exchange(0x29, 0x22, [0xDB, 0xE1], 2500, () => true),
         (e) => e === err);
     let event = s.events[s.events.length - 1];
     assert.strictEqual(event.status, 'transport_error');
@@ -827,11 +827,11 @@ async function xdriveChecks() {
     assert.strictEqual(s.tune.mapConfirmed, true);
     assert.deepStrictEqual(s.tune.features(), { map: true, cooling: true, burbles: false, asd: false });
     await s.tune.setMap(2);
-    assert.strictEqual(s.d.calls.at(-1), '2f 01 01');               // map N = N - 1
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 01 01');               // map N = N - 1
     assert.strictEqual(s.tune.map, 2);
     assert.strictEqual(s.tune.mapConfirmed, false);                 // until it is read again
     await s.tune.setCooling(true);
-    assert.strictEqual(s.d.calls.at(-1), '2f 03 01');
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 03 01');
     assert.strictEqual(s.tune.cooling, 'ON');
     let sent = s.d.calls.length;
     await s.tune.applyBurbles(false); await s.tune.setAsd(true);   // not MHD features
@@ -883,8 +883,14 @@ async function xdriveChecks() {
     assert.strictEqual(s.tune.info, null, 'the old tune still shown');
     assert.strictEqual(s.d.calls.length, before, 'opening sent something');
     await s.tune.readMap();
-    assert.strictEqual(s.d.calls.at(-1), '31 01 02 05 0d 00 00 01 02 03 04 06', 'the new calibration');
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '31 01 02 05 0d 00 00 01 02 03 04 06', 'the new calibration');
     assert.deepStrictEqual(s.tune.info, { name: 'My_Tune v3' });
+    // a custom file's name can hold its owner's name or VIN, and logs get posted: never in the log
+    const said = [], logged = (m) => said.push(m);
+    s.tune.link.log = { info: logged, warn: logged };
+    s.tune.opened();
+    await s.tune.readMap();
+    assert(said.some((m) => /MHD tune: a name/.test(m)) && !/My_Tune/.test(said.join()), 'the name in the log: ' + said.join(' | '));
     const pad = (n) => n.padEnd(64, '\0');
     assert.deepStrictEqual([pad(''), '_'.repeat(64), pad('#DME_86T0#CX'), pad('G20_AWD______')].map(parseTune), [null, null, null, null], 'not a tune name');
     assert.deepStrictEqual(parseTune(pad('G20__stage2 #4.bin')), { name: 'G20__stage2 #4' });
@@ -908,16 +914,16 @@ async function xdriveChecks() {
         assert.strictEqual(s.tune.noteType, 'warn');
         assert(/Start the engine/.test(s.tune.note));
         await s.tune.setCooling(false);
-        assert.strictEqual(s.d.calls.at(-1), '2f 03 00', 'cooling off must always be sendable');
+        assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 03 00', 'cooling off must always be sendable');
     }
     s = await setup('mhd', 'mhd', true, 501);
     await s.tune.setCooling(true);
-    assert.strictEqual(s.d.calls.at(-1), '2f 03 01');
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 03 01');
     s.engine.value = 300; s.d.calls.length = 0;                    // engine stopped since
     await s.tune.setCooling(true);
     assert.deepStrictEqual(s.d.calls, []);
     await s.tune.setMap(3);                                         // the map is not rpm-gated
-    assert.strictEqual(s.d.calls.at(-1), '2f 01 02');
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 01 02');
 
     // BM3: map and burbles written to memory and confirmed by read-back; ASD; no cooling.
     s = await setup('bm3', 'bm3');
@@ -934,7 +940,7 @@ async function xdriveChecks() {
     await s.tune.applyBurbles(true);
     assert.strictEqual(s.tune.burbles, 'off');
     await s.tune.setAsd(false);
-    assert.strictEqual(s.d.calls.at(-1), '2e 5f fd 01');
+    assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2e 5f fd 01');
     assert.strictEqual(s.tune.asd, false);
     sent = s.d.calls.length;
     await s.tune.setCooling(true);                                  // not a BM3 feature
