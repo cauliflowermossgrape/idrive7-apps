@@ -13,6 +13,7 @@ const { XDriveControl } = require('../../apps/live_adjustments/xdrive');
 function dme(kind) {
     const calls = [];
     const memory = { D001D006: [1, 1], D001D099: [0], D001D116: Array(24).fill(0) };   // BM3 ROM 011000 layout
+    const mhd = { map: 0, rom: [0x08, 0, 0, 0x5C, 0x64, 0x14, 0x6E, 0x06] };       // MHD's active map in the DME's memory
     let inflight = 0;
     const physical = async (target, sid, data) => {
         assert.strictEqual(target, 0x12);
@@ -33,7 +34,9 @@ function dme(kind) {
             if (sid === 0x2E) return [0x6E].concat(data.slice(0, 2));
         }
         if (sid === 0x2C) return [0x7F, 0x2C, 0x33];                    // no BM3 ROM (as on an MHD car)
-        if (kind === 'mhd' && sid === 0x2F) return [0x6F].concat(data);  // MHD-style: echo
+        if (kind === 'mhd' && sid === 0x2F) { if (data[0] === 1) mhd.map = data[1]; return [0x6F].concat(data); }  // MHD-style: echo
+        if (kind === 'mhd' && sid === 0x22 && data[0] === 0xF1 && data[1] === 0x01) return [0x62, 0xF1, 0x01, 1, 1].concat(mhd.rom);
+        if (kind === 'mhd' && sid === 0x23) return addr() === 'B00060FD' ? [0x63, mhd.map] : [0x7F, 0x23, 0x31];
         return [0x7F, sid, 0x31];                                       // untuned: requestOutOfRange
     };
     // the app's DiagLink, reduced to what tune.js uses
@@ -48,7 +51,7 @@ function dme(kind) {
             return { ok: true, sid: r[0], data: r.slice(1) };
         },
     };
-    const d = { calls, memory, link, maxInflight: 0 };
+    const d = { calls, memory, mhd, link, maxInflight: 0 };
     return d;
 }
 
@@ -811,14 +814,19 @@ async function xdriveChecks() {
         assert.deepStrictEqual(s.d.calls, [], 'tuner ' + v + ' sent something');
     }
 
-    // MHD: map + cooling; nothing sent on start (nothing to identify); a press counts on the DME's echo.
+    // MHD: map + cooling; nothing sent on start; the active map is read for its tab; a press counts on the DME's echo.
+    const MAP_READ = '23 24 b0 00 60 fd 00 01';
     let s = await setup('mhd', 'mhd');
     assert.deepStrictEqual(s.d.calls, []);
+    await s.tune.readMap();
+    assert.deepStrictEqual(s.d.calls, ['22 f1 01', MAP_READ]);
+    assert.strictEqual(s.tune.map, 1);
+    assert.strictEqual(s.tune.mapConfirmed, true);
     assert.deepStrictEqual(s.tune.features(), { map: true, cooling: true, burbles: false, asd: false });
     await s.tune.setMap(2);
     assert.strictEqual(s.d.calls.at(-1), '2f 01 01');               // map N = N - 1
     assert.strictEqual(s.tune.map, 2);
-    assert.strictEqual(s.tune.mapConfirmed, false);                 // no read-back of the map
+    assert.strictEqual(s.tune.mapConfirmed, false);                 // until it is read again
     await s.tune.setCooling(true);
     assert.strictEqual(s.d.calls.at(-1), '2f 03 01');
     assert.strictEqual(s.tune.cooling, 'ON');
@@ -828,8 +836,34 @@ async function xdriveChecks() {
     assert.strictEqual(s.tune.noteType, 'warn');
     assert(!s.d.calls.some((c) => /^(2c|3d|3e|2e)/.test(c)), 'MHD never gets a BM3 request');
 
+    // The map changed in MHD's own menu shows on the next read; not straight after a command, nor over a newer press.
+    s = await setup('mhd', 'mhd');
+    s.d.mhd.map = 3;
+    assert.strictEqual(await s.tune.readMap(), true);
+    assert.strictEqual(s.tune.map, 4);
+    const old = s.tune.readMap();
+    await s.tune.setMap(2);
+    assert.strictEqual(await old, false);
+    s.d.mhd.map = 3;
+    await s.tune.readMap();
+    assert.strictEqual(s.tune.map, 2, 'a read straight after the command replaced the map picked');
+    s.tune._mapChange = 0;
+    await s.tune.readMap();
+    assert.strictEqual(s.tune.map, 4);
+    assert.strictEqual(s.tune.note, null, 'the note about map 2 outlived it');
+    // another ROM: its memory is not read; a value out of range is not a map
+    for (const bad of [(m) => { m.rom = [0x08, 0, 0, 0x30, 0x76, 1, 2, 3]; }, (m) => { m.map = 7; }]) {
+        const d = dme('mhd'); bad(d.mhd);
+        const tune = new TuneControl(s.ctx, s.engine);
+        await tune.start(d.link);
+        await tune.readMap();
+        assert.strictEqual(tune.map, null);
+        if (d.mhd.map !== 7) assert(!d.calls.some((c) => c.startsWith('23')), 'read the memory of another ROM');
+    }
+
     // A second press while a command is in flight is not sent (it would share the first one's echo).
     s = await setup('mhd', 'mhd');
+    s.d.calls.length = 0;
     await Promise.all([s.tune.setMap(2), s.tune.setMap(3), s.tune.setCooling(true)]);
     assert.deepStrictEqual(s.d.calls, ['2f 01 01'], 'a second MHD press went out during a command');
     assert.strictEqual(s.tune.map, 2);
@@ -838,6 +872,7 @@ async function xdriveChecks() {
     // Max Cooling ON needs the engine running (live rpm over 500); OFF is always allowed.
     for (const r of [null, 0, 450, 500]) {
         s = await setup('mhd', 'mhd', true, r);
+        s.d.calls.length = 0;
         await s.tune.setCooling(true);
         assert.deepStrictEqual(s.d.calls, [], 'cooling on sent at rpm ' + r);
         assert.strictEqual(s.tune.cooling, null);

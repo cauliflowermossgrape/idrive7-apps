@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Live Adjustments - native live tweaks for the BMW MGU (iDrive 7), one tab each:
- *   Exhaust Flap - BMW's own 0x60FD on the DME (controller.js + adapters), always there;
+ *   Exhaust Flap - BMW's own 0x60FD on the DME, or MHD's flap setting with MHD picked (controller.js + adapters), always there;
  *   Engine Map / Max Cooling / Burbles / Active Sound - the tune picked in Settings
  *   ("Tuning software": Off, BM3, MHD) gets its own tabs (tune.js). Off sends nothing;
  *   xDrive - EXPERIMENTAL, xDrive off until the ignition cycle (xdrive.js), only with its setting on;
@@ -39,6 +39,7 @@ const { PinLock } = require('./pin');
 
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const PIN_PAGES = ['Engine Map', 'Burbles'];   // behind the PIN when its setting is on (pin.js)
+const MHD_READ_MS = 2000;           // MHD: the shown tab's setting read again
 const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed older than this is none
 
 /** The tabs this car gets: Exhaust Flap always, the picked tune's pages, xDrive when switched on, xDrive live with
@@ -70,6 +71,7 @@ mgu.run({
         let angle = 0.18;
         let page = 'Exhaust Flap';          // by name: the tune's tabs come and go with the setting
         let loop = null;
+        let nextRead = 0;
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
         // the Close rpm guard's engine speed: live and fresh only, never the demo drive
         const rpm = () => {
@@ -80,6 +82,9 @@ mgu.run({
         // what the flap should do (the buttons, Drive mode, hold, the rpm guard): every command goes through the controller
         const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint(),
             ignitionOn: () => { const d = car.data(); return !d.demo && d.condition >= 7; } });
+
+        const repick = controller.repick.bind(controller);
+        controller.repick = async () => { const state = await repick(); await auto.dmeRead(state.confirmed); return state; };
 
         // the four mode presses, each kicks a repaint (used by both the HMI bar and
         // the on-canvas buttons the kit draws when the app owns the screen)
@@ -133,7 +138,7 @@ mgu.run({
 
         const render = async () => {
             const v = controller.view();
-            const tgt = targetAngle(v);
+            const tgt = auto.desired === null ? 0.5 : targetAngle(v);       // null: not known (MHD)
             angle += (tgt - angle) * 0.25;            // simple ease per frame
             if (Math.abs(tgt - angle) < 0.003) angle = tgt;
             v.angle = angle;
@@ -147,6 +152,15 @@ mgu.run({
             if (list.indexOf(page) < 0) page = list[0];   // a tab that went away (disarmed / not detected)
             v.pages = list;
             v.page = page;
+            // MHD: its own menu in the cluster changes the flap and the map too, so the tab shown keeps reading its one,
+            // with the ignition on
+            const live = car.data();
+            if (!panicked && !live.demo && live.condition >= 7 && Date.now() >= nextRead) {
+                nextRead = Date.now() + MHD_READ_MS;
+                const r = page === 'Exhaust Flap' ? controller.readMhd().then((mode) => mode && auto.observe(mode))
+                    : page === 'Engine Map' ? tune.readMap().then((changed) => changed && repaint()) : null;
+                if (r) r.catch((e) => log.error('mhd', e));
+            }
             v.tune = tune.view();
             v.pin = pin.locked() && PIN_PAGES.indexOf(page) >= 0 ? pin.view(page) : null;
             if (page === 'xDrive' || page === 'xDrive live') {
@@ -177,7 +191,7 @@ mgu.run({
         // yet: it may have been asleep at start-up. A theme change with the DME found sends nothing.
         const lost = () => controller.armedSetting && !(controller.ident && controller.ident.present);
         settings.onChange((key, value) => { pin.settingChanged(key, value); repaint(); });
-        settings.onChange((key) => Promise.resolve((REFRESH_KEYS.indexOf(key) >= 0 || lost()) && controller.refresh())
+        settings.onChange((key) => Promise.resolve(REFRESH_KEYS.indexOf(key) >= 0 || lost() ? controller.refresh() : controller.ident.platform !== controller.platform && controller.repick())
             .then(() => key === 'tuner' && tune.refresh())
             .then(() => key === 'xdrive' && xdrive.refresh())
             .then(() => auto.settingsChanged(key))

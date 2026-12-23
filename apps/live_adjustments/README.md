@@ -29,6 +29,12 @@ flap's butterfly turning in the right tailpipe, and four buttons:
 | OEM | the flap handed back to the DME |
 | Drive mode | the flap follows the driving mode (FES) on every change: Sport / Sport+ / Sport Individual → Open; Comfort / Comfort+ / Comfort Individual / Adaptive → OEM; Eco Pro / Eco Pro+ / Eco Pro Individual → Close. On a plug-in hybrid (330e, X5 45e ...): Sport / Sport Individual / Sport+ / Boost → Open; Hybrid / Hybrid Comfort → OEM; Hybrid Eco / Electric / Electric Individual → Close. The line under the state word names the driving mode. Open, Close or OEM stop following it. Saved with the settings (key `driveLink`, not in the menu), so it is still on after the next start |
 
+**With MHD picked** (*Tuning software*, below; still behind the *Exhaust Flap* arm switch) the tab uses MHD's own flap
+setting instead, the one in MHD's menu in the cluster: `2F 02 00` OEM, `2F 02 01` open, `2F 02 02` closed, sent once.
+The DME keeps it, so *Hold* and *Close: hand back above* do not apply. The DME's setting is read whenever the app looks
+for the DME, and every 2 s while the tab is on screen with the ignition on (`mhd.js`). Until it has been read, nothing
+is selected.
+
 What the flap should do is `auto.js`; every command still goes through `controller.js`.
 
 | Setting | Default | |
@@ -50,7 +56,8 @@ command — and no extra tab appears. Code: `tune.js`.
 
 | Tab | BM3 | MHD |
 |---|---|---|
-| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo |
+| Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back |
+| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back |
 | Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — |
 | Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — |
 | Max Cooling | — | `2F 03 01` / `2F 03 00`, accepted on the echo; **On only with the engine running** (live engine speed over 500 rpm, demo data never counts); Off always |
@@ -65,8 +72,14 @@ independent of and unaffiliated with bootmod3.
 **MHD** commands come from captures a1-mapping attached to PR #23. MHD's own marker sits at a
 ROM-dependent address (`0x807FF750` in that capture; another MG1 answered `7F 23 72` there),
 so it is not read: a press counts only when the DME echoes it back. An untuned DME refuses it
-and the tab says *Not available on this car*. No read-back of the active map is known, so the
-screen says *accepted*, never *confirmed*.
+and the tab says *Not available on this car*.
+
+The flap and the active map are read from the DME's memory (`mhd.js`), so both show without pressing anything (the map
+while its tab is on screen with the ignition on):
+`23 24 B0 00 60 E5 00 01` (flap: 0 OEM, 1 open, 2 closed) and `23 24 B0 00 60 FD 00 01` (map - 1). They are only read
+when the DME's software list (`22 F1 01`) names `00005C64` or `00005D55`. With other software, or when the DME refuses
+the read, nothing is selected until something is pressed. One car (`00005D55`) answered both; that they follow a change
+in MHD's menu is not confirmed yet.
 
 **Validated on a car** (one MG1 with MHD multi-map): Engine Map and Max Cooling work from the
 app. Over ENET, `2F 01 01` was echoed and the engine note changed (map 2), and `2F 01 02` made

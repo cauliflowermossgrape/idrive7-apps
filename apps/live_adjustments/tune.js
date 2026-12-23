@@ -21,12 +21,14 @@
  *       ON is sent only with the engine running: live engine speed over MIN_COOLING_RPM
  *       (CDS statusEngineSpeed2; demo data never counts). OFF is always allowed.
  *     MHD's marker sits at a ROM-dependent address, so it is not read: a press counts only
- *     when the DME echoes the request back. No read-back of the active map is known.
+ *     when the DME echoes the request back. The active map is read from the DME's memory (mhd.js).
  */
 const { Bm3Protocol } = require('./bm3_protocol');
 const bm3Profiles = require('./bm3_profiles');
+const { mhdMemory } = require('./mhd');
 
 const TUNERS = ['off', 'bm3', 'mhd'];
+const SETTLE_MS = 1000;          // after a map command: what is read may still be the old map
 const MIN_COOLING_RPM = 500;     // Max Cooling: the engine must be running
 const FEATURES = {
     off: { map: false, cooling: false, burbles: false, asd: false },
@@ -47,13 +49,14 @@ class TuneControl {
         this._refreshing = null;     // a refresh queued but not started yet
         this._refreshRuns = false;   // a refresh running
         this._waitNote = false;      // pressed during a refresh: the page says why nothing happened, until it ends
+        this._mapChange = 0;         // when a map command last went out or was answered
         this._reset();
         this.targetAgg = 1.5;        // burble aggression picked with -/+ (sent on Apply)
     }
 
     _reset() {
         this.verified = false;       // BM3: the ROM marker matched a known profile
-        this.map = null;             // 1..4, the map last confirmed (bm3) or accepted (mhd)
+        this.map = null;             // 1..4, the map last read from the DME or accepted by it
         this.mapConfirmed = false;   // true = read back from the DME
         this.cooling = null;         // 'ON' | 'OFF' | null (accepted by the DME)
         this.burbles = null;         // DME state: 'off' | 'custom' | '4.5' | null (unknown)
@@ -126,6 +129,24 @@ class TuneControl {
         this.log.info('tune: ' + this.tuner + (this.verified ? ' (ROM ' + this.bm3.rom + ')' : ''));
     }
 
+    /** MHD's active map, unless a map command went out meanwhile. true: the map shown changed. */
+    async _readMhdMap() {
+        const change = this._mapChange;
+        if (Date.now() - change < SETTLE_MS) return false;
+        const v = await mhdMemory(this.link).read('map');
+        if (v === null || this._mapChange !== change || this.tuner !== 'mhd') return false;
+        const map = v + 1, changed = this.map !== map || !this.mapConfirmed;
+        if (this.map !== map) this.note = null;          // it was about another map
+        this.map = map;
+        this.mapConfirmed = true;
+        return changed;
+    }
+
+    /** The active map again, while its tab is shown (MHD: it also changes in MHD's own menu). */
+    async readMap() {
+        return this.tuner === 'mhd' && !this.busy && !!this.link && this.link.available && this._readMhdMap();
+    }
+
     async _identifyBm3() {
         if (!this.bm3) throw new Error('no diagnostic link');
         if (!this.verified) { await this.bm3.identify(); this.verified = true; }
@@ -172,7 +193,8 @@ class TuneControl {
                 return 'Map ' + this.map + ' · confirmed by the DME';
             }
             const req = [0x01, n - 1];
-            this._expectEcho(await this.link.sendToDme(0x2F, req), req);
+            this._mapChange = Date.now();
+            try { this._expectEcho(await this.link.sendToDme(0x2F, req), req); } finally { this._mapChange = Date.now(); }
             this.map = n;
             this.mapConfirmed = false;
             return 'Map ' + n + ' · accepted by the DME';
@@ -244,7 +266,6 @@ class TuneControl {
             features: this.features(),
             map: this.map,
             mapConfirmed: this.mapConfirmed,
-            readback: this.tuner === 'bm3',   // MHD: no read-back of the active map
             cooling: this.cooling,
             burbles: this.burbles,
             asd: this.asd,
