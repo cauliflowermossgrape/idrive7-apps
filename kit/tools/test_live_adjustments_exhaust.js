@@ -324,12 +324,12 @@ async function mhdCar(o) {
         async call(p, m, req) {
             const sid = req.serviceID, d = [...req.udsData];
             dme.sent.push(hx([sid].concat(d)));
-            let r = [0x7F, sid, 0x31];
+            let r = [0x7F, sid, sid === 0x2F && dme.refuse ? dme.refuse : 0x31];
             if (sid === 0x22 && d[0] === 0xF1 && d[1] === 0x90) r = [0x62, 0xF1, 0x90, 0x57];
             if (sid === 0x22 && d[0] === 0xF1 && d[1] === 0x01) r = [0x62, 0xF1, 0x01, 1, 1].concat(o.rom);
-            if (sid === 0x22 && d[0] === 0x62 && d[1] === 0xFD) r = [0x62, 0x62, 0xFD, 0x23, 0x28];
+            if (sid === 0x22 && d[0] === 0x62 && d[1] === 0xFD && !o.noBmw) r = [0x62, 0x62, 0xFD, 0x23, 0x28];
             if (sid === 0x23) r = hx([sid].concat(d)) === FLAP_READ ? [0x63, dme.flap] : r;
-            if (sid === 0x2F && !dme.refuse) { if (d[0] === 2 && d.length === 2) dme.flap = d[1]; r = [0x6F].concat(d); }
+            if (sid === 0x2F && !dme.refuse && !(o.noFlap && d[0] === 2 && d.length === 2)) { if (d[0] === 2 && d.length === 2) dme.flap = d[1]; r = [0x6F].concat(d); }
             if (o.foreign && sid === 0x22 && d[1] === 0x01) setTimeout(() => cb({ udsResponse: Buffer.from([0, 0, 0, 0, 0, 0, 0x12, 0, 0, 0x7F, 0x22, 0x31]) }), 1);
             setTimeout(() => cb({ udsResponse: Buffer.from([0, 0, 0, 0, 0, 0, 0x12, 0, 0].concat(r)) }), 2);
             return 'NO_ERROR';
@@ -369,8 +369,28 @@ async function mhdTests() {
         x.dme.flap = 0; await x.ctl.refresh(); await x.a.linkUp(); is(x, 'OEM'); assert.deepStrictEqual(x.f2(), ['2f 02 01']);
     });
     await t('MHD: a command the DME refused is not repeated, and the next read shows what the DME has', async () => {
-        const x = await mhdCar(); x.dme.refuse = true; await x.a.press('OPEN'); assert.strictEqual(x.ctl.view().accepted, false);
+        const x = await mhdCar(); x.dme.refuse = 0x22; await x.a.press('OPEN'); assert.strictEqual(x.ctl.view().accepted, false);
         await x.poll(); is(x, 'OEM'); await sleep(120); assert.strictEqual(x.f2().length, 1);
+    });
+    await t('MHD picked, its command not in the DME: BMW\'s job, held, and kept to; MHD picked again asks again', async () => {
+        const x = await mhdCar({ noFlap: true }); await x.a.press('OPEN');
+        assert.deepStrictEqual(x.f2().slice(0, 2), ['2f 02 01', '2f 60 fd 03 03 e8']); assert.strictEqual(x.ctl.view().accepted, true); assert.strictEqual(x.a.selected(), 'OPEN');
+        await sleep(120); assert.ok(x.f2().length >= 3, 'held');
+        await x.ctl.refresh(); assert.strictEqual(x.a.selected(), 'OPEN', 'looking for the DME again changes nothing');
+        await x.poll(); await x.a.press('OEM'); assert.strictEqual(x.f2().pop(), '2f 60 fd 00');
+        assert.strictEqual(x.f2().filter((c) => c.startsWith('2f 02')).length, 1, 'MHD\'s asked once');
+        await x.set('tuner', 'off'); await x.set('tuner', 'mhd'); await x.a.press('OPEN'); assert.strictEqual(x.f2().filter((c) => c.startsWith('2f 02')).length, 2);
+        await x.a.press('OEM');
+    });
+    await t('MHD picked, its command not in the DME: Close by BMW\'s rpm guard from the first press', async () => {
+        for (const rpm of [6000, null]) {
+            const x = await mhdCar({ noFlap: true }); x.eng.rpm = rpm; await x.a.press('CLOSED');
+            assert.deepStrictEqual(x.f2(), ['2f 02 02', '2f 60 fd 00'], 'no Close at ' + rpm + ' rpm'); assert.strictEqual(x.a.note().warn, true);
+            if (rpm) { x.eng.rpm = 2000; await x.a.tick(); assert.strictEqual(x.f2().pop(), '2f 60 fd 03 23 28', 'back under the limit'); await x.a.press('OEM'); }
+        }
+    });
+    await t('MHD\'s command not in the DME, nor BMW\'s flap job: refused, nothing else sent', async () => {
+        const x = await mhdCar({ noFlap: true, noBmw: true }); await x.a.press('OPEN'); assert.deepStrictEqual(x.f2(), ['2f 02 01']); assert.strictEqual(x.ctl.view().accepted, false);
     });
     await t('MHD, Drive mode: applied once the DME is found, then on every change', async () => {
         const x = await mhdCar({ set: { driveLink: 'on' }, drive: 1 }); assert.deepStrictEqual(x.f2(), ['2f 02 01']); assert.strictEqual(x.a.selected(), 'DRIVE');

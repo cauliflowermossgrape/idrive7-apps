@@ -33,7 +33,8 @@ flap's butterfly turning in the right tailpipe, and four buttons:
 setting instead, the one in MHD's menu in the cluster: `2F 02 00` OEM, `2F 02 01` open, `2F 02 02` closed, sent once.
 The DME keeps it, so *Hold* and *Close: hand back above* do not apply. The DME's setting is read whenever the app looks
 for the DME, and every 2 s while the tab is on screen with the ignition on (`mhd.js`). Until it has been read, nothing
-is selected.
+is selected. A DME that doesn't have MHD's flap command (a tune without it) gets BMW's job instead, with *Hold* and
+*Close: hand back above* as without a tune.
 
 What the flap should do is `auto.js`; every command still goes through `controller.js`.
 
@@ -56,7 +57,7 @@ command — and no extra tab appears. Code: `tune.js`.
 
 | Tab | BM3 | MHD |
 |---|---|---|
-| Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back |
+| Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back; BMW's job when the DME doesn't have it |
 | Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back |
 | Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — |
 | Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — |

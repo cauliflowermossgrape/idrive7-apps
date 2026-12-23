@@ -233,10 +233,18 @@ class AutoFlap {
     /** send the effective mode if it changed (force: a press always sends) */
     apply(force) {
         this._q = this._q.then(async () => {
-            const eff = this.effective();
+            let eff = this.effective();
             if (!force && eff === this.sent) return;
             this._stop();
             await this.c.setMode(eff);
+            if (this._mhd && this.c.noMhdFlap) {
+                // the DME doesn't have MHD's command: the same mode by BMW's job, with its rpm guard and hold
+                this._mhd = false;
+                if (this.desired === 'CLOSED' && this.source === 'press' && this._blind()) { this.desired = 'OEM'; this.rpmLost = true; }
+                this._pauseFor(this.desired);
+                eff = this.effective();
+                await this.c.setMode(eff);
+            }
             this.sent = eff;
             if (eff !== 'OEM' && this.armed && this.holdOn) this._schedule();
         }).catch((e) => this.log.error('auto', e)).then(() => this.onChange());
