@@ -8,7 +8,7 @@
       "description": "只读查看车辆和控制单元实时数据，提供带燃油费用的行程电脑、自定义仪表页面和主屏幕小组件。"
     }
   },
-  "version": "1.2.19",
+  "version": "1.2.25",
   "vendor": "custom",
   "loggingId": "OA9D",
   "iconGlyph": "gauge",

@@ -1,7 +1,6 @@
 'use strict';
 // The diagnostic link's sleep guard (kit/runtime/diag.js, kit/runtime/condition.js): nothing is sent once the head
-// unit says nobody is using it, or the car says the customer is not in it (locked and left), for a minute; everything
-// as before with the screen on, someone in the car, the ignition on or the engine running, and when neither is said.
+// unit is going to sleep or the car says the customer is not in it (locked and left) for a minute.
 // A parked car's sleep errors in the body module (801C16, 8040C6) came from apps that kept asking. Node 8 compatible.
 const assert = require('assert');
 const path = require('path');
@@ -82,6 +81,42 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
     Date.now = () => now;
     try {
         const state = (field, value) => sig.car(field, { statusConditionVehicle: value });
+        state('VehicleCondition', 10);
+        ok(await sent() === 0, 'sleep delay overrides the last driving state');
+        sig.power(50);
+        ok(await sent() === 1, 'leaving sleep delay with the screen still off: driving resumes');
+        sig.power('POWERDOWN_MODE_USER_OFF');
+        ok(await sent() === 0, 'power down after communication mode does not restart the grace');
+        sig.power('FULL_ON_USER_ON');
+        ok(await sent() === 1, 'wake after power down');
+
+        state('VehicleCondition', 12);
+        state('vehicleConditionNoCrc', 12);
+        state('VehicleCondition', 15);
+        sig.power('SLEEPDELAY_MODE_USER_OFF');
+        now += 59999;
+        ok(await sent() === 1, 'sleep delay leaves time to hand back control');
+        sig.power({ value: 0 });
+        now += 1;
+        ok(await sent() === 0, 'asleep for a minute with a silent second copy');
+        const calls = sig.calls;
+        ok((await d.functional(0x22, [0xF1, 0x50], { maxMs: 5 })).size === 0 && sig.calls === calls, 'asleep: no broadcast');
+        for (const mode of [7, 'SHUTDOWN_MODE_USER_OFF', 47]) {
+            sig.power(50);
+            sig.power(mode);
+            sig.power(255);
+            ok(await sent() === 0, 'ignition cannot override ' + mode);
+        }
+        sig.power(99);
+        sig.power(9);
+        now += 59999;
+        const call = sig.call;
+        let attempts = 0;
+        sig.call = async () => { attempts++; now++; return 'BUSY'; };
+        const verdict = await d.send(0x12, 0x22, [0xF4, 0x0C], { retryBaseMs: 1 });
+        sig.call = call;
+        ok(verdict === 'BUSY' && attempts === 1, 'a busy request cannot retry past the sleep grace');
+        sig.power('COMMUNICATION_MODE_USER_OFF');
         state('VehicleCondition', 12);
         state('vehicleConditionNoCrc', 12);
         state('VehicleCondition', 15);

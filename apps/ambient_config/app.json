@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.8.15",
+  "version": "2.8.33",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -16,13 +16,29 @@
   "requires": { "idrive7-renderd": "2.1.18", "mgu-inputgate": "1.1.0" },
   "autostart": true,
   "signals": {
+    "de.bmw.body.interiorillumination.AmbientLight": {
+      "_optional": "BMW ambient status and current colour profile",
+      "ambientLightActive": "rs",
+      "brightnessAmbientLight": "rs",
+      "currentInteriorLightProfile": "rsw"
+    },
     "de.bmw.infotainment.misc.ComfortFunctionIuK": {
+      "_optional": "BMW colour slots on cars with ComfortFunctionIuK",
       "ambientLightInteriorColour": "w",
       "statusAmbientLightInteriorColour": "rs"
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
       "_optional": "the driving mode: colours by mode",
       "statusFESVehicleDynamicSwitchHMI": "rs"
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "an M car's M Setup engine mode: colours by mode",
+      "controlDisplayMSystems": "rs",
+      "controlDisplayMSystemsMDrive": "rs",
+      "statusMDriveTwo": "rs",
+      "statusMHybrid": "s",
+      "statusMHybrid2": "s",
+      "statusMConfigurationMDrive": "rs"
     },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "_instances": "SystemFunctionsInternalTasuInst1",
@@ -44,7 +60,8 @@
     },
     "de.bmw.body.Light": {
       "_optional": "the turn signals: that side's lights breathe green",
-      "StatusFunctionsIndicators": "s"
+      "StatusFunctionsIndicators": "s",
+      "LampExterior2": "s"
     },
     "de.bmw.body.DoorsWindowsRoofMirrors": {
       "_optional": "an open door: its lights red",
@@ -222,7 +239,7 @@
     },
     {
       "key": "strobeEvery",
-      "label": "Strobe flashes a second",
+      "label": "Strobe: flashes a second (Max: about 5)",
       "type": "choice",
       "default": "0",
       "hidden": true,
@@ -230,19 +247,19 @@
     },
     {
       "key": "policeBurst",
-      "label": "Police flashes a burst",
+      "label": "Police: flashes on one side before the other",
       "type": "choice",
-      "default": "4",
+      "default": "2",
       "hidden": true,
       "options": [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]
     },
     {
       "key": "strobeFlashMs",
-      "label": "Strobe flash length",
+      "label": "Strobe: how long each flash is lit",
       "type": "choice",
-      "default": "80",
+      "default": "60",
       "hidden": true,
-      "options": [["50", "50 ms"], ["80", "80 ms"], ["100", "100 ms"], ["150", "150 ms"]]
+      "options": [["50", "50 ms"], ["60", "60 ms"], ["80", "80 ms"], ["100", "100 ms"], ["150", "150 ms"]]
     },
     {
       "key": "policeOrder",
@@ -274,6 +291,14 @@
       "default": "3",
       "hidden": true,
       "options": [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]
+    },
+    {
+      "key": "strobeLeverHold",
+      "label": "How long the flasher stalk is held to stop the strobe",
+      "type": "choice",
+      "default": "2000",
+      "hidden": true,
+      "options": [["500", "0.5 s"], ["1000", "1 s"], ["2000", "2 s"]]
     },
     {
       "key": "strobeRate",

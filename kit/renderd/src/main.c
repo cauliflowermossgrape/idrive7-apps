@@ -162,6 +162,8 @@ typedef struct client {
     uint64_t min_us, last_draw;
     /* controller grab: last time the app asked for it, 0 = not */
     uint64_t grab_t;
+    /* steering-wheel hold (X_WHEEL): last time the app asked for it, 0 = not; shown or not */
+    uint64_t wheel_t;
     /* native: the last X_STATE sent */
     int st_mode, st_on, st_front, st_sent;
     int on_screen;          /* shown at the last update: the watchdog counts silence from the moment it shows */
@@ -185,7 +187,8 @@ static int listen_fd = -1, own_socket;
 static uint64_t show_counter;
 static client *embed_owner;
 static int touch_on;
-static int ccu_fd = -1, ctl_gate_on;
+static int ccu_fd = -1, ctl_gate_on, wheel_gate_on;
+static uint64_t wheel_gate_t;
 static uint64_t ctl_gate_t, ccu_retry;
 static void ccu_open(void);
 static int ccu_free(void);
@@ -938,6 +941,27 @@ static void ctl_gate_update(uint64_t t) {
     if (!want && ccu_fd >= 0) { close(ccu_fd); ccu_fd = -1; }
 }
 
+/* The steering wheel's gate (mgu-inputgate.so's wheel part): its file is fresh while a connected app holds the wheel
+ * (X_WHEEL, repeated), shown or not: a menu on the HUD works while the HMI shows anything. Emptied: holds the menu
+ * button and the roller. The app gone, crashed or silent for GRAB_US: the HMI has the wheel back within the gate's
+ * 0.7 s. Only this daemon (root) writes /run/mgu-renderd. */
+static void wheel_gate_update(uint64_t t) {
+    if (!cfg.wheel_gate[0]) return;
+    int want = 0;
+    for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i] && clients[i]->wheel_t && t - clients[i]->wheel_t < GRAB_US) want = 1;
+    if (want) {
+        if (!wheel_gate_on || t - wheel_gate_t >= GATE_TOUCH_US) {
+            int fd = open(cfg.wheel_gate, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+            if (fd >= 0) { futimens(fd, NULL); close(fd); }
+            if (!wheel_gate_on) log_info("steering wheel: menu button and roller held for an app");
+            wheel_gate_on = 1; wheel_gate_t = t;
+        }
+    } else if (wheel_gate_on) {
+        unlink(cfg.wheel_gate); wheel_gate_on = 0;
+        log_info("steering wheel: back to the HMI");
+    }
+}
+
 static void ccu_read(void) {
     uint8_t ev[64];
     ssize_t n;
@@ -962,6 +986,38 @@ static int ctl_gate_loaded(void) {
     while (f && !found && fgets(line, sizeof line, f)) found = strstr(line, cfg.controller_lib) != NULL;
     if (f) fclose(f);
     return found;
+}
+
+/* the HMI's gate library has the steering-wheel part (its marker), looked up once per HMI process */
+static int wheel_gate_loaded(void) {
+    static int pid_seen = -1, known;
+    int pid = cfg.controller_lib[0] && cfg.wheel_gate[0] ? hmi_pid_any(1) : -1;
+    if (pid < 0) return 0;
+    if (pid == pid_seen) return known;
+    pid_seen = pid; known = 0;
+    char p[64], line[512];
+    snprintf(p, sizeof p, "/proc/%d/maps", pid);
+    FILE *f = fopen(p, "r");
+    char lib[400] = "";
+    while (f && !lib[0] && fgets(line, sizeof line, f)) {
+        char *at = strchr(line, '/');
+        if (at && strstr(at, cfg.controller_lib)) { snprintf(lib, sizeof lib, "%s", at); lib[strcspn(lib, "\n")] = 0; }
+    }
+    if (f) fclose(f);
+    FILE *so = lib[0] ? fopen(lib, "rb") : NULL;
+    if (so) {
+        static const char mark[] = "mgu-inputgate-wheel:";
+        char buf[4096 + sizeof mark];
+        size_t keep = 0, n;
+        while (!known && (n = fread(buf + keep, 1, 4096, so)) > 0) {
+            n += keep;
+            if (memmem(buf, n, mark, sizeof mark - 1)) known = 1;
+            keep = n < sizeof mark - 1 ? n : sizeof mark - 1;
+            memmove(buf, buf + n - keep, keep);
+        }
+        fclose(so);
+    }
+    return known;
 }
 
 /* ---------------- messages ---------------- */
@@ -1042,7 +1098,8 @@ static void send_ready(client *c) {
         int emb = embed_available(), area[4];
         app_area(area);
         uint32_t caps = CAP_PIXMAP | CAP_VIDEO | (touch_on ? CAP_TOUCH_ROUTE : 0) | (cfg.foreground_gate[0] ? CAP_FRONT_GATE : 0) |
-                        (ctl_gate_loaded() && ccu_free() ? CAP_CONTROLLER : 0) | (emb && embed_zero_copy() ? CAP_EMBED_ZERO_COPY : 0);
+                        (ctl_gate_loaded() && ccu_free() ? CAP_CONTROLLER : 0) | (emb && embed_zero_copy() ? CAP_EMBED_ZERO_COPY : 0) |
+                        (wheel_gate_loaded() ? CAP_WHEEL : 0);
         uint32_t x[15] = { MGU_NATIVE_VERSION, (1u << (MODE_LAYER - 1)) | (emb ? 1u << (MODE_EMBED - 1) : 0), caps };
         for (int k = 0; k < 4; k++) { x[3 + k] = emb ? (uint32_t)cfg.embed_area[k] : 0; x[7 + k] = (uint32_t)area[k]; }
         x[11] = GFX_PIXMAP_SIDE; x[12] = (uint32_t)refresh_mhz;
@@ -1242,6 +1299,11 @@ static int handle(client *c, uint32_t type, const uint8_t *p, uint32_t len) {
         return set_mode(c, w[0]);
     case X_GRAB:
         return grab(c, w, nw);
+    case X_WHEEL:
+        if (nw < 1) return -1;
+        if (!!w[0] != !!c->wheel_t) log_info("%s: steering wheel %s", c->app, w[0] ? "asked for" : "let go");
+        c->wheel_t = w[0] ? now_us() : 0;
+        return 0;
     case X_PIXMAP:
         if (nw < 5) return -1;
         make_current_any(c);
@@ -1841,6 +1903,7 @@ int main(int argc, char **argv) {
         }
         render_embed();
         ctl_gate_update(tnow);
+        wheel_gate_update(tnow);
         if (touch_on) touch_tick(any_claim());
         if (tnow >= share_next) { share_next = tnow + SHARE_US; share_tick(); }
         if (cfg.foreground_gate[0] && gate_fd() < 0 && tnow > gate_retry) {
@@ -1869,7 +1932,7 @@ int main(int argc, char **argv) {
         }
         /* controller held: keep its file fresh; a video's next frame: look every 5 ms.
            ponytail: polling the frame file's header, an eventfd from the player if it ever costs */
-        int wait_ms = video_on ? 5 : ctl_gate_on ? 100 : 250;
+        int wait_ms = video_on ? 5 : ctl_gate_on || wheel_gate_on ? 100 : 250;
         for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i]) {   /* in time for a capped app's waiting frame */
             uint64_t us = cap_wait(clients[i], tnow);
             if (us && (int)(us / 1000) + 1 < wait_ms) wait_ms = (int)(us / 1000) + 1;
@@ -1899,6 +1962,7 @@ int main(int argc, char **argv) {
     if (touch_on) touch_stop();
     for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i]) client_free(clients[i]);
     if (ctl_gate_on) unlink(cfg.controller_gate);
+    if (wheel_gate_on) unlink(cfg.wheel_gate);
     gate_stop();
     embed_disconnect();
     if (own_socket) {                                    /* run by hand: its socket and the link to it go */

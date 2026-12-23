@@ -74,9 +74,57 @@ ok(pulls(l7, 1100, 5).join() === 'false,false,false,false,true', 'set to 5: thre
 l7.pulls = 4; l7.beam(false, 10000);
 ok(pulls(l7, 11100, 4)[3] === true, 'changed to 4 while running: the fourth');
 const fs = require('fs'), main = fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'main.js'), 'utf8');
-ok(/new Lever\(\{ pulls: settings\.get\('strobeLeverPulls'\) \}\)/.test(main) && /key === 'strobeLeverPulls'\) lever\.pulls = pullsOf/.test(main), 'main.js: the setting at the start and on each change');
-ok(/'Lever start: flash the high beam ' \+ pulls \+ ' times quickly while parked to start it\. Hold the stalk on to stop it\.'/.test(main), 'the Strobe page says how Lever start works');
+ok(/new Lever\(\{ pulls: settings\.get\('strobeLeverPulls'\), hold: settings\.get\('strobeLeverHold'\) \}\)/.test(main) && /key === 'strobeLeverPulls'\) lever\.pulls = pullsOf/.test(main), 'main.js: the setting at the start and on each change');
+ok(/'Lever start: flash the high beam ' \+ pulls \+ ' times quickly while parked to start it\. Hold the stalk on ' \+ holdS \+ ' to stop it\.'/.test(main), 'the Strobe page says how Lever start works');
+ok(/settings\.set\('strobeLeverHold'/.test(main) && /lever\.hold = holdOf\(settings\.get\('strobeLeverHold'\)\)/.test(main), 'the Strobe page sets the hold, and the lever follows it');
 const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'app.json'), 'utf8'));
 const st = spec.settings.find((x) => x.key === 'strobeLeverPulls');
 ok(st && st.default === '3' && st.options.map((o) => o[0]).join() === '2,3,4,5', 'the setting: 2 to 5, 3 by default');
+const sh = spec.settings.find((x) => x.key === 'strobeLeverHold');
+ok(sh && sh.default === '2000' && sh.options.map((o) => o[0]).join() === '500,1000,2000', 'the hold setting: 0.5, 1 or 2 s, 2 s by default');
+// a shorter hold (#317, second comment): the strobe's own flashes still never stop it, a hold of that length does
+[500, 1000].forEach((ms) => {
+    const lv = new Lever({ hold: String(ms) });
+    ok(lv.hold === ms && !flashFor(lv, 0, 10000), ms / 1000 + ' s hold: the strobe\'s flashes alone never stop it');
+    const at = hold(lv, 10000, ms + 300);
+    ok(at !== null && at - 10000 === ms, ms / 1000 + ' s hold: a hold that long stops it (' + (at - 10000) + ' ms)');
+    const lv2 = new Lever({ hold: ms });
+    flashFor(lv2, 0, 2000); hold(lv2, 2000, ms - 200); hold(lv2, 4000, ms - 100);
+    ok(lv2.holdMs() === ms, ms / 1000 + ' s hold: holds broken off just short of it do not raise it (' + lv2.holdMs() + ' ms)');
+    const lv3 = new Lever({ hold: ms });
+    lv3.flashing(true, 0); lv3.flashing(false, 200);
+    ok(lv3.holdMs() === Math.max(ms, 600), ms / 1000 + ' s hold: a long flash of its own (0.2 s) still raises it to three times that (' + lv3.holdMs() + ' ms)');
+});
+ok(new Lever({ hold: '7' }).hold === HOLD_MS && new Lever().hold === HOLD_MS, 'no or a wrong hold: ' + HOLD_MS / 1000 + ' s');
+// the main beam for a car whose flasher status stays off (#347)
+{
+    const { Beams, mainOf } = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'lever.js'));
+    ok(mainOf('OFF_MAB') === false && mainOf(1) === false && mainOf('ON_MAB_MODE_3') === true && mainOf(6) === true && mainOf('SIGNAL_UNGUELTIG') === null && mainOf(undefined) === null, 'the main beam by name or number');
+    /* pulls of 0.3 s, 0.7 s apart, the flasher read every 100 ms; f / m: when each signal is on for a pull (ms from its start) */
+    const drive = (f, m, n) => {
+        const b = new Beams(), l = new Lever(), hits = [];
+        const at = (r, t) => { for (let i = 0; i < n; i++) { const d = t - 2000 - i * 700; if (r && d >= r[0] && d < r[1]) return true; } return false; };
+        let lastM = null;
+        for (let t = 0; t < 2000 + n * 700 + 1000; t += 10) {
+            const mm = m === undefined ? null : at(m, t);
+            if (mm !== null && mm !== lastM) { lastM = mm; const on = b.main(mm ? 'ON_MAB_MODE_3' : 'OFF_MAB'); if (l.beam(on, t)) hits.push(t); }
+            if (t % 100 === 0) { const on = b.flasher(at(f, t) ? 'EIN' : 'AUS'); if (b.took) l.count = 0; if (l.beam(on, t)) hits.push(t); }
+        }
+        return hits.length;
+    };
+    ok(drive(null, [0, 300], 3) === 1 && drive(null, [0, 300], 2) === 0, 'main beam only (an XM): three pulls make a set, two do not');
+    ok(drive([0, 300], undefined, 3) === 1, 'flasher only: as before');
+    ok(drive([0, 300], [20, 320], 3) === 1 && drive([0, 300], [20, 320], 2) === 0 && drive([100, 400], [0, 300], 3) === 1 && drive([100, 400], [0, 300], 2) === 0, 'both, either first: each pull counts once');
+    ok(drive([350, 550], [0, 300], 2) === 0, 'the flasher after the main beam went off: the same pull is not counted twice');
+}
+// the log of what the lever did (#347)
+{
+    const said = [], say = require(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'lever.js')).leverLog({ info: (m) => said.push(m) });
+    ['AUS', 'AUS', 'EIN', 'AUS', undefined].forEach((v) => say.value('flasher', v));
+    ok(said.length === 3 && /flasher "AUS"/.test(said[0]) && /flasher "EIN"/.test(said[1]) && /flasher null/.test(said[2]), 'each new lever value logged once: ' + said);
+    say.pull(300, 1, 3); say.pull(2500, 0, 3); say.refused('driving');
+    ok(/300 ms, pull 1 of 3/.test(said[3]) && /2500 ms, not a quick pull/.test(said[4]) && /not started: driving/.test(said[5]), 'pulls and why not: ' + said.slice(3));
+    for (let i = 0; i < 100; i++) { say.pull(100, 1, 3); say.value('x', i); }
+    ok(said.length < 45, 'the log stays short: ' + said.length);
+}
 console.log('ambient lever: ' + n + ' checks pass');

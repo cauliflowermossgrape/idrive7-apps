@@ -7,7 +7,19 @@ Traducción al español: Rubén Ríos ([rubenrios](https://github.com/rubenrios)
 Esta página explica solo lo propio de la versión en español. Todo lo demás (qué hace cada app,
 requisitos, acceso root a la unidad, SDK de BMW, riesgos) está en el README principal y vale igual.
 
-> ¿No te manejas con el acceso root, SSH y la compilación? [Te instalamos las apps para iDrive 7](https://idriveapps.com/): apps personalizadas para BMW iDrive 7, de iDriveApps.
+## Cómo instalar: A, B o C
+
+| | Para quién | Actualizaciones | Codificación con E-Sys |
+|---|---|---|---|
+| **A. [Te instalamos las apps para iDrive 7](https://idriveapps.com/)** (iDriveApps.com) | todo el mundo: sin programar | automáticas (con MGU Store) | ninguna |
+| **B. [MGU Store](https://github.com/robertnisipeanu/mgu-store)** (recomendado) | usuarios avanzados con acceso root por SSH | automáticas | durante el proceso de root |
+| **C. Compilar e instalar tú mismo** | desarrolladores | a mano: compilar y enviar de nuevo | durante el proceso de root |
+
+**A.** ¿No te manejas con el acceso root, SSH y la compilación? [Te instalamos las apps para iDrive 7](https://idriveapps.com/): apps personalizadas para BMW iDrive 7, de iDriveApps. Sin experiencia en programación ni en informática. iDriveApps instala MGU Store en la unidad de tu BMW, y desde entonces instalas, actualizas y quitas las apps tú mismo desde la pantalla del coche, con actualizaciones automáticas.
+
+**B.** [MGU Store](https://github.com/robertnisipeanu/mgu-store) es una tienda de apps para la unidad: este repositorio es una de sus fuentes integradas, así que todas las apps están ahí y **se mantienen actualizadas automáticamente**; por eso es la opción recomendada. Necesitas acceso root por SSH y la clave privada de root (herramientas como [idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) lo configuran) y un ordenador conectado al coche. El comando de instalación está en el [README de MGU Store](https://github.com/robertnisipeanu/mgu-store#install).
+
+**C.** Compila los paquetes en tu PC y envíalos al coche por SSH: lo que sigue en esta página, y la guía completa (en inglés) en el [README principal](README.md#3-option-c-step-by-step).
 
 ## Qué incluye
 

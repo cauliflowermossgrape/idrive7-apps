@@ -4,7 +4,7 @@
 #   docker run --rm -v $PWD:/src mgu-renderd-build make   head-unit binaries in build/ (Ubuntu 18.04, glibc 2.27, like
 #                                                          the unit; kit/tools/make_kit.py runs this)
 #   make check-target    the renderer's loader, libraries and glibc versions (inside the same image)
-#   make test            protocol, touch-routing, community-socket, video, ramp, foreground-gate, app-input, JS-client
+#   make test            protocol, controller-gate (wheel), touch-routing, community-socket, video, ramp, foreground-gate, app-input, JS-client
 #                        placement, page-template-script and embed-buffer unit tests, and recorded sessions of both
 #                        legacy kits replayed through the original daemons and this one, frames compared (Docker,
 #                        Ubuntu 24.04 with Mesa)
@@ -77,6 +77,9 @@ in-test: build/$(OUT)/mgu-render
 	LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/$(OUT)/test_ramp
 	$(CC) $(CFLAGS) -Wl,--wrap=pipe2,--wrap=fork,--wrap=kill,--wrap=waitpid -o build/$(OUT)/test_gate test/test_gate.c src/gate.c src/log.c
 	build/$(OUT)/test_gate
+	$(CXX) -std=c++14 -O2 -Wall -Iinputgate/vsomeip-include/interface/compat -DMGU_GATE_DIR='"build/$(OUT)/gate-run"' \
+		-o build/$(OUT)/test_inputgate test/test_inputgate.cpp -ldl
+	build/$(OUT)/test_inputgate
 	$(CC) $(CFLAGS) -o build/$(OUT)/test_client_read test/test_client_read.c $(filter-out src/main.c,$(SRC)) $(GEN_C) $(LIBS)
 	build/$(OUT)/test_client_read
 	node test/test_gate_apps.js

@@ -21,6 +21,8 @@
 
 > **免責聲明。** 這是一個非官方愛好項目，與 BMW AG 無關聯，未獲其認可或支援。修改主機的風險由使用者自行承擔。請在停車或封閉賽道環境使用應用程式，駕駛時注意道路。故障檢測能夠清除全車控制單元的故障記憶區，請先讀取故障碼。
 
+**安裝**：三種方式，從 [幫您安裝 iDrive 7 應用程式](https://idriveapps.com/)（iDriveApps）到自行建置。見 [安裝：A、B 或 C](#2-installation-a-b-or-c)。
+
 ---
 
 <a id="not-a-png-slideshow-a-custom-render-engine"></a>
@@ -106,8 +108,8 @@ BMW 應用程式平台提供的自訂圖形顯示方式，是用 JavaScript 畫�
 
 - [自訂渲染引擎](#not-a-png-slideshow-a-custom-render-engine) · [畫廊](#gallery)
 1. [應用程式](#1-the-apps)
-2. [所需條件](#2-what-you-need)
-3. [快速開始](#3-quick-start)
+2. [安裝：A、B 或 C](#2-installation-a-b-or-c)
+3. [方案 C 逐步說明](#3-option-c-step-by-step)
 4. [主機工作原理](#4-how-the-head-unit-works)
 5. [應用程式如何安裝到主機](#5-how-the-apps-get-onto-the-unit)
 6. [編寫自己的應用程式](#6-writing-your-own-app)
@@ -144,10 +146,31 @@ VM 或無車輛資料的台架上，所有應用程式在 5 秒後進入內建�
 
 ---
 
+<a id="2-installation-a-b-or-c"></a>
 <a id="2-what-you-need"></a>
-## 2. 所需條件
+## 2. 安裝：A、B 或 C
 
-> 不熟悉 root 權限、SSH 和建置？[幫您安裝 iDrive 7 應用程式](https://idriveapps.com/)：BMW iDrive 7 自訂應用程式，由 iDriveApps 提供。
+把應用程式裝到車上有三種方式，選擇適合您的一種：
+
+| | 適合誰 | 更新 | 需要 E-Sys 編碼 |
+|---|---|---|---|
+| **A. [幫您安裝 iDrive 7 應用程式](https://idriveapps.com/)**（iDriveApps.com） | 所有人：無需寫程式 | 自動（透過 MGU Store） | 不需要 |
+| **B. [MGU Store](https://github.com/robertnisipeanu/mgu-store)**（推薦） | 有 root SSH 權限的進階使用者 | 自動 | 在取得 root 的過程中 |
+| **C. 自行建置與部署** | 開發者 | 手動：重新建置並推送 | 在取得 root 的過程中 |
+
+### A. iDriveApps.com：幫您安裝 iDrive 7 應用程式
+
+不熟悉 root 權限、SSH 和建置？**[幫您安裝 iDrive 7 應用程式](https://idriveapps.com/)**：BMW iDrive 7 自訂應用程式，由 iDriveApps 提供。無需任何寫程式或電腦經驗。iDriveApps 會在您 BMW 的主機上安裝 MGU Store，之後您可以直接在車機螢幕上安裝、更新和移除應用程式，更新自動完成。
+
+### B. MGU Store：適合進階使用者（推薦）
+
+**[MGU Store](https://github.com/robertnisipeanu/mgu-store)** 是主機上的應用程式商店：在車機螢幕上瀏覽、安裝、更新和移除應用程式。本儲存庫是它的內建來源之一，因此這裡的每個應用程式都在其中，並且**它會自動保持應用程式為最新版本**，所以推薦使用這種方式。
+
+您需要主機的 root SSH 權限和 root 私鑰（可用 [idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) 等工具取得），以及一台連接到車輛的電腦（車輛 Wi-Fi 熱點或 ENET 線）。然後一條指令即可安裝商店；[MGU Store 的 README](https://github.com/robertnisipeanu/mgu-store#install) 提供 Windows、macOS 和 Linux 的指令，以及如何再次移除。商店圖示出現在車輛應用程式中後，開啟它並安裝您想要的應用程式。
+
+### C. 自行建置與部署：適合開發者
+
+在電腦上從本儲存庫建置應用程式，並透過 SSH 推送到車輛。您能取得最新程式碼，也可以修改應用程式或撰寫自己的應用程式，但更新需要重新建置並推送。下面是所需條件，[第 3 節](#3-option-c-step-by-step) 是具體步驟。
 
 **車輛端**
 
@@ -181,8 +204,9 @@ node --version
 
 ---
 
+<a id="3-option-c-step-by-step"></a>
 <a id="3-quick-start"></a>
-## 3. 快速開始
+## 3. 方案 C 逐步說明
 
 <a id="31-get-the-sdk-from-your-unit"></a>
 ### 3.1 從本機提取 SDK

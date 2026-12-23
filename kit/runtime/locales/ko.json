@@ -2163,6 +2163,7 @@
   "Drive mode": "주행 모드",
   "Hold Open / Close": "열림/닫힘 유지",
   "On · sent again every 15 s": "켜짐 · 15초마다 다시 전송",
+  "On · sent again every 5 s (open sooner after start)": "켜짐 · 5초마다 다시 전송 (시동 후 더 빨리 열림)",
   "Off · the car takes over after ~20 s": "꺼짐 · 약 20초 후 차량이 제어",
   "Close: hand back above": "닫힘 해제 회전수",
   "Never (not recommended)": "사용 안 함 (권장하지 않음)",

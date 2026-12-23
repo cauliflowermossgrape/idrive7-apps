@@ -8,7 +8,7 @@
       "description": "全屏转速表，提供换挡提示灯、挡位、换挡评分和冷机转速保护。记录换挡时间、各挡位的加速表现和强制降挡。HUD 由 @biscotit 提供。"
     }
   },
-  "version": "2.1.18",
+  "version": "2.2.5",
   "vendor": "custom",
   "autostart": true,
   "loggingId": "OA97",
@@ -16,6 +16,9 @@
   "mguHmi": ["ID7", "ID8"],
   "requires": { "idrive7-renderd": "2.1.15" },
   "signals": {
+    "de.bmw.body.Light": {"_optional": "the HUD's turn signal arrows", "StatusFunctionsIndicators": "s", "StatusFunctionsIndicators2": "s", "Indicators": "s"},
+    "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "the HUD's Auto Hold sign", "StandStillFunction": "s"},
+    "de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance": {"_optional": "the HUD's blind spot warnings", "lateralCollisionAvoidanceQualifiers": "s"},
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",
@@ -36,9 +39,10 @@
       "DataPowerTrain2": "s"
     },
     "de.bmw.infotainment.vehicle.CDS2": {
-      "_optional": "g-force on the HUD",
+      "_optional": "g-force on the HUD, and the turn signal's beat where the car has no lamp message",
       "statusLongitudinalAccelerationMassCenter": "rs",
-      "statusLateralAccelerationMassCenter": "rs"
+      "statusLateralAccelerationMassCenter": "rs",
+      "statusIndicate": "s"
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "_optional": "outside temperature on the HUD",
@@ -162,8 +166,14 @@
     {"key": "hudComfortMode", "label": "In Comfort / Eco Pro", "type": "choice", "default": "hide", "reset": 1, "when": {"hud": ["on", "test"]}, "options": [["same", "Same HUD as Sport"], ["own", "Its own HUD (set up on HUD looks)"], ["hide", "Don't show (BMW's own HUD)"]]},
     {"key": "hudComfortSetup", "label": "Comfort HUD setup", "type": "object", "default": {}, "hidden": true},
     {"key": "hudHybridMode", "label": "In Hybrid / Electric", "type": "choice", "default": "same", "when": {"hud": ["on", "test"], "hudHybridSeen": [true]}, "options": [["same", "Same HUD as Sport"], ["own", "Its own HUD (set up on HUD looks)"], ["hide", "Don't show (BMW's own HUD)"]]},
+    {"key": "hudLayoutPick", "label": "HUD setup on this hybrid", "type": "choice", "default": "auto", "when": {"hud": ["on", "test"], "hudHybridSeen": [true]}, "options": [["auto", "Auto (Hybrid / Electric's while the engine is off)"], ["engine", "Engine (the driving mode's)"], ["electric", "Electric (Hybrid / Electric's)"]]},
+    {"key": "hudMEnabled", "label": "Enable M mode in HUD", "type": "bool", "default": false, "when": {"hud": ["on", "test"]}},
+    {"key": "hudMMode", "label": "In M Mode SPORT / TRACK", "type": "choice", "default": "hide", "when": {"hud": ["on", "test"], "hudAll": [true], "hudMEnabled": [true]}, "aliases": {"nogauge": "custom"}, "options": [["hide", "Don't show"], ["custom", "Custom"]], "group": "HUD: place"},
+    {"key": "hudMSetup", "label": "M Mode HUD layout", "type": "object", "default": {}, "hidden": true},
+    {"key": "hudWithMap", "label": "With Cluster functions' map on the HUD", "type": "choice", "default": "redline", "when": {"hud": ["on", "test"], "hudAll": [true]}, "options": [["redline", "Redline's HUD shows"], ["route", "The map shows while a route runs"], ["map", "The map shows"]], "group": "HUD: place"},
     {"key": "hudHybridSetup", "label": "Hybrid HUD setup", "type": "object", "default": {}, "hidden": true},
     {"key": "hudNav", "label": "Directions on the HUD (experimental)", "type": "choice", "default": "route", "when": {"hud": ["on", "test"]}, "options": [["route", "While a route runs"], ["near", "Near turns (under 1 km, and lanes)"], ["off", "Off"]]},
+    {"key": "hudNavSize", "label": "Directions: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "Advanced"},
     {"key": "hudNavX", "label": "Directions left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Bottom right corner"}, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [-400, -360, -320, -280, -240, -200, -160, -120, -80, -40, -20, 0, 20, 40], "group": "Advanced"},
     {"key": "hudNavY", "label": "Directions up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Bottom right corner"}, "when": {"hud": ["on", "test"], "hudNav": ["route", "near"], "advanced": [true]}, "steps": [-200, -160, -120, -100, -80, -60, -40, -20, -10, 0, 10, 20], "group": "Advanced"},
     {"key": "hudAll", "label": "All HUD options here (else on the HUD looks page)", "type": "bool", "default": false, "when": {"hud": ["on", "test"]}},
@@ -195,6 +205,7 @@
     {"key": "hudBoostUnit", "label": "Boost unit", "type": "choice", "default": "bar", "options": [["bar", "bar"], ["psi", "psi"], ["kpa", "kPa"]], "group": "Units"},
     {"key": "hudFuelUnit", "label": "Fuel use unit", "type": "choice", "default": "l100", "options": [["l100", "l/100 km"], ["mpguk", "mpg (UK)"], ["mpgus", "mpg (US)"], ["kml", "km/l"]], "group": "Units"},
     {"key": "hudTyreUnit", "label": "Tyre pressure unit", "type": "choice", "default": "bar", "options": [["bar", "bar"], ["psi", "psi"], ["kpa", "kPa"]], "when": {"hudTyresSeen": [true]}, "group": "Units"},
+    {"key": "hudClockUnit", "label": "Time on the HUD", "type": "choice", "default": "24", "when": {"hud": ["on", "test"], "hudIndicators": [true], "hudIndMiddle": ["clock"]}, "options": [["24", "24 h"], ["12", "12 h"]], "group": "Units"},
     {"key": "hudPalette", "label": "HUD colours", "type": "choice", "default": "colour", "when": {"hud": ["on", "test"], "hudStyle": ["standard", "minimal", "wings", "digital", "vector", "pill"], "hudAll": [true]}, "options": [["colour", "Colour"], ["amber", "Night amber"], ["ice", "Ice white"]], "group": "HUD: look"},
     {"key": "hudGearFont", "label": "Gear font", "type": "choice", "default": "auto", "when": {"hud": ["on", "test"], "hudStyle": ["standard", "minimal", "wings", "arc", "ramp", "dial", "pill"], "hudAll": [true]}, "options": [["auto", "Auto (Barlow on Arc and Dial, squared on Ramp)"], ["ubuntu", "Ubuntu"], ["barlow", "Barlow"]], "group": "HUD: look"},
     {"key": "hudLabels", "label": "Readout labels", "type": "choice", "default": "normal", "when": {"hud": ["on", "test"], "hudAll": [true]}, "options": [["normal", "Normal"], ["clear", "Clearer (bigger, brighter)"]], "group": "HUD: look"},
@@ -204,6 +215,17 @@
     {"key": "hudShowBar", "label": "Rev bar", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowGear", "label": "Gear", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
     {"key": "hudShowMode", "label": "Gearbox mode (D / S / M)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
+    {"key": "hudIndicators", "label": "Indicators under the tach (turn signals, Auto Hold)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: gauge"},
+    {"key": "hudIndMiddle", "label": "Indicators: between the arrows", "type": "choice", "default": "hold", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["hold", "Auto Hold"], ["clock", "Time"], ["frost", "Snowflake at 3 \u00b0C or colder"], ["off", "Nothing"]]},
+    {"key": "hudIndClockColour", "label": "Indicators: colour of the time", "type": "choice", "default": "white", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true], "hudIndMiddle": ["clock"]}, "group": "HUD: indicators", "options": [["white", "White"], ["grey", "Grey"], ["arrows", "As the arrows"]]},
+    {"key": "hudIndShift", "label": "Indicators: blink earlier by (to match the cluster)", "type": "number", "unit": "ms", "default": 0, "labels": {"0": "As the car"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "steps": [-200, -160, -120, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 160, 200, 250, 300], "group": "HUD: indicators"},
+    {"key": "hudIndColour", "label": "Indicators: colour", "type": "choice", "default": "green", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["green", "Green"], ["white", "White"], ["amber", "Amber"], ["blue", "Blue"]]},
+    {"key": "hudIndIdle", "label": "Indicators: the other arrow while one blinks", "type": "choice", "default": "off", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["off", "Off"], ["grey", "Grey"], ["white", "White"]]},
+    {"key": "hudIndGap", "label": "Indicators: gap between the arrows", "type": "choice", "default": "normal", "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "options": [["close", "Close"], ["normal", "Normal"], ["wide", "Wide"]]},
+    {"key": "hudIndBlind", "label": "Indicators: blind spot warnings (beside the arrows)", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true], "hudBlindSeen": [true]}, "group": "HUD: indicators"},
+    {"key": "hudIndSize", "label": "Indicators: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200]},
+    {"key": "hudIndX", "label": "Indicators: left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400]},
+    {"key": "hudIndY", "label": "Indicators: up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Automatic"}, "when": {"hud": ["on", "test"], "hudAll": [true], "hudIndicators": [true]}, "group": "HUD: indicators", "steps": [-300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300]},
     {"key": "hudShowSpeed", "label": "Speed (km/h or mph, as Speed unit; on Ramp under the gear)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowRpm", "label": "RPM", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudBoost", "label": "Boost", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
@@ -215,6 +237,7 @@
     {"key": "hudShowOil", "label": "Oil", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowWater", "label": "Water", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowGearbox", "label": "Gearbox", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
+    {"key": "hudShowIat", "label": "Intake air temperature (from the engine unit)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowOutside", "label": "Outside (blue at 3 °C / 37 °F and below)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowTyres", "label": "Tyres (the four pressures, coloured against their targets)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudTyresSeen": [true]}, "group": "HUD: readouts"},
     {"key": "hudShowLimit", "label": "Cold-engine shift limit", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true]}, "group": "HUD: readouts"},
@@ -237,9 +260,14 @@
     {"key": "hudTyreTarget", "label": "Tyre widget: each tyre's target", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudTyresSeen": [true]}, "group": "HUD: tyres"},
     {"key": "hudTyreTemp", "label": "Tyre widget: tyre temperatures", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "hudAll": [true], "hudTyresSeen": [true]}, "group": "HUD: tyres"},
     {"key": "hudTyresSeen", "label": "This car sends tyre pressures (found by the app)", "type": "bool", "default": false, "hidden": true},
-    {"key": "hudSize", "label": "Size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [40, 50, 60, 70, 80, 90, 100, 110, 120, 130], "group": "HUD: place"},
+    {"key": "hudBlindSeen", "label": "This car has the blind spot warning (found by the app)", "type": "bool", "default": false, "hidden": true},
+    {"key": "hudSize", "label": "Size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "HUD: place"},
     {"key": "hudX", "label": "Position left / right", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Centre"}, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [-120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280], "group": "HUD: place"},
-    {"key": "hudY", "label": "Position up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Default"}, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [-120, -100, -80, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 200, 220], "group": "HUD: place"},
+    {"key": "hudY", "label": "Position up / down", "type": "number", "unit": "px", "default": 0, "labels": {"0": "Default"}, "when": {"hud": ["on", "test"], "hudAll": [true]}, "steps": [-140, -120, -100, -80, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 200, 220], "group": "HUD: place"},
+    {"key": "hudRoApart", "label": "Readouts: a place of their own (their own size and position)", "type": "bool", "default": false, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"]}, "group": "HUD: place"},
+    {"key": "hudRoSize", "label": "Readouts: size", "type": "number", "unit": "%", "default": 100, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200], "group": "HUD: place"},
+    {"key": "hudRoX", "label": "Readouts: left / right", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [-400, -380, -360, -340, -320, -300, -280, -260, -240, -220, -200, -180, -160, -140, -120, -100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400], "group": "HUD: place"},
+    {"key": "hudRoY", "label": "Readouts: up / down", "type": "number", "unit": "px", "default": 0, "when": {"hud": ["on", "test"], "hudAll": [true], "hudStyle": ["standard", "vector", "digital", "vfd", "ramp"], "hudRoApart": [true]}, "steps": [-300, -290, -280, -270, -260, -250, -240, -230, -220, -210, -200, -190, -180, -170, -160, -150, -140, -130, -120, -110, -100, -90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300], "group": "HUD: place"},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Screen"},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Screen"},
     {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]], "group": "Screen"},
@@ -248,6 +276,7 @@
     {"key": "speedRate", "label": "Speed display rate", "type": "number", "unit": "fps", "default": 10, "reset": 1, "markDefault": true, "steps": [5, 10, 15, 30, 60], "when": {"advanced": [true]}, "group": "Advanced"},
     {"key": "hudFps", "label": "HUD frame rate", "type": "number", "unit": "fps", "default": 20, "when": {"hud": ["on", "test"], "advanced": [true]}, "steps": [10, 20, 30], "group": "Advanced"},
     {"key": "hudReadoutRate", "label": "HUD readouts refresh (faster: more work for the head unit)", "type": "number", "unit": "/s", "default": 4, "when": {"hud": ["on", "test"], "advanced": [true]}, "steps": [4, 10, 20], "group": "Advanced"},
+    {"key": "hvPowerRate", "label": "Hybrid power reads (faster: more requests to the battery unit)", "type": "number", "unit": "/s", "default": 2, "when": {"hud": ["on", "test"], "advanced": [true], "hudHybridSeen": [true]}, "steps": [1, 2, 4], "group": "Advanced"},
     {"key": "hudHandBack", "label": "Give the HUD back to Cluster functions at switch-off", "type": "bool", "default": true, "when": {"hud": ["on", "test"], "advanced": [true]}, "group": "Advanced"}
   ]
 }

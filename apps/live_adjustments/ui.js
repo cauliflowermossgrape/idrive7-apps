@@ -67,6 +67,9 @@ function draw(cv, G, t, v, act) {
             { align: 'center', font: 'label', literal: true });
     }
 
+    // the steering wheel's shortcut (#342), when it is on: a small line in the top left corner
+    if (v.wheel) cv.text('Steering wheel: ' + v.wheel.text, 24, G.TOP + 24, 15, v.wheel.mode === 'learn' ? (t.warn || '#d29922') : t.dim, { font: 'label' });
+
     // --- the four mode buttons on the canvas, the selected one red — like the other
     // apps (G.button draws when the app owns the screen; the HMI bar is hidden). ---
     drawButtons(cv, G, t, v, act, bottom);

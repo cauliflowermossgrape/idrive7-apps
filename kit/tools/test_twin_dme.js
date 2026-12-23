@@ -631,19 +631,22 @@ test('M Vitals: a head unit moved from a V8 to a B58 (a fresh V8 answer kept): f
 test('Live Data Useful: V8-only and single-unit-only entries, bank 2\'s names, all in the built-in catalog', () => {
     const U = require(path.join(ROOT, 'apps', 'live_data', 'useful'));
     const cat = require(path.join(ROOT, 'apps', 'live_data', 'builtin', 'DME8FF_R.json'));
+    const STD = require(path.join(ROOT, 'apps', 'live_data', 'std'));         // (the misfire monitors 22 F6xx: standard, std.js MON)
     const all = (groups) => [].concat.apply([], groups.map((g) => g.items));
     const names = (only) => all(U[0x12]).filter((i) => i.only === only).map((i) => i.name);
-    assert.deepStrictEqual(names('twin'), ['Misfires, cylinder 7', 'Misfires, cylinder 8', 'Rough running, cylinder 7', 'Rough running, cylinder 8']);
-    assert.deepStrictEqual(names('single'), ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 6', 'Injector correction, cylinder 5', 'Injector correction, cylinder 6']);
+    assert.deepStrictEqual(names('twin'), ['Misfires, cylinder 7', 'Misfires, cylinder 8', 'Misfires this drive, cylinder 7', 'Misfires this drive, cylinder 8',
+        'Rough running, cylinder 7', 'Rough running, cylinder 8']);
+    assert.deepStrictEqual(names('single'), ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 6', 'Knock sensor signal, cylinder 5', 'Knock sensor signal, cylinder 6',
+        'Knock reference level, cylinder 5', 'Knock reference level, cylinder 6', 'Injector correction, cylinder 5', 'Injector correction, cylinder 6']);
     assert.ok(!all(U[0x12]).some((i) => /cylinder (9|1[0-2])$/.test(i.name)), 'no cylinders 9..12');
     const b4 = all(U.BANK2(4)).map((i) => i.name);
-    ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 8', 'Injector correction, cylinder 8', 'Knock control retard (mean)', 'Fuel consumption']
+    ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 8', 'Injector correction, cylinder 8', 'Knock control retard (mean)', 'Knock sensor signal, cylinder 8', 'Fuel consumption']
         .forEach((n) => assert.ok(b4.indexOf(n) >= 0, n));
     assert.ok(b4.indexOf('Ignition angle, cylinder 9') < 0 && b4.indexOf('Ignition angle, cylinder 4') < 0);
     assert.deepStrictEqual(all(U.BANK2(6)).map((i) => i.name), b4, '4 a bank, whatever is asked');
     assert.deepStrictEqual(all(U.BANK2(0)).map((i) => i.name), b4, 'cylinders per bank not known: 4');
     // every identifier named is in the built-in catalog (the car is asked only those it lists)
-    const ids = (items) => [].concat.apply([], items.map((i) => (i.c || []).concat(i.minus || []))).filter((c) => /^[0-9A-F]{4}(\/\d+)?$/.test(c)).map((c) => c.slice(0, 4));
+    const ids = (items) => [].concat.apply([], items.map((i) => (i.c || []).concat(i.minus || []))).filter((c) => /^[0-9A-F]{4}(\/\d+)?$/.test(c) && !STD.MON[c]).map((c) => c.slice(0, 4));
     const missing = ids(all(U[0x12]).concat(all(U.BANK2(4)))).filter((d) => !cat[d]);
     assert.deepStrictEqual(missing, [], 'identifiers not in builtin/DME8FF_R.json');
     // a gauge's name for each is unique within a list (the Useful entry is found by it)
@@ -821,6 +824,74 @@ test('Live Data: an index with a unit at 0x13 that isn\'t a V8 pair: as before t
         assert.deepStrictEqual(asked13(app.link).filter((k) => k !== '13:22 F150'), [], 'nothing asked of 0x13 but its type (a scan)');
         assert.ok(app.logs.some((m) => /engine units: SGBD index 0F1380 -> one/.test(m)));
         assert.ok(app.logs.some((m) => /unit 13: SGBD index 0F1380 -> /.test(m)), 'the scan found the second unit: ' + app.logs.filter((m) => /unit 1[23]:/.test(m)).join(' | '));
+        assert.deepStrictEqual(errorsOf(app), [], 'no errors');
+    } finally { app.stop(); rmTree(app.dir); }
+});
+
+test('Live Data: this drive\'s misfires and knocks, added up from the readings of a gauge screen (#327)', async () => {
+    const vals = Object.assign({}, masterVals, { '4B30': 0, '4A36': [0] });
+    const slot = (name) => ({ k: '18:useful:' + name, fav: { addr: 18, useful: name, name } });
+    const names = ['Misfires, cylinder 4', 'Misfires this drive, cylinder 4', 'Knocks this drive', 'Misfires this drive, all cylinders'];
+    const app = await liveData({ 0x12: ldUnit(B58, vals) }, { 'screens.json': { screens: [{ layout: 'nums4', slots: names.map(slot) }] } });
+    try {
+        // the misfire counter over its moving window: rises, falls back, rises; the knock flag set twice
+        const steps = [[2, 0], [3, 1], [3, 1], [1, 0], [0, 0], [4, 1], [4, 0]];
+        let texts = [];
+        for (const [m, k] of steps) {
+            vals['4B30'] = m; vals['4A36'] = [k];
+            await sleep(500);
+            texts = await app.draw();
+        }
+        // the gauges' numbers in the screen's order (their names are drawn in capitals, fitted)
+        assert.deepStrictEqual(texts.slice(0, 4), ['4', '5', '2', '5'],
+            'the counter itself 4; this drive 2 -> 3, then 0 -> 4: 5; knock set twice: 2; all cylinders this drive 5: ' + texts.join(' | '));
+        assert.deepStrictEqual(errorsOf(app), [], 'no errors');
+    } finally { app.stop(); rmTree(app.dir); }
+});
+
+test('Live Data: knocks this drive also from knock control\'s retard; the superknock record on DME8FF_R only (#344)', async () => {
+    // the flag never caught between readings (as on the reporter's car), the retard reaching 2.25 deg twice
+    const sk = new Array(344).fill(0); sk[243] = 3;                 // 407F: superknocks over all drives (u32 at byte 240) = 3
+    const vals = Object.assign({}, masterVals, { '4A36': [0], '554C': [0], '407F': sk, '4B14': 2 });
+    const slot = (name) => ({ k: '18:useful:' + name, fav: { addr: 18, useful: name, name } });
+    const names = ['Knocks this drive', 'Superknocks, all drives', 'Superknock injection cuts, rpm range 2, load range 2', 'Knock control retard (mean)'];
+    const app = await liveData({ 0x12: ldUnit(B58, vals) }, { 'screens.json': { screens: [{ layout: 'nums4', slots: names.map(slot) }] } });
+    try {
+        let texts = [];
+        for (const r of [0, 1, 8, 9, 2, 0, 6, 6, 0]) {                // 0.375 deg a step: 3.0 and 2.25 are two knocks
+            vals['554C'] = [r];
+            await sleep(500);
+            texts = await app.draw();
+        }
+        assert.deepStrictEqual(texts.slice(0, 3), ['2', '3', '2'], 'two knocks from the retard, the superknock total 3, a range\'s cuts 2: ' + texts.join(' | '));
+        assert.deepStrictEqual(errorsOf(app), [], 'no errors');
+    } finally { app.stop(); rmTree(app.dir); }
+    // engine units of other types, read with DME8FF_R's catalog as the closest: the same identifiers may mean other things
+    // there. S55: superknock injection cuts (the same counters in its SGBD), not the 407F total, the knock sensor values or
+    // the retard in the knock count; MSD87 (4B10 .. 4B22 are injector duty cycles there): none of them
+    const others = [['0F1EA0', 'S55', true], ['0F1370', 'MSD87', false]];
+    for (const [index, what, cuts] of others) {
+        const vals = Object.assign({}, masterVals, { '407F': sk, '5883': [0, 0, 0, 1], '4A36': [0], '554C': [20], '4B14': 2 });
+        const app = await liveData({ 0x12: ldUnit(index, vals) }, {});
+        try {
+            const all = await app.engineTab();
+            const hit = (all || '').match(/.{0,80}(SUPERKNOCKS, ALL DRIVES|KNOCK SENSOR SIGNAL|KNOCK REFERENCE).{0,80}/i);
+            assert.ok(all && /Knock control retard/i.test(all) && !hit, what + ': none of the DME8FF-only entries: ' + (hit ? hit[0] : (all || '').slice(0, 300)));
+            assert.strictEqual(/Superknock injection cuts, rpm range 2, load range 2/i.test(all), cuts, what + ': superknock injection cuts ' + (cuts ? '' : 'not ') + 'listed');
+            assert.ok(!app.link.asked.some((a) => /22 407F|22 5883|22 4A37/.test(a)), what + ': none of them asked');
+            assert.strictEqual(app.link.asked.some((a) => /22 4B14/.test(a)), cuts, what + ': 4B14 ' + (cuts ? '' : 'not ') + 'asked');
+        } finally { app.stop(); rmTree(app.dir); }
+    }
+});
+
+test('Live Data: an S63TU: superknock injection cuts from both engine units, its own for bank 2 (#344)', async () => {
+    const S63TU = '0F1A10', m = Object.assign({}, masterVals, { '4B14': 2 }), s = Object.assign({}, slaveVals, { '4B14': 5 });
+    const app = await liveData({ 0x12: ldUnit(S63TU, m), 0x13: ldUnit(S63TU, s) }, { 'twin_dme.json': { twin: true, index: S63TU } });
+    try {
+        const all = await app.engineTab();
+        assert.ok(/Superknock injection cuts, rpm range 2, load range 2\n2\b/i.test(all), 'bank 1: ' + (all || '').slice(0, 300));
+        assert.ok(/Bank 2: Superknock \(pre-ignition\)\nSuperknock injection cuts, rpm range 2, load range 2\n5\b/i.test(all), 'bank 2 from 0x13: ' + JSON.stringify(((all || '').match(/Bank 2: Superknock[^]{0,200}/i) || [''])[0]));
+        assert.ok(!/SUPERKNOCKS, ALL DRIVES|KNOCK SENSOR SIGNAL/i.test(all), 'not the DME8FF-only entries');
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
 });

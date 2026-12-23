@@ -29,29 +29,15 @@ const PLAY_MS = MAX_MS;             // one press: at most 30 s, as the strobe
 const FNS = ['high', 'cornL', 'cornR', 'fog', 'indL', 'indR', 'parkL', 'parkR', 'brake', 'reverse', 'rearFog'];
 
 class Lamps extends Strobe {
-    constructor(o) {
-        super(o);
-        this.headKind = null; this.headSides = [];
-    }
-
     /** The headlight units (reads only): which kind answers, as strobe.js find() asks them. */
     async findHeads() {
-        for (const kind of ['flm', 'fle', 'flm2']) {
-            const sides = [];
-            for (const a of SIDES) {
-                const r = await this._probe(a, 0x22, HEAD[kind].read, 3000);
-                if (r && r[0] === 0x62 && r.length >= 3 + (HEAD[kind].stride || 2) * HEAD[kind].n) sides.push(a);
-            }
-            if (sides.length === 2) {
-                this.headKind = kind; this.headSides = sides;
-                this.log.info('lamps: ' + HEAD[kind].name + ' for Stealth');
-                this.emit('change');
-                return kind;
-            }
-        }
         this.headKind = null; this.headSides = [];
+        const kind = await this._headPair(['flm', 'fle', 'flm2']);
+        this.headKind = kind || null;
+        this.headSides = kind ? SIDES : [];
+        if (kind) this.log.info('lamps: ' + HEAD[kind].name + ' for Stealth');
         this.emit('change');
-        return null;
+        return this.headKind;
     }
 
     /** Play a timeline on the body controller's light functions until stop, PLAY_MS, a refusal or allowed() saying no. */
@@ -66,7 +52,7 @@ class Lamps extends Strobe {
         const t0 = this.now(), used = {};
         let end = null, beats = 0;
         try {
-            const r = await this._ask(0x40, 0x10, [0x03]);
+            const r = await this._ask(this.fnAt, 0x10, [0x03]);
             if (!r || r[0] !== 0x50) { end = ['Sequence: the body controller refused the diagnostic session', 'warn']; return; }
             this._say('Sequence on');
             for (let k = 0; k < loops * seq.length && !this._stop; k++) {
@@ -75,6 +61,9 @@ class Lamps extends Strobe {
                 if (this.now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
                 const at = this.now();
                 for (const name of seq[k % seq.length] || []) {
+                    if (this._stop) break;
+                    const blocked = this.allowed(this.running);
+                    if (blocked) { end = ['Sequence stopped: ' + blocked, 'warn']; break; }
                     if (F[name] === undefined) continue;
                     const res = await this._fn(name, ticks);
                     used[name] = true;
@@ -85,14 +74,14 @@ class Lamps extends Strobe {
                 this.beat = k % seq.length;
                 this.emit('beat', this.beat);
                 const left = beatMs - (this.now() - at);
-                if (left > 0) await this.sleep(left);
+                if (!this._stop && left > 0) await this.sleep(left);
             }
             if (!end) end = [this._stop ? 'Sequence stopped' : 'Sequence done', 'dim'];
         } finally {
             for (const name of Object.keys(used)) await this._fn(name, 0);
-            await this._ask(0x40, 0x10, [0x01]);
+            await this._ask(this.fnAt, 0x10, [0x01]);
             this.running = null; this.beat = null;
-            if (beats > 0) this._rest(t0);
+            if (beats > 0 || Object.keys(used).length) this._rest(t0);
             if (!end) end = ['Sequence stopped', 'warn'];
             this.log.info('lamps: ' + end[0] + ' after ' + beats + ' beats');
             this._say(end[0], end[1]);
@@ -151,8 +140,9 @@ function stealthWhy(l) {
 }
 /** Why a sequence cannot play on this car (null: it can). */
 function playWhy(l) {
-    if (!l || !l.kind) return 'no lamp control found yet';
+    if (!l || !l.kind) return (l && l.unverified) || 'no lamp control found yet';
     if (l.kind !== 'fn') return 'a sequence needs the body controller\'s light functions; this car has ' + l.kindName + ' (the Strobe tab\'s light show works there)';
+    if (l.only) return 'not with this car\'s body controller';
     return null;
 }
 

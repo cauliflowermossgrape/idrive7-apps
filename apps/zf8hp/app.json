@@ -8,7 +8,7 @@
       "description": "实验性 ZF 8HP 变速箱监测，显示实时数据、离合器充油适应值、换挡图和温度历史。"
     }
   },
-  "version": "1.5.21",
+  "version": "1.5.23",
   "vendor": "custom",
   "loggingId": "OAA2",
   "iconGlyph": "8HP",

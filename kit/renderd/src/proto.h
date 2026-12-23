@@ -83,6 +83,8 @@ enum {
     X_PIXELS = 0x4d520004,  /* u32 id, u32 n (1..64), (u32 x y w h)*n, then each rect's pixels in turn, rows top-down,
                                packed (w * bytes per pixel per row), the whole padded to 4 */
     X_PALETTE = 0x4d520005, /* u32 id, 256 * 3 bytes RGB: an INDEX8 pixmap's colours, for the whole picture */
+    X_WHEEL = 0x4d520006,   /* u32 on: the steering wheel's menu button and right roller held from the HMI (CAP_WHEEL),
+                               shown or not (menus on the HUD); holds 1.5 s unless repeated, 0 lets go at once */
 };
 
 /* pixmap formats */
@@ -130,6 +132,7 @@ enum {
     CAP_PIXMAP = 8,         /* X_PIXMAP / X_PIXELS / X_PALETTE */
     CAP_VIDEO = 16,         /* MI_VIDEO / MI_DROP_VIDEO / OP_VIDEO */
     CAP_EMBED_ZERO_COPY = 32, /* embed frames are drawn straight into the HMI compositor's GPU buffers (no readback) */
+    CAP_WHEEL = 64,         /* X_WHEEL holds the steering wheel's menu button and roller (the HMI's gate has the wheel part) */
 };
 
 /* draw opcodes, all dialects */

@@ -198,6 +198,47 @@ check('Redline asks for it, Engine Config (its own Powertrain watch) doesn\'t', 
     assert(!/'clusterGear'/.test(la), 'live_adjustments');
 });
 
+// how often the car's values come while it drives, in the log (issue #320: a 330e's screens at about 1 fps)
+check('the values\' rates while driving: logged once a stretch over 10 km/h is measured, arrivals and changes a second', () => {
+    const timers = [], realSet = global.setInterval, realNow = Date.now;
+    let now = 1e9;
+    global.setInterval = (fn, ms) => { const t = { fn, ms, unref() {} }; timers.push(t); return t; };
+    Date.now = () => now;
+    const lines = [], h = {};
+    try {
+        const ctx = {
+            log: { info: (m) => lines.push(m), warn() {}, error() {} }, spec: {}, dataDir: null,
+            settings: { get: (k) => (k === 'demo' ? 'off' : undefined) },
+            signals: { watch: (iface, v, fields) => { Object.assign(h, fields); return Promise.resolve({ available: true }); } },
+        };
+        new Car(ctx, ['rpm', 'speed', 'gear', 'dataGear'], {});
+        const every = (ms) => timers.filter((t) => t.ms === ms);
+        const [rates] = every(20000), [look] = every(1000);
+        assert(rates && look, 'timers');
+        // 20 s at 94 km/h: the rpm 10 times a second (each new), the speed once a second, the display data 20 times (the same)
+        for (let i = 0; i < 200; i++) {
+            now += 100;
+            h.statusEngineSpeed2({ actualValueRPMEngineCrankshaft: 8000 + i * 4 });
+            if (i % 10 === 0) { h.statusCarSpeed2({ speedVehicleCentreOfGravity: 6000 }); look.fn(); }
+            h.functionalLibraryData({ currentGear: 102 }); h.functionalLibraryData({ currentGear: 102 });
+        }
+        rates.fn();
+        const line = lines.find((l) => /^car: values a second while driving/.test(l));
+        assert(line, 'logged: ' + lines.join(' | '));
+        assert(/rpm 10\.0\/s \(10\.0 changed\)/.test(line) && /speed 1\.0\/s \(0\.1 changed\)/.test(line) && /display data 20\.0\/s \(0\.1 changed\)/.test(line), line);
+        // the next stretch: not again before 10 minutes
+        lines.length = 0;
+        for (let i = 0; i < 20; i++) { now += 1000; h.statusCarSpeed2({ speedVehicleCentreOfGravity: 6000 }); look.fn(); }
+        rates.fn();
+        assert(!lines.some((l) => /^car: values/.test(l)), 'not again so soon');
+        // standing (under 10 km/h at a look): not measured
+        now += 11 * 60000;
+        h.statusCarSpeed2({ speedVehicleCentreOfGravity: 0 }); look.fn();
+        rates.fn();
+        assert(!lines.some((l) => /^car: values/.test(l)), 'not while standing');
+    } finally { global.setInterval = realSet; Date.now = realNow; }
+});
+
 fs.rmdirSync(dir, { recursive: true });
 console.log(failed ? 'car gear: ' + failed + ' FAILED' : 'car gear: all ok');
 process.exit(failed ? 1 : 0);

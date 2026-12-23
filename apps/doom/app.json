@@ -8,7 +8,7 @@
       "description": "在 iDrive 上运行 Doom（Freedoom: Phase 1）。支持全分辨率全屏显示和 iDrive 控制器操作。按返回键回到菜单并自动存档。"
     }
   },
-  "version": "1.7.33",
+  "version": "1.7.34",
   "vendor": "custom",
   "loggingId": "OA9F",
   "maxDiskUsage": 104857600,

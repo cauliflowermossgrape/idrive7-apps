@@ -12,6 +12,14 @@
  * optional: bad: [raw values that mean "no data"] (a candidate with one is skipped, e.g. FFFF while
  * the engine is off), map: { raw: text }, lin: [a, b] (shown as a + b * value). Temperatures below
  * -45 °C count as no data (an unset sensor reads -48 or -273).
+ * sgbd: [unit types] = only on these engine units (an identifier whose meaning is checked in those SGBDs alone).
+ * with: [identifiers] = read along with the entry, not shown (the knocks this drive: knock control's retard too), withSgbd:
+ * only on these unit types. sgbd and withSgbd go by the unit's own type (main.js: not the closest catalog it is read with).
+ * count: 'rise' / 'onset' = not the value but what it added up to this drive (trips.js Counts, issue #327): each
+ * increase of a counter (the misfires), each time a flag (knock) is set; from the readings while it is read.
+ * The misfires this drive ask the engine unit's own count first (its misfire monitor, std.js MON: service 06, then
+ * 22 F6xx; trips.js 'cycle', #344): the live counters below only count over a moving window, so misfires between two
+ * readings were missed. An engine unit that answers neither: those counters added up, as before.
  * Engine unit identifiers: DME8FF_R (B58 / B48 / B38, G series); one that isn't there is skipped.
  * only: 'twin' = only on an engine with two engine units (the V8s: kit/twin_dme.js), 'single' = only on one with
  * one. Each unit of a twin-unit engine runs its own bank, and its per-cylinder values (ignition angle,
@@ -27,8 +35,26 @@
 const QUALITY = { 0: '-', 1: 'Low', 2: 'Medium', 3: 'High' };
 /** per-cylinder entries; cyl: the cylinder's number, so an engine with fewer cylinders leaves the others out (main.js) */
 const cyl = (name, dids, extra, first) => dids.map((did, i) => Object.assign({ name: name + ', cylinder ' + ((first || 1) + i), c: [did], cyl: (first || 1) + i }, extra));
+/** this drive's misfires per cylinder: the engine unit's monitor (service 06, then 22 F6xx), else its live counter added up */
+const monCyl = (dids, extra, first) => cyl('Misfires this drive', dids, extra, first).map((it) => {
+    const mid = (0xA1 + it.cyl).toString(16).toUpperCase();
+    return Object.assign(it, { c: ['MON ' + mid, 'F6' + mid].concat(it.c) });
+});
 /** a bank's per-cylinder list: cylinders 1..4 always, 5 and 6 only with one engine unit (on a twin they are bank 2's) */
 const bank = (name, dids, extra) => cyl(name, dids.slice(0, 4), extra).concat(cyl(name, dids.slice(4), Object.assign({ only: 'single' }, extra), 5));
+const MIS = ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32', '4B33', '4B34'];
+// knock sensors (#344): each cylinder's knock signal and the level knock control compares it with (V·ms), and the
+// engine's own superknock (pre-ignition) record. Only on DME8FF_R / DME8FF_L, where BMW's SGBD gives these identifiers
+// these meanings (older engine units use some of the same numbers for other values: MEVD17's 5883 is a reference level)
+const KNOCK_SGBD = ['DME8FF_R', 'DME8FF_L'];
+const KNOCK_SIG = ['5883', '5885', '5886', '5888', '5894', '5895'], KNOCK_REF = ['4A37', '4A38', '4A39', '4A3A', '4A3B', '4A3C'];
+// 407F's field 180, counted from 0 (STAT_TOTAL_CTKRBSSK_WERT, byte 240): superknocks, pre-ignition only, over all driving cycles and cylinders;
+// 4B10 .. 4B22: the injection cuts superknock caused, by engine speed range (1 .. 3) and load range (1 .. 3): the same
+// counters (u16, unscaled, the same order: Bosch iskn1r1 .. iskn3r3) in each SGBD below, a V8's bank 2 unit its own. Not on
+// MSD85 / MSD87 (N63, S63 before TU, N54): there these identifiers are injector duty cycles and charges
+const SUPERKNOCK_SGBD = KNOCK_SGBD.concat(['DME_BX8', 'MEVD1724', 'MEVD1725', 'MEVD172Y', 'N55_ALP', 'S55', 'N63TU_R0', 'N63TU_L0', 'S63TU_R0', 'S63TU_L0']);
+const SUPERKNOCK_CUTS = [['4B10', 1, 1], ['4B11', 1, 2], ['4B12', 1, 3], ['4B13', 2, 1], ['4B14', 2, 2], ['4B15', 2, 3], ['4B20', 3, 1], ['4B21', 3, 2], ['4B22', 3, 3]];
+const superknockCuts = () => SUPERKNOCK_CUTS.map(([did, rpm, load]) => ({ name: 'Superknock injection cuts, rpm range ' + rpm + ', load range ' + load, c: [did], d: 0, sgbd: SUPERKNOCK_SGBD }));
 const IGN = ['4A49', '4A4A', '4A4C', '4A4D', '4A4E', '4A4F'], INJ = ['55B4', '55B5', '55B6', '55B7', '55B8', '55B9'];
 
 const DME = [
@@ -112,14 +138,24 @@ const DME = [
         { name: 'Ignition angle', c: ['59FA', 'OBD 0E'], u: '°', d: 1 },
     ].concat(bank('Ignition angle', IGN, { u: '°', d: 1 }), [
         { name: 'Knock detected', c: ['4A36'], map: { 0: 'no', 1: 'YES' } },
+        { name: 'Knocks this drive', c: ['4A36'], with: ['554C'], withSgbd: KNOCK_SGBD, count: 'onset', d: 0 },
         { name: 'Knock control retard (mean)', c: ['554C'], u: '°', d: 1 },
         { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
-    ], cyl('Misfires', ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32'], { d: 0 }),
-    cyl('Misfires', ['4B33', '4B34'], { d: 0, only: 'twin' }, 7),
+    ], bank('Knock sensor signal', KNOCK_SIG, { d: 2, sgbd: KNOCK_SGBD }),
+    bank('Knock reference level', KNOCK_REF, { d: 2, sgbd: KNOCK_SGBD }),
+    cyl('Misfires', MIS.slice(0, 6), { d: 0 }),
+    cyl('Misfires', MIS.slice(6), { d: 0, only: 'twin' }, 7),
     // every cylinder's misfires on one gauge, side by side (main.js: the entries above this unit has)
     [{ name: 'Misfires, all cylinders', all: 'Misfires, cylinder ', d: 0 }],
+    // the same counters added up over the drive (the counters themselves fall back: they count over a moving window)
+    monCyl(MIS.slice(0, 6), { d: 0, count: 'rise' }),
+    monCyl(MIS.slice(6), { d: 0, count: 'rise', only: 'twin' }, 7),
+    [{ name: 'Misfires this drive, all cylinders', all: 'Misfires this drive, cylinder ', d: 0 }],
     cyl('Rough running', ['4A30', '4A31', '4A32', '4A33', '4A34', '4A35'], { d: 1 }),
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },
+    { group: 'Superknock (pre-ignition)', items: [
+        { name: 'Superknocks, all drives', c: ['407F/180'], d: 0, sgbd: KNOCK_SGBD },
+    ].concat(superknockCuts()) },
     { group: 'VANOS and Valvetronic', items: [
         { name: 'Intake camshaft (VANOS)', c: ['452E'], u: '°', d: 1 },
         { name: 'Intake camshaft target', c: ['452B'], u: '°', d: 1 },
@@ -168,9 +204,12 @@ function BANK2(perBank) {
     return [
         { group: 'Ignition and knock', items: cyl('Ignition angle', IGN.slice(0, n), { u: '°', d: 1 }, n + 1).concat([
             { name: 'Knock detected', c: ['4A36'], map: { 0: 'no', 1: 'YES' } },
+            { name: 'Knocks this drive', c: ['4A36'], with: ['554C'], withSgbd: KNOCK_SGBD, count: 'onset', d: 0 },
             { name: 'Knock control retard (mean)', c: ['554C'], u: '°', d: 1 },
             { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
-        ]) },
+        ], cyl('Knock sensor signal', KNOCK_SIG.slice(0, n), { d: 2, sgbd: KNOCK_SGBD }, n + 1),
+        cyl('Knock reference level', KNOCK_REF.slice(0, n), { d: 2, sgbd: KNOCK_SGBD }, n + 1)) },
+        { group: 'Superknock (pre-ignition)', items: superknockCuts() },
         { group: 'Boost and air', items: [
             { name: 'Charge pressure (absolute)', c: ['4205', '57C1'], u: 'bar', d: 2 },
             { name: 'Boost target (absolute)', c: ['4AB0'], u: 'bar', d: 2 },
@@ -239,4 +278,4 @@ const CONVERT = {
     mV: { V: 0.001 }, cl: { l: 0.01 }, min: { h: 1 / 60 }, s: { h: 1 / 3600 }, '°CA': { '°': 1 }, '°C': { '°': 1 },
 };
 
-module.exports = { 0x12: DME, bySgbd: BY_SGBD, CONVERT, BANK2 };
+module.exports = { 0x12: DME, bySgbd: BY_SGBD, CONVERT, BANK2, KNOCK_SGBD };

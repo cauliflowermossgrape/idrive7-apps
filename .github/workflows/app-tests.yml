@@ -54,6 +54,7 @@ jobs:
           python-version: '3.12'
       - run: python3 kit/tools/build.py live_data --preview-only
       - run: node kit/tools/test_hmi_language.js
+      - run: node kit/tools/test_i18n_switch.js
       - run: node kit/tools/test_runtime.js
       - run: node kit/tools/test_carclock.js
       - run: node kit/tools/test_dids.js
@@ -64,6 +65,7 @@ jobs:
       - run: node kit/tools/test_widget_fixes.js
       - run: node kit/tools/test_warmup.js
       - run: node kit/tools/test_draggy.js
+      - run: node kit/tools/test_dyno.js
       - run: node kit/tools/test_brake_test.js
       - run: node kit/tools/test_gforce.js
       - run: node kit/tools/test_gforce_recorder.js
@@ -73,6 +75,7 @@ jobs:
       - run: node kit/tools/test_service_engine.js
       - run: node kit/tools/test_service_more.js
       - run: node kit/tools/test_car_vitals.js
+      - run: node kit/tools/test_car_vitals_tpms.js
       - run: node kit/tools/test_blend.js
       - run: node kit/tools/test_car_gear.js
       - run: node kit/tools/test_dtc_idle.js
@@ -86,6 +89,7 @@ jobs:
       - run: node kit/tools/test_vitals_program.js
       - run: node kit/tools/test_twin_dme.js
       - run: node kit/tools/test_redline_hud.js
+      - run: node kit/tools/test_redline_m_mode.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
       - run: node kit/tools/test_redline_navlog.js
@@ -110,6 +114,7 @@ jobs:
       - run: node kit/tools/test_coldstarts.js
       - run: node kit/tools/test_drivelog.js
       - run: node kit/tools/test_wheelspin.js
+      - run: node kit/tools/test_wheel.js
       - run: node kit/tools/test_ambient_others.js
       - run: node kit/tools/test_ambient_strobe.js
       - run: node kit/tools/test_ambient_lamps.js
@@ -153,6 +158,8 @@ jobs:
       - run: node kit/tools/test_signals_poll.js
       - run: node kit/tools/test_redline_dmegear.js
       - run: node kit/tools/test_redline_hud.js
+      - run: node kit/tools/test_redline_m_mode.js
+      - run: node kit/tools/test_i18n_switch.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
       - run: node kit/tools/test_redline_navlog.js
@@ -163,6 +170,7 @@ jobs:
       - run: node kit/tools/test_ambient_rgb.js
       - run: node kit/tools/test_coldstarts.js
       - run: node kit/tools/test_wheelspin.js
+      - run: node kit/tools/test_wheel.js
       - run: node kit/tools/test_fastkw.js
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js

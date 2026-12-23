@@ -8,7 +8,7 @@
       "description": "记录从 100 或 200 km/h 制动至停车的距离、峰值减速度，并跟踪制动衰退。"
     }
   },
-  "version": "1.5.34",
+  "version": "1.5.35",
   "vendor": "custom",
   "loggingId": "OA99",
   "iconGlyph": "brake",

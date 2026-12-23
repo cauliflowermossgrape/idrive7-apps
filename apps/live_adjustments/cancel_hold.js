@@ -1,7 +1,9 @@
 'use strict';
 /*
- * cancel_hold.js - EXPERIMENTAL, ships Off (setting "xDrive: Cancel hold 4 s"): HOLD the cruise
- * control's Cancel key 4 s -> xDrive off; hold it again -> back on (where "xDrive on" is offered).
+ * cancel_hold.js - EXPERIMENTAL, ships Off (setting "Steering wheel: hold Cancel"): HOLD the cruise
+ * control's Cancel key 4 s (or 2 or 3, its own setting) -> xDrive off; hold it again -> back on (where "xDrive on" is offered).
+ * Or (the setting's "flap", #342) the exhaust flap: Open, and back to what was chosen before. That one runs with the
+ * ignition on, driving too (flapWindow): it only reads the BDC, and the flap's own command is the app's usual one.
  * The switch runs through XDriveControl.triggerToggle(), which enforces the SAME gate (Stationary: speed < 0.5, the
  * "xDrive control" setting, a live diagnostic link), so this never fires while the car moves.
  *
@@ -19,12 +21,12 @@
  * ignition off nothing is sent, so the car's network is never kept awake by it.
  *
  * On E4B4 the Cancel byte is known. On D081 (or if E4B4's byte is not the one on a wheel) the key
- * is LEARNED once: Settings -> "xDrive: Cancel hold 4 s" -> Learn, then hold Cancel ~3 s and
+ * is LEARNED once: Settings -> "Steering wheel: hold Cancel" -> Learn, then hold Cancel ~3 s and
  * release. The fields that changed while held AND went back on release become the key's signature
  * (a field that stays set after release is a latch, not the key, and is left out). Every change of
  * the BDC's bytes is logged ("wheel E4B4 ..."), so the log shows what each key does.
  *
- * Only the 4 s hold is used: a short press can fall between two polls.
+ * Only the hold is used: a short press can fall between two polls.
  */
 const BDC = 0x40;
 const DIDS = [0xD081, 0xE4B4];         // BDC_G11 LENKRAD_MFL, BDC_G05 LENKRAD_MFL_TASTEN
@@ -33,12 +35,13 @@ const DIDS = [0xD081, 0xE4B4];         // BDC_G11 LENKRAD_MFL, BDC_G05 LENKRAD_M
 const KNOWN = { 0xE4B4: [[5, 0x01]] };  // STAT_FGR_OFF = 01 (pressed); STAT_FGR_LIM would be [15, 01]
 const DID_SGBD_INDEX = 0xF150;
 const POLL_MS = 250;
-const HOLD_MS = 4000;                  // hold the key this long -> fire (xDrive off / back on)
+const HOLD_MS = 4000;                  // hold the key this long -> fire (xDrive off / back on), unless the setting says 2 or 3 s
+const HOLDS = ['2', '3', '4'];         // seconds (setting xdriveWheelHold, #342: the first read of the key can come a second late)
 const LEARN_HOLD_MS = 1500;            // learn: the same change held this long is the candidate
 const LEARN_RELEASE_MS = 20000;        // learn: ...and some of it must go back within this
 const REARM_MS = 3000;                 // ignore holds for this long after a fire
 const WAKE_MS = 10000;                 // retry a BDC that stopped answering (ignition off, asleep)
-const SETTING = 'xdriveWheel';         // off | learn | on
+const SETTING = 'xdriveWheel';         // off | learn | on (xDrive) | flap (the exhaust flap, #342)
 const SIGNATURE = 'xdriveWheelKey';      // learned "E4B4:index=value,..." (hex values; no prefix = D081), kept in settings.json
 
 const hx = (b) => ('0' + (b & 0xFF).toString(16)).slice(-2).toUpperCase();
@@ -61,7 +64,7 @@ const formatSignature = (sig) => sig.map((p) => p[0] + '=' + hx(p[1])).join(',')
 
 class CancelHold {
     /** opts: { fire: () => Promise, armed: () => bool (xDrive control on), window: () => bool (ignition on and
-     *  stationary), now?, link? (ReadOnlyDiag-like), setTimer? } */
+     *  stationary), quiet?: () => bool (skip this poll), now?, link? (ReadOnlyDiag-like), setTimer? } */
     constructor(ctx, opts) {
         this.ctx = ctx;
         this.log = ctx.log;
@@ -69,6 +72,10 @@ class CancelHold {
         this.fire = opts.fire;
         this.armed = opts.armed || (() => true);
         this.window = opts.window || (() => true);
+        // the exhaust flap's shortcut (#342): its action, and when it is read (the ignition on, at any speed)
+        this.fireFlap = opts.fireFlap || (() => null);
+        this.flapWindow = opts.flapWindow || this.window;
+        this.quiet = opts.quiet || (() => false);   // another request of this app is out: skip this poll
         this.paused = false;            // the setting is on but the ignition is off or the car moves
         this.now = opts.now || (() => Date.now());
         this.link = opts.link || null;
@@ -88,7 +95,11 @@ class CancelHold {
         this.note = null;
     }
 
-    get mode() { const m = this.settings && this.settings.get(SETTING); return m === 'learn' || m === 'on' ? m : 'off'; }
+    get mode() { const m = this.settings && this.settings.get(SETTING); return m === 'learn' || m === 'on' || m === 'flap' ? m : 'off'; }
+    /** what the hold does: 'xDrive off / on' or 'exhaust flap open / back' */
+    get action() { return this.mode === 'flap' ? 'exhaust flap open / back' : 'xDrive off / on'; }
+    /** how long the key has to be held, ms */
+    get holdMs() { const s = String(this.settings && this.settings.get('xdriveWheelHold')); return HOLDS.indexOf(s) >= 0 ? Number(s) * 1000 : HOLD_MS; }
     get did() { return DIDS[this.didAt]; }
     /** The key's signature for the DID in use: learned for it, else the documented one (E4B4). */
     get signature() {
@@ -99,11 +110,11 @@ class CancelHold {
     /** Poll only when it can matter: learning, or the gesture on with xDrive control on; and only with the
      *  ignition on and the car stationary. */
     active() {
-        const wanted = this.mode === 'learn' || (this.mode === 'on' && this.armed());
-        const open = wanted && !!this.window();
+        const wanted = this.mode === 'learn' || this.mode === 'flap' || (this.mode === 'on' && this.armed());
+        const open = wanted && !!(this.mode === 'flap' ? this.flapWindow() : this.window());
         if (wanted && !open !== this.paused) {
             this.paused = !open;
-            this.log.info('wheel: ' + (this.paused ? 'paused (ignition off or moving)' : 'polling the BDC'));
+            this.log.info('wheel: ' + (this.paused ? (this.mode === 'flap' ? 'paused (ignition off)' : 'paused (ignition off or moving)') : 'polling the BDC'));
             if (this.paused) { this.downAt = 0; this.learn = null; }
         }
         if (!wanted) this.paused = false;
@@ -135,7 +146,7 @@ class CancelHold {
 
     /** One 22 D0 81 to the BDC; the reply drives learning and the hold. */
     async poll() {
-        if (this.polling || this.supported === false || !this.active()) return;
+        if (this.polling || this.supported === false || !this.active() || this.quiet()) return;
         this.polling = true;
         try {
             const link = await this._link();
@@ -173,7 +184,7 @@ class CancelHold {
         this.bytes = bytes;
         if (!this.idle) { this.idle = bytes.slice(); this.log.info('wheel: idle ' + name + ' ' + hexOf(bytes)); return; }
         if (this.mode === 'learn') this._learn(bytes, now);
-        else if (this.mode === 'on') this._hold(bytes, now);
+        else if (this.mode === 'on' || this.mode === 'flap') this._hold(bytes, now);
     }
 
     _diff(bytes) { const out = []; bytes.forEach((b, i) => { if (b !== this.idle[i]) out.push([i, b]); }); return out; }
@@ -194,8 +205,9 @@ class CancelHold {
             const latched = L.candidate.filter((p) => back.indexOf(p) < 0);
             this.log.info('wheel: learned Cancel = ' + formatSignature(back) + (latched.length ? ' (latched, left out: ' + formatSignature(latched) + ')' : ''));
             this.settings.set(SIGNATURE, didHex(this.did) + ':' + formatSignature(back));
-            this.settings.set(SETTING, 'on');                     // resets learn / idle through onChange
-            this.note = 'Cancel learned · hold Cancel 4 s: xDrive off / on';
+            // (to the xDrive switch with xDrive on, else to the exhaust flap's shortcut)
+            this.settings.set(SETTING, this.armed() ? 'on' : 'flap');   // resets learn / idle through onChange
+            this.note = 'Cancel learned · hold Cancel ' + this.holdMs / 1000 + ' s: ' + this.action;
         } else if (now - L.heldAt >= LEARN_RELEASE_MS) {
             this.log.warn('wheel: learn failed - ' + L.key + ' did not go back after release (a latch, not the button)');
             this.learn = null;
@@ -209,11 +221,12 @@ class CancelHold {
         if (!down) { this.downAt = 0; return; }
         if (!this.downAt) { this.downAt = now; this.log.info('wheel: Cancel down'); }
         if (now < this.blockedUntil || this.firedFor === this.downAt) return;
-        if (now - this.downAt >= HOLD_MS) {
+        if (now - this.downAt >= this.holdMs) {
             this.firedFor = this.downAt;
             this.blockedUntil = now + REARM_MS;
-            this.log.info('wheel: Cancel held ' + (now - this.downAt) + ' ms -> xDrive off / on');
-            Promise.resolve().then(() => this.fire()).catch((e) => this.log.error('wheel fire', e));
+            this.log.info('wheel: Cancel held ' + (now - this.downAt) + ' ms -> ' + this.action);
+            const fire = this.mode === 'flap' ? this.fireFlap : this.fire;
+            Promise.resolve().then(() => fire()).catch((e) => this.log.error('wheel fire', e));
         }
     }
 
@@ -226,14 +239,14 @@ class CancelHold {
         let text;
         if (this.supported === false) text = this.note;
         else if (this.mode === 'off') text = 'Cancel gesture off (Settings)';
-        else if (this.paused) text = 'Cancel hold waits for: ignition on, car stationary';
+        else if (this.paused) text = this.mode === 'flap' ? 'Cancel hold waits for: ignition on' : 'Cancel hold waits for: ignition on, car stationary';
         else if (this.mode === 'learn') text = this.note || 'Learn: hold Cancel about 3 s, then release';
         else if (this.supported === null) text = 'Looking for the steering-wheel buttons in the BDC...';
-        else if (!sig) text = 'Cancel not learned yet · Settings > xDrive: Cancel hold 4 s > Learn';
-        else if (this.downAt) text = 'Cancel held ' + Math.min(HOLD_MS / 1000, Math.floor((this.now() - this.downAt) / 1000)) + ' / ' + (HOLD_MS / 1000) + ' s';
-        else text = this.note || 'Hold Cancel 4 s: xDrive off / back on';
+        else if (!sig) text = 'Cancel not learned yet · Settings > Steering wheel: hold Cancel > Learn';
+        else if (this.downAt) text = 'Cancel held ' + Math.min(this.holdMs / 1000, Math.floor((this.now() - this.downAt) / 1000)) + ' / ' + (this.holdMs / 1000) + ' s';
+        else text = this.note || (this.mode === 'flap' ? 'Hold Cancel ' + this.holdMs / 1000 + ' s: exhaust flap open / back' : 'Hold Cancel ' + this.holdMs / 1000 + ' s: xDrive off / back on');
         return { mode: this.mode, learned: !!sig, text, bdc: this.bdcIndex, did: didHex(this.did), raw: this.bytes ? hexOf(this.bytes) : null };
     }
 }
 
-module.exports = { CancelHold, parseSignature, parseStored, formatSignature, HOLD_MS, POLL_MS, DIDS };
+module.exports = { CancelHold, parseSignature, parseStored, formatSignature, HOLD_MS, HOLDS, POLL_MS, DIDS };

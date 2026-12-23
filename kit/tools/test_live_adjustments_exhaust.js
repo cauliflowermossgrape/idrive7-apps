@@ -72,6 +72,30 @@ async function autoTests() {
         const x = auto({ hold: 'off' }); await x.a.driveMode(1); await x.a.driveMode(4); await x.a.driveMode(7);
         assert.deepStrictEqual(x.sent, ['OPEN', 'OEM', 'CLOSED']);
     });
+    await t('hold every 5 s on "fast" (#342), 15 s on "on"', async () => {
+        const f = auto({ hold: 'fast', driveLink: 'off' });
+        assert.strictEqual(f.a.holdMs, 5000);
+        await f.a.press('OPEN');
+        assert(f.a.nextAt - Date.now() > 4800 && f.a.nextAt - Date.now() <= 5000, 'next resend in ' + (f.a.nextAt - Date.now()) + ' ms');
+        f.a._stop();
+        const n = new AutoFlap({ controller: { armedSetting: true, async setMode() { return {}; } }, get: (k) => ({ hold: 'on' })[k], log: quiet });
+        assert.strictEqual(n.holdMs, 15000);
+    });
+    await t('the steering wheel shortcut (#342): Open, then back to what was chosen', async () => {
+        const x = auto({ hold: 'off', driveLink: 'off' });
+        await x.a.press('CLOSED'); await x.a.toggle();
+        assert.strictEqual(x.a.desired, 'OPEN');
+        await x.a.toggle();
+        assert.strictEqual(x.a.desired, 'CLOSED');
+        const d = auto({ hold: 'off' }); await d.a.driveMode(7);
+        await d.a.toggle();
+        assert(d.a.desired === 'OPEN' && d.s.driveLink === 'off', 'open, Drive mode left');
+        await d.a.toggle();
+        assert(d.s.driveLink === 'on' && d.a.desired === 'CLOSED', 'back to Drive mode (Eco Pro: Close)');
+        const o = auto({ hold: 'off', driveLink: 'off' }); await o.a.press('OPEN'); await o.a.toggle();
+        assert.strictEqual(o.a.desired, 'OEM', 'open already: back to OEM');
+        assert.deepStrictEqual(x.sent, ['CLOSED', 'OPEN', 'CLOSED']);
+    });
     await t('same driving mode again sends nothing', async () => {
         const x = auto({ hold: 'off' }); await x.a.driveMode(1); await x.a.driveMode(1); assert.deepStrictEqual(x.sent, ['OPEN']);
     });
@@ -397,7 +421,7 @@ async function specTests() {
     const S = {};
     spec.settings.forEach((s) => { S[s.key] = s; });
     await t('app.json: Engine Config\'s settings kept (names, defaults, Disarmed), Hold and the Close limit after the arm switch', async () => {
-        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['arm', 'hold', 'closeLimit', 'tuner', 'mapPin', 'mapPinCode', 'xdrive', 'xdriveWheel', 'theme', 'layout', 'renderer', 'demo']);
+        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['arm', 'hold', 'closeLimit', 'tuner', 'mapPin', 'mapPinCode', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'theme', 'layout', 'renderer', 'demo']);
         assert.deepStrictEqual([S.arm.label, S.arm.default, S.tuner.default, S.xdrive.default, S.xdriveWheel.default], ['Exhaust Flap', 'off', 'off', 'off', 'off']);
         assert.deepStrictEqual([S.hold.default, S.closeLimit.default], ['on', '4000']);
         assert.ok(!S.driveLink, 'Drive mode is saved with the settings but not shown in the menu');

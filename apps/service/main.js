@@ -124,7 +124,8 @@ const CBS_SOURCES = [
 const CBS_REFRESH_MS = 60000;
 // the engine unit's wear values (DME8FF_R: B58 / B48 / B38), as Live Data reads them (apps/live_data/useful.js
 // "Oil", "Wear and service"; layouts from its builtin DME8FF_R catalog); kit/dids.js candidates, first that answers
-const ENGINE_REFRESH_MS = 60000;
+// read again this often while the Engine page shows (setting engineRefreshS, 1 to 60 s)
+const ENGINE_REFRESH_S = [1, 60];
 // (the identifiers of both units of a twin-unit engine are the master's, its SGBD pair's)
 const ENGINE = {
     oilHours: [{ did: '411A', bytes: 2, at: 0, factor: 1 / 512, min: 0, max: 120 }],          // oil life left by engine hours, %
@@ -607,8 +608,12 @@ mgu.run({
             log.info('engine unit: SGBD index ' + index + (engine.twin ? ' (two engine units: bank 2 at 0x13)' : ''));
             return DDE_INDEXES.indexOf(index) >= 0 ? 'diesel' : 'petrol';
         }
+        const engineRefreshMs = () => {
+            const v = Number(settings.get('engineRefreshS'));
+            return 1000 * (v >= ENGINE_REFRESH_S[0] && v <= ENGINE_REFRESH_S[1] ? v : ENGINE_REFRESH_S[1]);
+        };
         async function readEngine(force) {
-            if (engine.busy || useDemo() || (!force && engine.at && Date.now() - engine.at < ENGINE_REFRESH_MS)) return;
+            if (engine.busy || useDemo() || (!force && engine.at && Date.now() - engine.at < engineRefreshMs())) return;
             engine.busy = true; changed();
             try {
                 const d = await readLink();
@@ -616,11 +621,13 @@ mgu.run({
                 engineReader = engineReader || new DidReader(d, { ecu: 0x12 });
                 if (!engine.kind) engine.kind = await engineKind(d);
                 const set = engine.kind === 'diesel' ? DIESEL : ENGINE;
-                engine.values = {};
-                for (const k of Object.keys(set)) engine.values[k] = await engineReader.value(k, set[k]);
+                // read whole before shown: the last values stay on the page while the next read runs
+                const got = {};
+                for (const k of Object.keys(set)) got[k] = await engineReader.value(k, set[k]);
                 // bank 2's particulate filter on a twin-unit engine: the second unit's soot
-                if (engine.twin && set === ENGINE) engine.values.soot2 = await engineReader.value('soot2', ENGINE.soot.map((c) => Object.assign({}, c, { ecu: TwinDme.SLAVE })));
-                engine.error = Object.keys(set).some((k) => engine.values[k] !== null) ? '' : 'the engine unit has none of these values';
+                if (engine.twin && set === ENGINE) got.soot2 = await engineReader.value('soot2', ENGINE.soot.map((c) => Object.assign({}, c, { ecu: TwinDme.SLAVE })));
+                engine.values = got;
+                engine.error = Object.keys(set).some((k) => got[k] !== null) ? '' : 'the engine unit has none of these values';
             } catch (e) {
                 engine.error = String(e.message || e);
             }
@@ -720,7 +727,7 @@ mgu.run({
                 [['Load (adapted)', num(v.opfLoad, 3)], ['Ash (adapted)', num(v.opfAsh, 3)]])
                 .forEach((r, i) => row(1088, 464, 136 + i * (two ? Math.round(step * 0.78) : step), r[0], r[1]));
             const at = engine.at ? new Date(engine.at).toTimeString().slice(0, 5) : '';
-            const note = useDemo() ? '' : engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
+            const note = useDemo() ? '' : engine.busy && !engine.at ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
                 : engine.at ? (two ? 'From the engine unit' + '  ·  ' + at : 'From the engine unit (B58 / B48 / B38), read ' + at) : 'Not read yet';
             cv.text(fit(cv, note, 20, 1500), 48, 496 + ex, 20, engine.error ? t.warn : t.dim);
         }
@@ -832,6 +839,7 @@ mgu.run({
             }
             if (shownNow && settings.get('demo') !== 'on' && !scanBusy && !reset
                 && (scanAt === null || Date.now() - scanAt >= CBS_REFRESH_MS)) refreshCbs();
+            if (pageName() === 'Engine') readEngine(false);
             if (!force && drawn === version) return;
             drawn = version;
             const t = ctx.theme();
@@ -839,7 +847,6 @@ mgu.run({
             const its = rows();
             sel = Math.min(sel, Math.max(0, its.length - 1));
             page = Math.min(page, pages().length - 1);
-            if (pageName() === 'Engine') readEngine(false);
             volt.want(voltWanted());
             if (pageName() === 'Service') drawMain(cv, t, its); else if (pageName() === 'Engine') drawEngine(cv, t);
             else if (more.has(pageName())) more.draw(cv, t, pageName()); else drawDiag(cv, t);

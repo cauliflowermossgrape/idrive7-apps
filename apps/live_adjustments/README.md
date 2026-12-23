@@ -33,7 +33,7 @@ What the flap should do is `auto.js`; every command still goes through `controll
 
 | Setting | Default | |
 |---|---|---|
-| Hold Open / Close | On | the DME lets a tester's command go after ~20 s: On sends Open / Close again every 15 s (armed only); Off lets the car take over |
+| Hold Open / Close | On | the DME lets a tester's command go after ~20 s: On sends Open / Close again every 15 s, or every 5 s (so the flap opens again sooner after the engine starts on its own strategy, issue #342) (armed only); Off lets the car take over |
 | Close: hand back above | 4,000 rpm | 2,500 – 5,500 rpm or Never: Close is paused (OEM sent, the DME opens the flap as it needs) while the live engine speed is above it, and resumed 500 rpm below it. Open and OEM are never paused |
 
 **No engine speed** (armed, a Close limit set, no live engine speed for 5 s): a manual Close
@@ -161,9 +161,19 @@ running, `2E DB E1 01` restores AWD at once, front torque −1.75 Nm after / 433
 persists after an engine start in the same ignition cycle. **Not established:** physical clutch
 state, ABS / stability control in motion, other DSC variants, prolonged use. Use at your own risk.
 
+### The exhaust flap by the steering wheel (experimental)
+
+Setting *Steering wheel: hold Cancel* → *Exhaust flap* (ships **Off**, issue #342). Holding the cruise
+control's **Cancel** key for 4 s (or 2 or 3 s: *Steering wheel: how long Cancel is held*) opens the flap; holding it again goes back to what was chosen before
+(Close, OEM or Drive mode; OEM when it was open already). It is the same as pressing the tab's buttons, so
+*Exhaust Flap* has to be **Armed** for the real valve and Stop all still wins. The keys are read the same way as
+for xDrive (below), but with the ignition on at any speed, xDrive on or off: only reads go to the BDC, and the
+flap's command is the app's usual one. The Exhaust Flap tab shows its state in the top left corner. A Cancel
+hold while the cruise control runs also cancels the cruise control, as it always does.
+
 ### xDrive by the steering wheel (experimental)
 
-Setting *xDrive: Cancel hold 4 s* (ships **Off**; only with *xDrive (experimental)* on). Holding the
+Setting *Steering wheel: hold Cancel* → *xDrive* (ships **Off**; only with *xDrive (experimental)* on). Holding the
 cruise control's **Cancel** key for 4 s while stationary switches xDrive off; holding it again
 switches it back on (only where *xDrive on* is offered). It is the same request as the tab's
 buttons - one hold stands for both presses - and the same gate, so nothing is sent while moving.

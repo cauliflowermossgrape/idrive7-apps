@@ -38,6 +38,7 @@ struct cfg {
     int touch_area[4];          /* where apps may claim; w 0: by screen size */
     char controller_gate[128];  /* the HMI controller gate's file (upstream inputgate) */
     char controller_lib[64];    /* its library name, looked for in the HMI's maps */
+    char wheel_gate[128];       /* the same library's steering-wheel gate file (X_WHEEL) */
     char record_dir[128];       /* debug: each connection's incoming bytes to <dir>/<app>-<pid>-<n>.bin */
     int verbose;
 };

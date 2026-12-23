@@ -16,6 +16,38 @@ coded, reset or actuated.
 | **Units** | *Scan units* asks every control unit at once for its type (UDS `22 F1 50`). A unit's page has its identification (VIN, part, hardware and software numbers: ISO 14229 `22 F1xx`), the engine unit's also the OBD-II data it supports (SAE J1979 service 01 and 09), and every identifier its catalog lists except the curated built-in battery/converter values reserved for Energy. Full local catalogs retain their normal unit-page and *Read all* behavior. *Read all* asks each one once and keeps what answered in `data/scan-<address>.json`. |
 | **Hunter** | A developer tab, shown only with *Settings > Advanced settings > Signal Hunter tab (developer)*: which value moves when you do something in the car. *Mark before*, then open a door, switch the A/C or press a button, and *What changed* lists every value the car sent differently since, before and now, with how often and a trace. *Live* shows what is moving right now, *Found* the values you labelled (*Label it*, the label chosen in Settings), *Playback* a saved window (*Save window*: by default 20 s before and 10 s after) step by step, *How it works* the same in words. It listens, read only, to every status field the apps in this repo declare (`hunter_fields.js`, written by `kit/tools/gen_signal_hunter.js`): what the car already sends the head unit, not raw CAN. Nothing is sent to the car. It listens only while the setting is on and a Hunter page is on screen (never in the background or for the widget); labels and windows are kept in `data/hunter/`. Noise (values that flap in the first 10 quiet seconds, counters, checksums and clocks by name) is learned and hidden. |
 
+**This drive's misfires and knocks** (issues #327, #344). *Misfires this drive* (per cylinder, and all
+cylinders on one gauge) first asks the engine unit's own count: its OBD misfire monitor per cylinder
+(service 06, monitor A2 = cylinder 1 .., test 0C = this driving cycle; or the same as UDS `22 F6A2` ..),
+which the engine unit keeps since the engine was started, the way M Vitals reads it. The first reading of
+a drive is that drive's so far, and each rise after it is added. An engine unit that answers neither
+falls back to its live misfire counters, which count over a moving window (they rise and fall back):
+every rise between two readings is added (a fall adds nothing), so misfires that come and go between two
+readings are missed. *Knocks this drive* (Engine unit: Ignition and knock, also on the Engine page) adds
+up every knock the same way Redline's knock warning sees one: *Knock detected* going from *no* to *YES*,
+or knock control pulling the ignition 2.25° or more (*Knock control retard (mean)*, identifier 554C, read
+along with it, on the DME8FF engine units: B58, S58 and their V8 pairs). Each start of either counts once.
+The flag is only set for a moment and is seldom caught between two readings, the retard stays a while
+(before 1.2.22 only the flag counted, so Redline could warn while this stayed at 0). The app keeps these totals itself from the readings it takes anyway, so they
+only cover the time the values were being read (on the Engine page, a gauge on screen or the widget):
+nothing is read for them in the background. A knock that comes and goes between two readings is still
+missed; the totals are a lower bound.
+
+**Knock sensors and superknock** (issue #344, read only; each value only on the engine units whose BMW
+SGBD gives its identifier that meaning, since older engine units use some of the same numbers for other
+values). Ignition and knock also has each cylinder's *Knock sensor signal* and the *Knock reference level*
+knock control compares it with (V·ms, identifiers 5883 .. 5895 and 4A37 .. 4A3C; DME8FF engine units: B58,
+S58 and the G-series S63 / S68). *Superknock (pre-ignition)* has how often superknock made the engine cut
+injection, by engine speed range and load range (4B10 .. 4B22, ranges 1 .. 3), on the engine units
+DME8FF_R / DME8FF_L, DME_BX8 (B48, B46), MEVD1724, MEVD1725, MEVD172Y, N55_ALP, S55, N63TU and S63TU; a
+V8's bank 2 from its own engine unit. Not on MSD85 / MSD87 (N63, S63 before TU) or MEVD172, where these
+identifiers are injector values or not there. The DME8FF units also give their count of superknocks over all drives and cylinders (identifier
+407F, its total). These are the engine unit's own counters: nothing is reset. A new drive
+starts them at 0: the trip computer's next trip (a stop to refuel is the same drive), or with the trip
+computer off, each time the car is switched on. *Reset drive totals* on the Engine page (where the
+lists are paged: *Browse*, then press on one of the totals) starts them again. They are the app's own
+numbers: nothing in the car is reset, and they are not kept when the head unit sleeps.
+
 The **home-screen widget** shows the screen *Settings > Home-screen widget shows* names: the big
 widget as a picture of its gauges, the small one as text lines.
 

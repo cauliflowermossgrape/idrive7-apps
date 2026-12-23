@@ -125,12 +125,13 @@ Client to daemon:
 | 0x4d520003 | X_PIXMAP | u32 id, w, h (1..2048), format (1 premultiplied RGBA, 2 RGBA shown opaque, 3 INDEX8), filter (0 nearest, 1 linear): an image written in regions, drawn with op 18 |
 | 0x4d520004 | X_PIXELS | u32 id, n (1..64), n × u32 x, y, w, h, then each rect's pixels in turn, rows top-down, packed (w × 1 or 4 bytes a row) |
 | 0x4d520005 | X_PALETTE | u32 id, 768 bytes RGB: an INDEX8 pixmap's colours, for the whole picture from now on |
+| 0x4d520006 | X_WHEEL | u32 on: the steering wheel's menu button and right roller held from the HMI (cap 64), shown or not (a menu on the HUD); holds 1.5 s unless repeated, 0 lets go at once |
 
 Daemon to client:
 
 | Type | Name | Payload |
 |---|---|---|
-| 0x4d520101 | X_READY | u32 version (1), modes (bit 0 layer, bit 1 embed: offered now), caps (1 touch routing, 2 controller gate loaded in the HMI and its event socket ours or free, 4 front gate, 8 pixmaps, 16 video, 32 embed frames drawn zero-copy), i32 embed box x, y, w, h (0 when no embed), i32 app area x, y, w, h, u32 largest pixmap side, refresh mHz |
+| 0x4d520101 | X_READY | u32 version (1), modes (bit 0 layer, bit 1 embed: offered now), caps (1 touch routing, 2 controller gate loaded in the HMI and its event socket ours or free, 4 front gate, 8 pixmaps, 16 video, 32 embed frames drawn zero-copy, 64 the HMI's gate has the steering-wheel part: X_WHEEL works), i32 embed box x, y, w, h (0 when no embed), i32 app area x, y, w, h, u32 largest pixmap side, refresh mHz |
 | 0x4d520102 | X_STATE | u32 mode, on screen, in front (the HMI shows the app's screen); sent whenever one changes |
 | 0x4d520103 | X_CCU | as upstream's CCU |
 
@@ -230,6 +231,12 @@ nothing leaves them as they would be without it.
   is bound only while an app grabs, and is upstream's renderer's when that one
   holds it. Without the gate the HMI keeps the controller; apps read FrontCCU
   over SOME/IP themselves and keep their RHMI focus proxies.
+- **Steering wheel**: X_WHEEL keeps `/run/mgu-renderd/wheelgate` fresh while
+  a connected app repeats it, shown or not; the gate (1.3.0) then keeps the
+  wheel's menu button and right roller (SteeringWheelPushButton 0x8005, 0x8007,
+  0x8008) from the HMI, so the car's own list stays shut. Nothing is forwarded:
+  apps read the wheel over SOME/IP. Cap 64 only when the HMI's gate library
+  carries `mgu-inputgate-wheel:`.
 
 ## Draw ops
 

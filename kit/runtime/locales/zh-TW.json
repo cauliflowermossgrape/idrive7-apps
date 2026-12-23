@@ -1632,6 +1632,7 @@
   "Drive mode": "駕駛模式",
   "Hold Open / Close": "保持開啟/關閉",
   "On · sent again every 15 s": "開啟：每 15 秒重新傳送",
+  "On · sent again every 5 s (open sooner after start)": "開啟：每 5 秒重新傳送（啟動後更快開啟）",
   "Off · the car takes over after ~20 s": "關閉：約 20 秒後由車輛控制",
   "Close: hand back above": "關閉解除轉速",
   "Never (not recommended)": "從不（不建議）",

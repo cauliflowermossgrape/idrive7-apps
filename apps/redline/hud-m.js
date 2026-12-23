@@ -617,8 +617,10 @@ function drawRamp(cv, f, layer, h) {
     if (!fg) return;
     // the gear's foot level with the 0's (the 0 is 8 px under the climb's start, 10 tall), the line under it, then the
     // first readout under the line. Any gear font sits on that foot (a text font on its baseline), so none touches the line
-    const gx = 113, foot = RP.y0 + 18 + dn, gy = foot - 27, ln = foot + 5, items = (f.readouts || []).filter((it) => !it.bar);
-    if (f.chip) ring(cv, gx, gy + 16, 20, 50, f.chip, h.P);
+    // (the readouts in a place of their own, #325: none here, nor the shift grade, which shows in their box)
+    const apart = !!o.roApart, chip = apart ? null : f.chip;
+    const gx = 113, foot = RP.y0 + 18 + dn, gy = foot - 27, ln = foot + 5, items = apart ? [] : (f.readouts || []).filter((it) => !it.bar);
+    if (chip) ring(cv, gx, gy + 16, 20, 50, chip, h.P);
     // readouts 2-4: a list on the right, label left and value right
     [1, 2, 3].forEach((i, k) => { if (items[i]) small(cv, 262, 68 + dn + k * 21, items[i], h.P, o, RC.text, 'row', 132); });
     const gearC = cue.limiter && f.blink ? RC.red : RC.text;
@@ -628,9 +630,9 @@ function drawRamp(cv, f, layer, h) {
     }
     if (f.mode && o.gear) cv.text(f.mode, gx + 22, gy + 11, 14, withAlpha(RC.text, 0.85), { font: 'bold' });
     // the line parts the gear from what's under it: only with both (Gear off, or nothing under it: no line)
-    if (o.gear && (f.chip || items[0])) cv.fillRect(gx - 50, ln, 84, 1.6, RC.text);
+    if (o.gear && (chip || items[0])) cv.fillRect(gx - 50, ln, 84, 1.6, RC.text);
     h.drawDown(cv, gx + 58, gy + 6, f.down || 0, 1, h.P.arrow);
-    if (f.chip) grade(cv, gx, ln + 25, f.chip, h.P, 22);
+    if (chip) grade(cv, gx, ln + 25, chip, h.P, 22);
     else {
         const it = items[0];
         if (it) {
@@ -798,4 +800,4 @@ function drawM(cv, f, layer, h) {
     const st = f.opts.style;
     if (st === 'arc') drawArc(cv, f, layer, h); else if (st === 'ramp') drawRamp(cv, f, layer, h); else if (st === 'pill') drawPill(cv, f, layer, h); else drawDial(cv, f, layer, h);
 }
-module.exports = { drawM };
+module.exports = { drawM, RAMP_TEXT: RC.text };

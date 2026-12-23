@@ -6,6 +6,8 @@
  *   IDENT  UDS identification (ISO 14229-1, 22 F1xx): asked from every unit that answers
  *   OBD    OBD-II current data (SAE J1979 service 01): from the engine unit, the PIDs it supports
  *   INFO   OBD-II vehicle information (service 09)
+ *   MON    OBD-II misfire monitors (service 06 MID A2 .., or UDS 22 F6A2 ..): each cylinder's misfires this driving
+ *          cycle (test id 0C), counted by the engine unit itself (#344)
  *
  * entry = { sid, id, d: name, f: [field] }; value = raw * k + o.
  */
@@ -103,4 +105,13 @@ const INFO = {
     'OBD 09 0A': { sid: 0x09, id: 0x0A, d: 'Engine unit name', f: [f('str', 1, { len: 20 })] },
 };
 
-module.exports = { IDENT, OBD, INFO, ENUMS };
+// a misfire monitor's test result 0C (this driving cycle), as service 06 (records of 9 bytes: MID, then test id ...) and
+// as UDS 22 F6xx (records of 8: test id ...)
+const MON = {};
+for (let c = 1; c <= 12; c++) {
+    const mid = 0xA1 + c, d = 'Misfires this driving cycle, cylinder ' + c;
+    MON['MON ' + mid.toString(16).toUpperCase()] = { sid: 0x06, id: mid, d, f: [f('u16', 0, { tid: 0x0C, rec: 9 })] };
+    MON['F6' + mid.toString(16).toUpperCase()] = { sid: 0x22, id: 0xF600 + mid, d, f: [f('u16', 0, { tid: 0x0C, rec: 8 })] };
+}
+
+module.exports = { IDENT, OBD, INFO, MON, ENUMS };

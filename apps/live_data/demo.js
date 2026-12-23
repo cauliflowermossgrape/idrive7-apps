@@ -24,14 +24,41 @@ const ascii = (s) => s.split('').map((c) => c.charCodeAt(0));
 const LIVE = {
     0x586F: () => be(wave(9, 2200, 4300) & 0xFFFF, 2),           // oil pressure, hPa
     0x4402: () => be((wave(60, 88, 96) + 48) / 0.75, 2),          // oil temperature after the filter
-    0x4A36: () => [Date.now() % 7000 < 600 ? 1 : 0],             // knock detected
+    0x4A36: () => [Date.now() % 15000 < 1200 ? 1 : 0],           // knock detected, now and then
     0x4436: () => be(wave(9, 3300, 5200), 2),                     // oil pressure, absolute hPa
     0x411A: () => be(71 * 512, 2).concat(be(64 * 512, 2), be(412 * 3600, 4)),     // oil life left (%, %), engine hours on this oil (s)
-    // misfire counters, cylinders 1-6 (no unit: not answered otherwise), one cylinder a little ahead
-    0x4B23: () => be(0, 2), 0x4B24: () => be(1, 2), 0x4B25: () => be(0, 2), 0x4B30: () => be(4, 2), 0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
+    // misfire counters, cylinders 1-6 (no unit: not answered otherwise), one cylinder a little ahead: it counts up and
+    // falls back, as the car's do (they count over a moving window)
+    0x4B23: () => be(0, 2), 0x4B24: () => be(1, 2), 0x4B25: () => be(0, 2), 0x4B30: () => be(1 + Math.floor(Date.now() / 12000) % 4, 2),
+    0x4B31: () => be(0, 2), 0x4B32: () => be(1, 2),
     0x5889: () => be(wave(6, 0.97, 1.03) / 0.000244140625, 2),   // lambda, actual and target (x 1/4096)
     0x5816: () => be(1 / 0.000244140625, 2),
+    // knock control's retard (x 0.375 deg): a short pull with each knock, the flag set only at its start
+    0x554C: () => [Date.now() % 15000 < 3000 ? 7 : 0],
+    // superknock record (344 bytes; superknocks over all drives: u32 at byte 240; its temperatures those of a warm engine,
+    // not the 0 that reads -273 deg C) and its injection cuts by rpm / load range
+    0x407F: (e) => {
+        const b = new Array(344).fill(0);
+        b[243] = 2;
+        (e ? e.f : []).forEach((f) => {
+            if (f.u !== '°C') return;
+            const raw = ((/ANSAUG/.test(f.n) ? 32 : 92) - (f.o || 0)) / (f.k || 1), n = f.t === 's16' || f.t === 'u16' ? 2 : 1;
+            be(raw, n).forEach((x, i) => { b[f.at + i] = x; });
+        });
+        return b;
+    },
+    0x4B10: () => be(0, 2), 0x4B11: () => be(1, 2), 0x4B12: () => be(0, 2), 0x4B13: () => be(0, 2), 0x4B14: () => be(1, 2),
+    0x4B15: () => be(0, 2), 0x4B20: () => be(0, 2), 0x4B21: () => be(0, 2), 0x4B22: () => be(0, 2),
 };
+// each cylinder's knock signal and knock control's reference level for it (V.ms, x 0.05 / 65536)
+['5883', '5885', '5886', '5888', '5894', '5895'].forEach((did, i) => {
+    LIVE[parseInt(did, 16)] = () => be(wave(3 + i * 0.4, 0.6, 1.4) * 65536 / 0.05, 4);
+});
+['4A37', '4A38', '4A39', '4A3A', '4A3B', '4A3C'].forEach((did, i) => {
+    LIVE[parseInt(did, 16)] = () => be((1.1 + i * 0.03) * 65536 / 0.05, 4);
+});
+// the demo drive's totals so far (main.js "this drive"), until they are reset: identifier -> count
+const DRIVE = { '4B30': 9, '4B24': 2, '4B32': 1, '4A36': 4 };
 // OBD service 01 PID -> data bytes
 const OBD = {
     0x04: () => [Math.round(wave(7, 18, 45) * 2.55)], 0x05: () => [92 + 40], 0x06: () => [Math.round(wave(5, 124, 133))],
@@ -95,9 +122,10 @@ function reply(addr, sid, id, need, e) {
         if (id === 0xF150) return head.concat(be(parseInt(unit[1], 16), 3));
         if (id === 0xF190) return head.concat(ascii('WBA5U000000DEMO00'));
         if (id === 0xF186) return head.concat([1]);
+        if ((id >> 8) === 0xF6) return [0x7F, 0x22, 0x31];        // no misfire monitors: this drive's misfires added up
         if (id === 0xF18A) return head.concat(ascii(addr === 0x12 ? 'BOSCH' : 'BMW'));
         if (id >= 0xF180 && id <= 0xF19F) return head.concat(ascii('DEMO-' + addr.toString(16).toUpperCase() + '-' + id.toString(16).toUpperCase()));
-        if (addr === 0x12 && LIVE[id]) return head.concat(LIVE[id]());
+        if (addr === 0x12 && LIVE[id]) return head.concat(LIVE[id](e));
         const good = addr === 0x12 ? believable(id, e) : null;
         if (good) return head.concat(good);
         if (addr !== 0x12 || !e || hash(id) % 3 === 0 || e.f.some((f) => f.u === undefined && f.t !== 'hex' && f.t !== 'str')) return [0x7F, 0x22, 0x31];
@@ -111,6 +139,7 @@ function reply(addr, sid, id, need, e) {
         if (OBD[id]) return [0x41, id].concat(OBD[id]());
         return STD.OBD[pidKey(id)] ? [0x41, id].concat(be(hash(id) & 0x7FFF, Math.max(1, need))) : null;
     }
+    if (sid === 0x06) return [0x7F, 0x06, 0x11];
     if (sid === 0x09) {
         if (id === 0x02) return [0x49, 0x02, 0x01].concat(ascii('WBA5U000000DEMO00'));
         if (id === 0x0A) return [0x49, 0x0A, 0x01].concat(ascii('ECM-EngineControl'));
@@ -129,4 +158,4 @@ function replyMany(addr, ids, needs, entries) {
     return out.length > 1 ? out : [0x7F, 0x22, 0x31];
 }
 
-module.exports = { UNITS, reply, replyMany };
+module.exports = { UNITS, DRIVE, reply, replyMany };

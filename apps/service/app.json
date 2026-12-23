@@ -8,7 +8,7 @@
       "description": "读取仪表盘的机油、制动、制动液、车辆检查和年检保养提示，显示剩余里程、日期和详情。支持重置制动液和车辆检查项目，还可记录自定义保养周期、车轮、12 V 电池、加油、零件和里程节点。"
     }
   },
-  "version": "1.7.9",
+  "version": "1.7.13",
   "vendor": "custom",
   "loggingId": "OA96",
   "iconGlyph": "wrench",
@@ -194,6 +194,7 @@
   "settings": [
     {"key": "resetOn", "label": "Service reset (brake fluid, vehicle check)", "type": "bool", "default": false},
     {"key": "diagPage", "label": "Diagnostics page", "type": "bool", "default": false},
+    {"key": "engineRefreshS", "label": "Engine page refresh", "type": "number", "unit": "s", "default": 60, "steps": [1, 2, 5, 10, 15, 30, 60]},
     {"key": "oilKm", "label": "Engine oil every", "type": "number", "unit": "km", "default": 10000, "labels": {"0": "Off"}, "steps": [0, 5000, 7000, 8000, 10000, 12000, 15000]},
     {"key": "plugsKm", "label": "Spark plugs every", "type": "number", "unit": "km", "default": 60000, "labels": {"0": "Off"}, "steps": [0, 20000, 30000, 40000, 60000, 80000, 100000]},
     {"key": "gearboxKm", "label": "Gearbox oil every", "type": "number", "unit": "km", "default": 80000, "labels": {"0": "Off"}, "steps": [0, 40000, 60000, 80000, 100000, 120000]},

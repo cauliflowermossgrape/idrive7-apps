@@ -36,12 +36,14 @@ const path = require('path');
 const { Canvas, withAlpha } = require('./kit/canvas');
 // the drawing: layouts, palettes, readouts (hud-draw.js); this file decides what to show and when
 const Draw = require('./hud-draw');
+const MLayout = require('./m-layout');
 // Redline's own directions (the next turn, its distance, the street, the lanes), a picture in the bottom right corner
 const HudNav = require('./hud-nav');
 const TyresMod = require('./tyres');
 const Fuel = require('./fuel');
 const HudTyres = require('./hud-tyres');
 const { HudClaim } = require('./kit/hud_claim');
+const HudSignals = require('./hud-signals');
 // files written whole or not at all (the learned reaction lead)
 const { writeAtomic } = require('./files');
 const { drawHud, drawDown, gearText } = Draw;
@@ -53,9 +55,12 @@ const IW = 400, IH = 130;
 // frames a second: setting "hudFps" (10 / 20 / 30); the layer is made for the most, the timer paces it
 const FPS_MAX = 30, FPS_DEFAULT = 20;
 const READOUT_MS = 250;          // the readouts row is refreshed at most this often
-const START_LOOK_MS = 30000;     // after a head-unit start: how long the standing HUD app is looked for
+const START_LOOK_MS = 30000;
+const ELEC_ON_MS = 3000, ELEC_OFF_MS = 2000;   // a hybrid's engine off this long: the electric setup; running this long: back     // after a head-unit start: how long the standing HUD app is looked for
 // the flash's on / off rhythm in ms (5 Hz), from the clock, so it looks the same at any frame rate
 const BLINK_MS = 100;
+/* The gearbox mode letter beside the gear only in a driving gear: not beside P, R or N (#333). */
+const driving = (d) => ['P', 'R', 'N'].indexOf(Draw.gearText(d || {})) < 0;
 // the redline shake: offsets (px) stepped every 100 ms while on the limiter. Each step moves the whole
 // picture, so the whole frame goes out (~2 MB/s at 10 steps a second): off by default
 const SHAKE = [[2, 1], [-2, -1], [1, -1], [-1, 1], [2, -1], [-2, 1]];
@@ -155,12 +160,35 @@ function reactionMs(flash, rpm) {
 /** Where the tach image shows in the HUD's scene (SCENE), from the size and position settings. */
 function placeOf(settings) {
     // (smaller, further right and further down since 2.0.27: a small tach in the glass's bottom right corner)
-    // 100 % is the scene's own size for the tach (iDrive 8's small HUD: as wide as it), never more than all of it
-    const k = Math.min(clamp(numOf(settings, 'hudSize', 100), 40, 140) / 100 * SCENE.fit, SCENE.w / IW, SCENE.h / IH);
+    // 100 % is the scene's own size for the tach (iDrive 8's small HUD: as wide as it), never more than all of it;
+    // up to 200 % (the scene's width) and Position up to -140 (the scene's top) since 2.1.26 (#325: the shift lights
+    // alone, as big and as high as a G80's over the car's own rpm bar)
+    const k = Math.min(clamp(numOf(settings, 'hudSize', 100), 40, 200) / 100 * SCENE.fit, SCENE.w / IW, SCENE.h / IH);
     const w = Math.round(IW * k), h = Math.round(IH * k);
     const x = Math.round((SCENE.w - IW) / 2) + Math.round((IW - w) / 2) + clamp(numOf(settings, 'hudX', 0), -120, 280);
-    const y = SCENE.baseY + clamp(numOf(settings, 'hudY', 0), -120, 220);
+    const y = SCENE.baseY + clamp(numOf(settings, 'hudY', 0), -140, 220);
     return { x: clamp(x, 0, SCENE.w - w), y: clamp(y, 0, SCENE.h - h), w: w, h: h };
+}
+
+/*
+ * Where the readouts go in a place of their own (#325): at their own size (hudRoSize, 100 %: as in a 100 % tach),
+ * first where the row sits in a 100 % tach at the tach's place, so turning it on moves nothing at 100 %; then
+ * moved by hudRoX / hudRoY from there. The tach's Size doesn't move or scale them.
+ */
+function readoutsPlaceOf(settings, style) {
+    const at = Draw.RO_AT[style] || Draw.RO_AT.standard;
+    const t100 = placeOf({ get: (k) => (k === 'hudSize' ? 100 : settings.get(k)) }), k100 = t100.w / IW;
+    const k = clamp(numOf(settings, 'hudRoSize', 100), 40, 200) / 100 * k100;
+    const w = Math.round(Draw.RW * k), h = Math.round(Draw.RH * k);
+    const x = Math.round(t100.x + at[0] * k100) + clamp(numOf(settings, 'hudRoX', 0), -400, 400);
+    const y = Math.round(t100.y + at[1] * k100) + clamp(numOf(settings, 'hudRoY', 0), -300, 300);
+    return { x: clamp(x, 0, SCENE.w - w), y: clamp(y, 0, SCENE.h - h), w: w, h: h };
+}
+
+/** The readouts' own place when they have one (setting and layout), else null: kept clear like the tach. */
+function readoutsApartOf(settings) {
+    const style = settings.get('hudStyle');
+    return settings.get('hudRoApart') === true && Draw.RO_STYLES.indexOf(style) >= 0 ? readoutsPlaceOf(settings, style) : null;
 }
 
 /*
@@ -207,8 +235,30 @@ const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.ma
  * Directions left / right and up / down then move it from the place taken, always (#307: on a Z4's smaller HUD glass
  * the corner is out of sight, and an offset tried only on the corner snapped back under the tach, so Up seemed dead).
  */
+/**
+ * Where the indicators strip goes (issue #323), at its own size: just under the tach and centred on it; else just
+ * over it; else beside it (left, then right) - the first that is inside the part of the glass that is seen and clear
+ * of BMW's speed and the directions' corner. None: under it, kept on the scene. Moved by hand (hudIndX / hudIndY): from
+ * under the tach by that much, wherever it lands.
+ */
+function signalsPlaceOf(settings, look) {
+    // its look (HudSignals.styleOf: the settings by default): its width (the arrows' gap) and size, and a move
+    const st = look || HudSignals.styleOf(settings), k = st.size / 100;
+    const t = placeOf(settings), w = Math.round(st.w * k), h = Math.round(HudSignals.SH * k), G = 2;
+    const cx = Math.round(t.x + t.w / 2 - w / 2), cy = Math.round(t.y + t.h / 2 - h / 2);
+    const win = SCENE.window, nav = navPlaceOf(settings), sp = SCENE.speed;
+    const over = (a, b) => b && b.w && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    const ro = readoutsApartOf(settings);
+    const fits = (r) => r.x >= win.x && r.y >= win.y && r.x + w <= win.x + win.w && r.y + h <= win.y + win.h && !over(r, sp) && !over(r, nav) && !over(r, t) && !over(r, ro);
+    const spots = [[cx, t.y + t.h + G], [cx, t.y - h - G], [t.x - w - G, cy], [t.x + t.w + G, cy]].map((p) => ({ x: p[0], y: p[1], w: w, h: h }));
+    // moved by hand (HUD looks > Indicators): from under the tach, wherever that puts it on the scene
+    const r = st.x || st.y ? { x: spots[0].x + st.x, y: spots[0].y + st.y } : spots.find(fits) || spots[0];
+    return { x: clamp(r.x, 0, SCENE.w - w), y: clamp(r.y, 0, SCENE.h - h), w: w, h: h };
+}
 function navPlaceOf(settings) {
-    const w = HudNav.NW, h = HudNav.NH, t = placeOf(settings);
+    // its size ("hudNavSize", each setup's own, #345: the street names bigger to read): the picture drawn as it is, scaled
+    const k = clamp(Number(settings.get('hudNavSize')) || 100, 50, 200) / 100;
+    const w = Math.round(HudNav.NW * k), h = Math.round(HudNav.NH * k), t = placeOf(settings);
     const dx = clamp(Number(settings.get('hudNavX')) || 0, -400, 100), dy = clamp(Number(settings.get('hudNavY')) || 0, -200, 100);
     const at = (x, y) => ({ x: clamp(Math.round(x), 0, SCENE.w - w), y: clamp(Math.round(y), 0, SCENE.h - h), w: w, h: h });
     const corner = at(SCENE.navRight - w, SCENE.navBottom - h);
@@ -220,7 +270,9 @@ function navPlaceOf(settings) {
     // covering anything weighs far more than reaching past the glass's edge (px outside it, summed per side)
     const G = SCENE.glass;
     const outside = (r) => Math.max(G.x - r.x, 0) + Math.max(r.x + r.w - G.x - G.w, 0) + Math.max(G.y - r.y, 0) + Math.max(r.y + r.h - G.y - G.h, 0);
-    const cost = (r) => (overlapOf(r, t) + overlapOf(r, SCENE.speed)) * 1000 + outside(r);
+    // (and the readouts, in a place of their own: #325)
+    const ro = readoutsApartOf(settings);
+    const cost = (r) => (overlapOf(r, t) + overlapOf(r, SCENE.speed) + (ro ? overlapOf(r, ro) : 0)) * 1000 + outside(r);
     let best = tries[0];
     tries.forEach((r) => { if (cost(r) < cost(best)) best = r; });
     return at(best.x + dx, best.y + dy);
@@ -262,11 +314,17 @@ const STYLES = ['standard', 'minimal', 'wings', 'digital', 'vfd', 'vector', 'arc
  */
 const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hudRpmFormat', 'hudUnlit', 'hudLightStyle',
     'hudShowBar', 'hudShowGear', 'hudShowMode', 'hudShowSpeed', 'hudShowRpm', 'hudBoost', 'hudShowTorque', 'hudShowPower', 'hudShowG', 'hudShowKnock',
-    'hudShowOil', 'hudShowWater', 'hudShowGearbox', 'hudShowOutside', 'hudShowLimit', 'hudTempsMode',
+    'hudShowOil', 'hudShowWater', 'hudShowGearbox', 'hudShowIat', 'hudShowOutside', 'hudShowLimit', 'hudTempsMode',
     'hudShowTyres', 'hudShowFuel', 'hudShowBattSoc', 'hudShowBattVolt', 'hudShowHvSoc', 'hudShowHvPower', 'hudShowHvBar', 'hudShowHvTemp', 'hudShowHvVolt',
     'hudChip', 'hudKnockWarn', 'hudLaunch', 'hudPeak', 'hudShake',
     // size and place: a setup of its own can sit elsewhere (2026-11-10: a small one in a corner for Comfort)
-    'hudSize', 'hudX', 'hudY'];
+    'hudSize', 'hudX', 'hudY',
+    // the readouts in a place of their own (#325, 2026-12-18): on or not, their size and place
+    'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY',
+    // the indicators strip, shown or not and its look (#323, 2026-12-16: Comfort's own, as the rest of a setup)
+    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndBlind', 'hudIndSize', 'hudIndX', 'hudIndY',
+    // the directions' corner (and the tyre widget there), each setup's own (#325, 2026-12-19)
+    'hudNavX', 'hudNavY', 'hudNavSize'];
 /*
  * The setups besides Sport: Comfort (Comfort / Eco Pro, Adaptive) and, on a car known to be a plug-in hybrid
  * (hudHybridSeen), Hybrid (its Hybrid, Electric and battery modes; 2026-11-10: a hybrid's everyday mode, where its
@@ -341,7 +399,7 @@ function migrateProfiles(settings) {
     else if (v.hudComfort === 'lights') {
         const st = profileSnapshot(settings);
         ['hudShowSpeed', 'hudShowRpm', 'hudBoost', 'hudShowTorque', 'hudShowPower', 'hudShowG', 'hudShowKnock', 'hudShowOil', 'hudShowWater',
-            'hudShowGearbox', 'hudShowOutside', 'hudShowLimit', 'hudPeak', 'hudShake', 'hudLaunch'].forEach((k) => { st[k] = false; });
+            'hudShowGearbox', 'hudShowIat', 'hudShowOutside', 'hudShowLimit', 'hudPeak', 'hudShake', 'hudLaunch'].forEach((k) => { st[k] = false; });
         st.hudChip = 'off';
         settings.set('hudComfortSetup', st);
         settings.set('hudComfortMode', 'own');
@@ -362,6 +420,8 @@ function optsFrom(settings, drive) {
     const style = STYLES.indexOf(layout) > 0 ? layout : 'standard';
     return {
         style: style,
+        // the setup these come from ('sport', 'comfort' or 'hybrid'): Hybrid / Electric lists its electrical readouts first
+        profile: settings.profile || 'sport',
         // the gear's font: Auto is Barlow on the BMW-M-inspired layouts (arc, ramp, dial), Ubuntu on the rest
         // (hud-draw falls back to Ubuntu if a font's atlas is missing)
         gearFont: gearFontOf(settings.get('hudGearFont'), style),
@@ -375,7 +435,7 @@ function optsFrom(settings, drive) {
         speed: settings.get('hudShowSpeed') === true,
         // throttle: off until the accelerator pedal's scaling is checked on a car (readoutsFor keeps it)
         throttle: false, g: settings.get('hudShowG') === true,
-        outside: settings.get('hudShowOutside') === true,
+        iat: settings.get('hudShowIat') === true, outside: settings.get('hudShowOutside') === true,
         // tyres: the condensed readout (off unless switched on) in the unit set (Units, or the TYRES tab); the big
         // tyre widget is the directions' corner's (hud-tyres.js widgetOf)
         tyres: settings.get('hudShowTyres') === true,
@@ -403,6 +463,8 @@ function optsFrom(settings, drive) {
         lights: lights !== 'off', gt3: lights === 'gt3', dim: settings.get('hudUnlit') === 'dim', rev: revOf(settings),
         lightStyle: settings.get('lights'), warmOil: numOf(settings, 'warmOil', 80),
         mode: on('hudShowMode'),
+        // the readouts in their own place (#325): left out of the tach's picture, drawn by their own layer
+        roApart: settings.get('hudRoApart') === true && Draw.RO_STYLES.indexOf(style) >= 0,
         // knock (the engine unit's ignition retard): the warning on by default, the readout off
         knock: settings.get('hudShowKnock') === true, knockWarn: settings.get('hudKnockWarn') !== false,
         // the launch time (0-100 km/h or 0-60 mph) and its difference to the best, after a standing start
@@ -456,16 +518,56 @@ function calmFor(drive, mode) {
     if (drive !== 'comfort' && drive !== 'eco' && drive !== 'hybrid') return 'all';
     return mode === 'hide' ? 'hide' : 'all';
 }
+/**
+ * The driving mode the HUD's setup follows on a plug-in hybrid (setting hudLayoutPick, issue #321): Auto, the car's
+ * mode, and Hybrid / Electric's setup while the engine is off (engineOff: off for ELEC_ON_MS, start()); Engine, the
+ * car's mode but never Hybrid / Electric's; Electric, always Hybrid / Electric's. A car not known to be a hybrid: its mode.
+ */
+function layoutDrive(drive, settings, engineOff) {
+    if (!settings || settings.get('hudHybridSeen') !== true) return drive;
+    const pick = settings.get('hudLayoutPick');
+    if (pick === 'electric') return 'hybrid';
+    if (pick === 'engine') return drive === 'hybrid' ? 'sport' : drive;
+    return engineOff ? 'hybrid' : drive;
+}
+/**
+ * A plug-in hybrid's engine off, held (issue #321): the returned fn(hybrid, rpm, now) is true once the engine has
+ * been off (no rpm over 400) for ELEC_ON_MS and false again once it has run for ELEC_OFF_MS, so a stop at the lights
+ * doesn't swap the HUD's setup back and forth. Not a hybrid (or the demo's data): false at once.
+ */
+function engineOffTracker(log) {
+    const ev = { on: false, since: 0 };
+    return (hybrid, rpm, now) => {
+        if (!hybrid) { ev.on = false; ev.since = 0; return false; }
+        const want = !(isNum(rpm) && rpm > 400);
+        if (want === ev.on) { ev.since = 0; return ev.on; }
+        if (!ev.since) ev.since = now;
+        if (now - ev.since >= (want ? ELEC_ON_MS : ELEC_OFF_MS)) {
+            ev.on = want; ev.since = 0;
+            if (log) log.info('hud: the engine ' + (want ? 'off: the electric setup' : 'running: the engine setup'));
+        }
+        return ev.on;
+    };
+}
+/**
+ * Whether Redline's HUD gives way to the map app standing on it (Cluster functions, kit/hud_claim.js; setting
+ * hudWithMap, issue #322): 'redline' never (Redline takes the HUD over), 'route' while a route runs, 'map' always.
+ */
+function yieldsToMap(settings, mapOn, routing) {
+    const m = settings.get('hudWithMap');
+    return !!mapOn && (m === 'map' || (m === 'route' && !!routing));
+}
+
 /** o (optsFrom) with only the shift lights, rev bar and gear left on (Comfort / Eco Pro on "lights"). */
 function calmOpts(o) {
     return Object.assign({}, o, { rpm: false, boost: false, torque: false, power: false, throttle: false, g: false, limit: false,
-        oil: false, coolant: false, gearbox: false, outside: false, tyres: false, fuel: false, soc12: false, volt12: false, hvSoc: false, hvPower: false, hvBar: false, hvTemp: false,
+        oil: false, coolant: false, gearbox: false, iat: false, outside: false, tyres: false, fuel: false, soc12: false, volt12: false, hvSoc: false, hvPower: false, hvBar: false, hvTemp: false,
         hvVolt: false, chip: 'off', peak: false, shake: false });
 }
 
 const TEMPS = [['OIL', 'oil', { cold: 60, hot: 130, warmOil: true }], ['WATER', 'coolant', { cold: 60, hot: 112 }], ['GEARBOX', 'gearbox', { cold: 50, hot: 120 }]];
 // boost in the unit chosen: bar (1 decimal), psi or kPa (whole numbers); temperatures in °C or °F
-const BOOST_UNITS = { bar: [1, 1, 'BOOST'], psi: [14.5038, 0, 'BOOST PSI'], kpa: [100, 0, 'BOOST KPA'] };
+const BOOST_UNITS = { bar: [1, 1, 'BOOST'], psi: [14.5038, 0, 'PSI'], kpa: [100, 0, 'KPA'] };
 // torque from Nm: [factor, label, rounded to] (Nm and lb-ft to 5, kgm to 1); power from kW: [factor, label]
 const TORQUE_UNITS = { nm: [1, 'TORQUE', 5], lbft: [0.737562, 'LB-FT', 5], kgm: [1 / 9.80665, 'KGM', 1] };
 const POWER_UNITS = { hp: [1.34102, 'HP'], kw: [1, 'KW'], ps: [1.35962, 'PS'] };
@@ -494,20 +596,24 @@ const roundTo = (v, step) => Math.round(v / step) * step;
 function readoutsFor(d, gb, boost, sp, o, x) {
     const items = [];
     x = x || {};
+    // a plug-in hybrid with the engine off (x.engineOff, issue #321): nothing of the engine's (its rpm, boost, torque,
+    // power, cold limit, knock, fuel, oil and water), and the electrical readouts first, as in Hybrid / Electric's setup
+    const eng = !x.engineOff, elecFirst = !!x.engineOff || o.profile === 'hybrid';
+    if (elecFirst) electricalItems(o, x).forEach((it) => items.push(it));
     if (o.speed && isNum(x.kmh)) items.push({ label: o.mph ? 'MPH' : 'KM/H', value: String(Math.round(Math.max(0, x.kmh) * (o.mph ? 0.621371 : 1))), tone: 'text' });
     // the rpm as a number (the 7-segment layouts have their own digits): to 10, to 50, or in
     // thousands with one decimal (4.5), which reads at a glance like the tach's own numbers
-    if (o.rpm && o.style !== 'digital' && o.style !== 'vfd' && isNum(d.rpm)) items.push(rpmItem(d.rpm, o.rpmFormat));
-    if (o.boost) {
+    if (eng && o.rpm && o.style !== 'digital' && o.style !== 'vfd' && isNum(d.rpm)) items.push(rpmItem(d.rpm, o.rpmFormat));
+    if (eng && o.boost) {
         const b = boost, u = BOOST_UNITS[o.boostUnit] || BOOST_UNITS.bar;
         if (isNum(b)) items.push({ label: u[2], value: (Math.max(0, b) * u[0]).toFixed(u[1]), tone: 'text' });
     }
-    if (o.torque && isNum(x.torque)) {
+    if (eng && o.torque && isNum(x.torque)) {
         const u = TORQUE_UNITS[o.torqueUnit] || TORQUE_UNITS.nm;
         items.push({ label: u[1], value: String(roundTo(Math.max(0, x.torque) * u[0], u[2])), tone: 'text' });
     }
     // power from torque x rpm (kW = Nm x rpm / 9549)
-    if (o.power && isNum(x.torque) && isNum(d.rpm)) {
+    if (eng && o.power && isNum(x.torque) && isNum(d.rpm)) {
         const u = POWER_UNITS[o.powerUnit] || POWER_UNITS.hp;
         items.push({ label: u[1], value: String(Math.round(Math.max(0, x.torque) * Math.max(0, d.rpm) / 9549 * u[0])), tone: 'text' });
     }
@@ -517,13 +623,13 @@ function readoutsFor(d, gb, boost, sp, o, x) {
         const g = Math.sqrt(Math.pow(x.gLat || 0, 2) + Math.pow(x.gLong || 0, 2));
         items.push({ label: 'G', value: roundTo(g, 0.05).toFixed(2), tone: 'text' });
     }
-    if (o.limit && sp && sp.cold) items.push({ label: 'LIMIT', value: String(sp.rpm), tone: 'cold' });
+    if (eng && o.limit && sp && sp.cold) items.push({ label: 'LIMIT', value: String(sp.rpm), tone: 'cold' });
     // knock: the ignition retard knock control takes, only while it takes some (0.75 degrees and up)
-    if (o.knock && isNum(x.knock) && x.knock >= 0.75) items.push({ label: 'KNOCK', value: x.knock.toFixed(1) + '°', tone: x.knock >= 2.25 ? 'hot' : 'warm' });
+    if (eng && o.knock && isNum(x.knock) && x.knock >= 0.75) items.push({ label: 'KNOCK', value: x.knock.toFixed(1) + '°', tone: x.knock >= 2.25 ? 'hot' : 'warm' });
     // fuel use (fuel.js): per 100 km / mpg / km per litre while moving, per hour under 5 km/h
-    if (o.fuel) { const it = Fuel.fuelItem(x.fuelLph, x.kmh, o.fuelUnit); if (it) items.push(it); }
+    if (eng && o.fuel) { const it = Fuel.fuelItem(x.fuelLph, x.kmh, o.fuelUnit); if (it) items.push(it); }
     TEMPS.forEach((t) => {
-        if (!o[t[1]]) return;
+        if (!o[t[1]] || (!eng && t[1] !== 'gearbox')) return;
         const v = t[1] === 'gearbox' ? gb : d[t[1]];
         if (!isNum(v)) return;
         const lim = t[2];
@@ -532,11 +638,13 @@ function readoutsFor(d, gb, boost, sp, o, x) {
         if (o.smartTemps && tone === 'text') return;
         items.push({ label: t[0], value: Math.round(o.fahrenheit ? v * 9 / 5 + 32 : v) + '°', tone: tone });
     });
+    // the intake air (iat.js, #354), the engine's
+    if (eng && o.iat && isNum(x.iat)) items.push({ label: 'IAT', value: Math.round(o.fahrenheit ? x.iat * 9 / 5 + 32 : x.iat) + '°', tone: 'text' });
     // outside: blue at 3 °C and below (ice is possible)
     if (o.outside && isNum(x.outside)) items.push({ label: 'OUTSIDE', value: Math.round(o.fahrenheit ? x.outside * 9 / 5 + 32 : x.outside) + '°', tone: x.outside <= 3 ? 'cold' : 'text' });
     // tyres: TYRES and the four pressures (hud-draw's 2x2 block), or the worst one where readouts are a label and a value
     if (o.tyres) { const ty = TyresMod.readout(x.tyres, o.tyreUnit); if (ty) items.push(ty); }
-    electricalItems(o, x).forEach((it) => items.push(it));
+    if (!elecFirst) electricalItems(o, x).forEach((it) => items.push(it));
     // four fit the row legibly: the last plain readout gives way first, so a warning keeps its place
     // (on a cold start with boost, limit, oil, water and gearbox on, the gearbox goes)
     // (the layouts that draw the power bar along their own gauge, not in the row: it takes no place there)
@@ -596,13 +704,23 @@ function demoAt(tMs) {
     // the extras: full throttle while climbing, off while braking
     const pull = r.down || t >= 8.6 ? 0 : t >= 7.6 ? 0.3 : 1;
     r.pedal = pull * 100; r.torque = pull ? 180 + 220 * clamp(r.boost / 1.3, 0, 1) : 0;
-    r.gLong = r.down ? -0.85 : pull * 0.45; r.gLat = 0.1; r.outside = 14;
+    r.gLong = r.down ? -0.85 : pull * 0.45; r.gLat = 0.1; r.outside = 14; r.iat = 31;
     // the speed from the gear and revs (km/h per 1000 rpm, an 8-speed's 2nd to 4th)
     r.kmh = r.rpm / 1000 * ({ 2: 13.6, 3: 20.6, 4: 27 }[r.gear] || 20);
     // tyres for the previews: front right of target, rear left a little under, rear right well under
     r.tyres = { p: { FL: 2.4, FR: 2.4, RL: 2.5, RR: 2.1 }, tgt: { FL: 2.5, FR: 2.5, RL: 2.7, RR: 2.7 }, t: { FL: 59, FR: 61, RL: 69, RR: 70 } };
+    // every readout and alert a setup can have shows in "Play on HUD" (#325, Combi): knock retard in the first loop's
+    // high revs (KNOCK where the grade goes, DEMO_KNOCK), the launch time at the second loop's end (DEMO_LAUNCH), fuel
+    // use, the 12 V and the hybrid battery
+    r.knock = loop % 2 === 0 && t >= DEMO_KNOCK[0] && t < DEMO_KNOCK[1] ? (t < 4.8 ? 1.5 : 2.6) : 0;
+    r.knockAt = r.knock ? DEMO_KNOCK[0] * 1000 : null;
+    r.launch = loop % 2 === 1 && t >= DEMO_LAUNCH ? { secs: 4.82, delta: -0.12, best: true, at: DEMO_LAUNCH * 1000 } : null;
+    r.fuelLph = pull ? 12 + 38 * pull * clamp(r.boost / 1.3, 0, 1) : 1.2;
+    r.soc12 = 86; r.v12 = 14.2; r.hvSoc = 64; r.hvKw = r.down ? -28 : Math.round(pull * 42); r.hvTemp = 27; r.hvVolt = 352;
     return r;
 }
+// (s into each loop) the knock warning on the first loop, the launch time on the second, clear of the shift grade
+const DEMO_KNOCK = [3.9, 5.4], DEMO_LAUNCH = 7.4;
 
 /**
  * The scripted drive's frame tMs into it, as drawHud wants it: one for "Play on HUD" and the HUD looks
@@ -619,12 +737,24 @@ function demoFrame(tMs, o, cueState, lead, now) {
         d: d, shift: sp.rpm, redline: redline, max: 8000, blink: cue.shift || cue.limiter ? Math.floor(now / BLINK_MS) % 2 === 0 : true, cue: cue,
         down: dm.down,
         peak: o.peak ? dm.peak : 0,
-        chip: dm.chip && o.chip !== 'off' && dm.chipAge < 1500 ? { verdict: dm.chip.verdict, age: dm.chipAge, burst: o.chip === 'burst' } : null,
+        chip: demoChip(dm, o, tMs),
         shake: o.shake && cue.limiter ? SHAKE[Math.floor(now / 100) % SHAKE.length] : null,
         readouts: readoutsFor(d, dm.gearbox, dm.boost, sp, o, dm),
-        mode: o.mode && (dm.mode === 'M' || dm.mode === 'S' || dm.mode === 'D') ? dm.mode : null,
+        mode: o.mode && (dm.mode === 'M' || dm.mode === 'S' || dm.mode === 'D') && driving(d) ? dm.mode : null,
         opts: o,
     };
+}
+
+/** The demo's chip: knock (as the car's knock warning), the shift grade, the launch time; each as its setting has it. */
+function demoChip(dm, o, tMs) {
+    const t = tMs % DEMO_MS;
+    if (dm.knock && o.knockWarn) return { verdict: 'KNOCK', age: t - dm.knockAt, burst: o.chip !== 'simple' };
+    if (dm.chip && o.chip !== 'off' && dm.chipAge < 1500) return { verdict: dm.chip.verdict, age: dm.chipAge, burst: o.chip === 'burst' };
+    if (dm.launch && o.launch) {
+        const a = t - dm.launch.at, l = dm.launch;
+        return { verdict: 'LAUNCH', text: l.secs.toFixed(2) + '  ' + (l.delta < 0 ? '-' : '+') + Math.abs(l.delta).toFixed(2), tone: 'low', age: a < 2600 ? Math.min(a, 1100) : a - 1500, burst: o.chip !== 'simple' };
+    }
+    return null;
 }
 
 /** The scene's test pattern: border, rulers every 40 px with labels, inset frames at 40/80/120 (those that fit), the tach at its place. */
@@ -740,6 +870,10 @@ function start(ctx, src) {
         }
     };
     const mode = () => settings.get('hud') || 'off';
+    // Only a recognized BMW M view overrides the regular driving profile.
+    const mEnabled = () => src.mMode && settings.get('hudMEnabled') === true;
+    const mPolicy = () => mEnabled() && src.mMode.active() ? MLayout.choice(settings) : null;
+    const mModeReason = () => (mPolicy() === 'hide' ? 'hidden' : 'custom') + ' in M Mode ' + src.mMode.mode().toUpperCase();
     const num = (k, dflt) => { const v = Number(settings.get(k)); return isFinite(v) ? v : dflt; };
     const leadMs = () => { const v = num('hudLead', -1); return v < 0 ? learnedLead : v; };
 
@@ -747,7 +881,16 @@ function start(ctx, src) {
      * The settings the HUD's place comes from: the driving mode's setup (its own size and place when it has its own),
      * the one being played on "Play on HUD".
      */
-    const placeView = () => profileView(settings, Date.now() < demoUntil ? playProfile : profileOf(src.driveMode ? src.driveMode() : null, settings));
+    /*
+     * A plug-in hybrid's engine off (issue #321): true once the engine has been off (no rpm over 400) for ELEC_ON_MS,
+     * false again once it has run for ELEC_OFF_MS, so a start-stop at the lights doesn't swap the HUD back and forth.
+     * Only on a car known to be a hybrid, never on the demo's data.
+     */
+    const engineOff = engineOffTracker(log);
+    const electricNow = () => { const d = src.data ? src.data() : {}; return engineOff(settings.get('hudHybridSeen') === true && !d.demo, d.rpm, Date.now()); };
+    /** The driving mode the setup follows: the car's, or Hybrid / Electric's (layoutDrive). */
+    const driveNow = () => layoutDrive(src.driveMode ? src.driveMode() : null, settings, electricNow());
+    const placeView = () => profileView(settings, Date.now() < demoUntil ? playProfile : profileOf(driveNow(), settings));
     const rect = () => placeOf(placeView());
     // where the layers were last put: a change of driving mode to a setup placed elsewhere moves them (tick)
     let placedKey = '';
@@ -759,8 +902,9 @@ function start(ctx, src) {
      * The same corner shows the tyre widget (hud-tyres.js) when the directions have nothing: it is the directions' layer
      * and place, so the two never overlap and the directions always come first.
      */
+    let navPlacedKey = '', sigPlacedKey = '';
     let navLayer = 0, navCur = null, navPrev = null, navFirst = true, navLast = '', navGiving = false;
-    const dropNav = () => { if (cr && navLayer) cr.drop(navLayer); navLayer = 0; navLast = ''; corner = ''; };
+    const dropNav = () => { if (cr && navLayer) cr.drop(navLayer); navLayer = 0; navLast = ''; corner = ''; clearIdleTarget(); };
     /** What the directions do now: { show, giveWay } (nothing while the demo plays or without the source). */
     // a directions layer the renderer refused or failed: made again after NAV_RETRY_MS (dropNav; the next tick)
     // timed on the monotonic clock: the head unit's wall clock is set from GPS and can jump back
@@ -769,11 +913,23 @@ function start(ctx, src) {
     const NAV_RETRY_MS = 5000;
     const navFailed = (why) => { log.warn('hud: directions layer ' + why + ', made again in ' + NAV_RETRY_MS / 1000 + ' s'); dropNav(); navFailedAt = monoMs(); };
     const navNow = (playing) => (src.nav && !playing ? src.nav.view(navModeOf(settings)) : { show: null, giveWay: false });
+    // the map app standing on the HUD, looked at once a second (a folder read), and whether a route runs (hudWithMap)
+    const mapSeen = { t: 0, on: false };
+    let mapLogged = false;
+    const mapFirst = () => {
+        if (settings.get('hudWithMap') !== 'route' && settings.get('hudWithMap') !== 'map') return false;
+        const now = Date.now();
+        if (now - mapSeen.t >= 1000) { mapSeen.t = now; mapSeen.on = HudClaim.standingOn('redline'); }
+        return yieldsToMap(settings, mapSeen.on, src.nav && src.nav.routing && src.nav.routing());
+    };
     // what the corner shows now: 'nav', 'tyres' or '' (for the tests and the log)
     let corner = '', tyreLowLogged = '', navShownAt = -Infinity;
-    /** The tyre widget now: { ty, w } when it shows (setting "hudTyreWidget"; "Play on HUD" shows the sample), else null. */
+    let mItems = null, mReadAt = -Infinity, wantsIntake = false;
+    const mView = () => MLayout.view(settings, placeView());
+    const navRect = (pv) => mItems ? MLayout.project(SCENE.glass, mItems.tyres) : navPlaceOf(pv);
+    const signalRect = (pv, style) => mItems ? MLayout.project(SCENE.glass, mItems.signals) : signalsPlaceOf(pv, style);
     const tyreView = (playing) => {
-        const w = HudTyres.widgetOf(settings);
+        const w = HudTyres.widgetOf(mItems ? mView() : settings);
         // the sample on "Play on HUD" only on a car that sends tyres (a car without never sees anything of them)
         if (playing) return w.show !== 'off' && settings.get('hudTyresSeen') === true ? { ty: HudTyres.SAMPLE, w: w } : null;
         const ty = src.tyres ? src.tyres.value() : null;
@@ -787,8 +943,9 @@ function start(ctx, src) {
         if (!m && !tv) { dropNav(); return; }
         if (!navLayer) {
             if (monoMs() - navFailedAt < NAV_RETRY_MS) return;
-            const r = navPlaceOf(placeView());
+            const r = navRect(placeView());
             navLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: HudNav.NW, ih: HudNav.NH, fps: 5, sampling: 'bilinear' });
+            navPlacedKey = rectKey(r);
             if (!navLayer) { if (!navRefusedLogged) { navRefusedLogged = true; log.warn('hud: directions layer refused by the client'); } return; }
             navRefusedLogged = false;
             navCur = new Canvas(HudNav.NW, HudNav.NH); navPrev = new Canvas(HudNav.NW, HudNav.NH); navFirst = true; navLast = '';
@@ -808,6 +965,122 @@ function start(ctx, src) {
         const t = navPrev; navPrev = navCur; navCur = t;
     };
 
+    /*
+     * The indicators strip (hud-signals.js, setting "hudIndicators"): its own small layer under the tach, made while a
+     * turn signal or Auto Hold is on, dropped when nothing is. Sent only when what it shows changes (the blink).
+     */
+    // (sigLook: its look when the layer was made; a change of it makes the layer again, settings.onChange)
+    // its pictures taken up to 20 a second (sent only on a change: about 3 a second while blinking); at 5 each blink
+    // edge waited up to 200 ms for the next frame, so the arrows blinked unevenly and late against the cluster's (#323)
+    const SIG_FPS = 20;
+    let sigLayer = 0, sigCv = null, sigLast = '', sigFailedAt = -Infinity, sigLook = null;
+    // (sigEdge: a redraw timed for the blink's next on / off, between the HUD's frames)
+    let sigEdge = null;
+    const dropSignals = () => { if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; } if (cr && sigLayer) cr.drop(sigLayer); sigLayer = 0; sigLast = ''; clearIdleTarget(); };
+    const drawSignals = (playing) => {
+        // the driving mode's setup: shown or not, and its look (a mode with another look: the layer made again)
+        const pv = mItems ? mView() : placeView();
+        const on = pv.get('hudIndicators') === true && src.indicators;
+        if (!on) { if (sigLayer) dropSignals(); return; }
+        const want = HudSignals.styleOf(pv);
+        if (mItems && ((mItems.signals.inherited && mItems.signals.size !== want.size) ||
+            mItems.signals.w !== Math.round(want.w * mItems.signals.size / 100))) {
+            mItems = MLayout.layout(pv);
+        }
+        if (sigLayer && sigLook && JSON.stringify(want) !== JSON.stringify(sigLook)) dropSignals();
+        // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
+        const st = sigLayer && sigLook ? sigLook : want;
+        const ex = st.middle === 'frost' && !playing && src.extras ? src.extras() : null;
+        // (the blink on its own steady clock, HudSignals.mono; the time shown from the wall's)
+        const env = { outside: playing ? -2 : ex && ex.outside, wall: Date.now() };
+        const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0, blindR: 'warn' } : src.indicators(), playing ? Date.now() : HudSignals.mono(), st, env);
+        if (!w) { if (sigLayer) dropSignals(); return; }
+        if (!sigLayer) {
+            if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
+            sigLook = want;
+            const r = signalRect(pv, sigLook);
+            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
+            sigPlacedKey = rectKey(r);
+            if (!sigLayer) { sigFailedAt = monoMs(); return; }
+            sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
+        }
+        // the blink's next on / off redrawn on time, not at the next frame (#323: the measured blink played)
+        const ind = playing ? null : src.indicators(), soon = HudSignals.untilChange(ind, HudSignals.mono(), st);
+        if (sigEdge) { clearTimeout(sigEdge); sigEdge = null; }
+        if (soon !== null && soon < 1000 / fps()) {
+            sigEdge = setTimeout(() => { sigEdge = null; if (shown !== 'tach' || !sigLayer) return; try { drawSignals(false); } catch (e) { log.warn('hud: indicators: ' + (e && e.stack || e)); dropSignals(); } }, soon + 1);
+        }
+        const key = HudSignals.viewKey(w);
+        if (key === sigLast) return;
+        HudSignals.draw(sigCv, w, sigLook);
+        if (cr.pixels(sigLayer, null, asBuffer(sigCv.d))) sigLast = key;
+    };
+
+    /*
+     * The readouts in a place of their own (setting "hudRoApart", #325): their own layer at readoutsPlaceOf, the
+     * readouts row (or the shift grade) the tach's picture then leaves out; sent whole when what it shows changes.
+     */
+    let roLayer = 0, roCv = null, roLast = '', roPlaced = '', roFailedAt = -Infinity;
+    const dropReadouts = () => { if (cr && roLayer) cr.drop(roLayer); roLayer = 0; roLast = ''; roPlaced = ''; clearIdleTarget(); };
+    const drawReadoutsLayer = (f) => {
+        const o = f.opts;
+        if (!o.roApart) { if (roLayer) dropReadouts(); return; }
+        const r = readoutsPlaceOf(placeView(), o.style), rk = rectKey(r);
+        if (!roLayer) {
+            if (monoMs() - roFailedAt < NAV_RETRY_MS) return;
+            roLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: Draw.RW, ih: Draw.RH, fps: FPS_MAX, sampling: 'bilinear' });
+            if (!roLayer) { roFailedAt = monoMs(); return; }
+            roCv = new Canvas(Draw.RW, Draw.RH); roLast = ''; roPlaced = rk;
+        } else if (rk !== roPlaced) { cr.set(roLayer, r); roPlaced = rk; }
+        const c = f.chip, age = c && c.burst ? (c.age < 500 || c.age > 1200 ? Math.floor(c.age / 40) : 'h') : '';
+        const key = [c ? c.verdict + (c.text || '') + age : '', f.readouts.map((x) => x.label + x.value + x.tone + (x.tyres ? x.tyres.join('/') : '')).join(','),
+            o.style, o.palette, o.clearLabels].join('|');
+        if (key === roLast) return;
+        roCv.clear();
+        Draw.drawReadoutsBox(roCv, f);
+        if (cr.pixels(roLayer, null, asBuffer(roCv.d))) roLast = key;
+    };
+
+    // M Mode owns the separate readout layer while the normal gauge is absent.
+    // Crop to the enabled instruments so the common one-row layout stays small.
+    function drawMReadouts(P) {
+        const now = monoMs();
+        if (now < mReadAt) return;
+        mReadAt = now + 1000 / clamp(Number(settings.get('hudReadoutRate')) || 4, 1, 30);
+        const d = src.data();
+        const opts = { chip: P.get('hudChip'), knockWarn: P.get('hudKnockWarn'),
+            launch: P.get('hudLaunch'), mph: P.get('speedUnit') === 'mph' };
+        const chip = !d.demo && chipNow(opts, Date.now());
+        const down = !d.demo && !chip && P.get('downCue') !== 'off' && src.downshift && src.downshift(P);
+        let values = {};
+        if (chip || down) {
+            values.alert = { chip, down };
+            mReadAt = now + 50;
+        } else if (!d.demo) {
+            values = MLayout.readings(settings, readoutsFor, d,
+                mItems.boost.visible && src.boost && src.boost(), mItems.intake.visible && src.intake && src.intake(), mItems);
+        }
+        const box = MLayout.bounds(mItems, values);
+        if (!box) { if (roLayer) dropReadouts(); return; }
+        // Bound full-frame traffic when the driver separates the readouts widely.
+        mReadAt = Math.max(mReadAt, now + box.w * box.h * 4 / 1800);
+        const r = MLayout.project(SCENE.glass, box), rk = rectKey(r);
+        if (roLayer && (roCv.w !== box.w || roCv.h !== box.h)) dropReadouts();
+        if (!roLayer) {
+            if (now - roFailedAt < NAV_RETRY_MS) return;
+            roLayer = cr.image(Object.assign({ target: 'hud', klass: 'overlay', z: 0, iw: box.w, ih: box.h,
+                fps: FPS_MAX, sampling: 'bilinear' }, r));
+            if (!roLayer) { roFailedAt = now; return; }
+            roCv = new Canvas(box.w, box.h);
+            roPlaced = rk;
+        } else if (rk !== roPlaced) { cr.set(roLayer, r); roPlaced = rk; }
+        const key = JSON.stringify([values, mItems]);
+        if (key === roLast) return;
+        roCv.clear();
+        MLayout.drawReadings(roCv, mItems, values, box);
+        if (cr.pixels(roLayer, null, asBuffer(roCv.d))) roLast = key;
+    }
+
     const connect = safe('connect', () => {
         if (cr) return;
         if (!ClusterRender) { log.warn('hud: cluster_render_client.js is missing from the app'); return; }
@@ -821,7 +1094,11 @@ function start(ctx, src) {
                 if (shown === 'test') { shown = ''; showTestPattern(); }
             }
         }));
-        cr.on('disconnected', safe('disconnected', () => log.warn('hud: cluster-render went away, reconnecting')));
+        cr.on('disconnected', safe('disconnected', () => {
+            // The client replays surviving layers before emitting ready.
+            if (shown === 'tach' && (mEnabled() || mItems)) dropImages();
+            log.warn('hud: cluster-render went away, reconnecting');
+        }));
         cr.on('target', safe('target', (name, state, holder, reason, guideDisabled, disabled) => {
             if (name !== 'hud') return;
             const s = disabled ? 'disabled by the mapping guard (as root: cluster-render guard-reset)'
@@ -830,17 +1107,23 @@ function start(ctx, src) {
             if (s !== lastTarget) { lastTarget = s; log.info('hud: target ' + s); }
         }));
         // its status reply (the Logs page): the mapping guard's lines among it
-        cr.on('status', safe('status', (text) => { crStatus = { t: Date.now(), text: String(text || '') }; }));
+        cr.on('status', safe('status', (text) => {
+            crStatus = { t: Date.now(), text: String(text || '') };
+            if (mEnabled()) src.mMode.status(crStatus.text);
+        }));
         cr.on('layer', safe('layer', (ref, state, reason) => {
             if (ref === layer) log.info('hud: layer ' + state + (reason ? ' (' + reason + ')' : ''));
             else if (navLayer && ref === navLayer) {
                 log.info('hud: directions layer ' + state + (reason ? ' (' + reason + ')' : ''));
                 if (state === 'error') navFailed('failed');
-            }
+            } else if (sigLayer && ref === sigLayer && state === 'error') { log.warn('hud: indicators layer failed'); dropSignals(); sigFailedAt = monoMs(); }
+            else if (roLayer && ref === roLayer && state === 'error') { log.warn('hud: readouts layer failed'); dropReadouts(); roFailedAt = monoMs(); }
         }));
         cr.on('refused', safe('refused', (op, ref, reason) => {
             log.warn('hud: refused ' + op + ' ' + ref + ': ' + reason);
             if (navLayer && ref === navLayer) navFailed('refused');
+            if (sigLayer && ref === sigLayer) { dropSignals(); sigFailedAt = monoMs(); }
+            if (roLayer && ref === roLayer) { dropReadouts(); roFailedAt = monoMs(); }
         }));
         cr.connect();
         log.info('hud: connecting to cluster-render');
@@ -850,13 +1133,27 @@ function start(ctx, src) {
     // probe: hidden by the driving mode, but the one look for a hybrid battery still runs (start with nothing wanted
     // does only that, then stops): a plug-in hybrid's Hybrid / Electric modes count as Comfort, hidden by default, so
     // without it a hybrid would only be found in Sport (2026-11-10 review)
-    const stopReads = (probe) => {
-        [src.gearbox, src.knock, src.fuel].forEach((r) => { if (r) r.stop(); });
+    const stopReads = (probe, keepKnock) => {
+        wantsIntake = false;
+        [src.gearbox, keepKnock ? null : src.knock, src.fuel].forEach((r) => { if (r) r.stop(); });
         if (src.electrical) { if (probe) src.electrical.start({}); else src.electrical.stop(); }
     };
     const stopTimer = () => { if (timer) clearInterval(timer); timer = null; stopReads(); };
 
-    const dropLayer = safe('drop', () => { stopTimer(); dropNav(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; hiddenLogged = false; navGiving = false; });
+    function dropGauge() {
+        dropReadouts();
+        if (layer) { cr.drop(layer); layer = 0; }
+        clearIdleTarget();
+    }
+    // A new first image may need pixels before any target event arrives.
+    // Keep the mapping guard and the target state of surviving side layers.
+    function clearIdleTarget() {
+        if (!layer && !navLayer && !sigLayer && !roLayer && target && target.state) {
+            target = { state: '', holder: '', disabled: target.disabled };
+        }
+    }
+    function dropImages() { mItems = null; wantsIntake = false; dropNav(); dropSignals(); dropGauge(); }
+    const dropLayer = safe('drop', () => { stopTimer(); dropImages(); shown = ''; hiddenLogged = false; navGiving = false; });
 
     const disconnect = safe('disconnect', () => {
         dropLayer();
@@ -874,8 +1171,11 @@ function start(ctx, src) {
         const r = rect();
         // where the size and position settings put the tach: drawn there at that size, blended over the pattern
         // (a scaled copy of the 400x130 picture would lose its see-through and dim parts: drawImage is opaque)
-        if (r.w === IW && r.h === IH) { const t = new Canvas(IW, IH); drawHud(t, sample()); cv.blit(t, r.x, r.y); }
-        else Draw.drawLayer(Draw.scaled(cv, r.w / IW, r.x, r.y), sample());
+        const smp = sample();
+        if (r.w === IW && r.h === IH) { const t = new Canvas(IW, IH); drawHud(t, smp); cv.blit(t, r.x, r.y); }
+        else Draw.drawLayer(Draw.scaled(cv, r.w / IW, r.x, r.y), smp);
+        // the readouts in their own place (#325): there, at their size
+        if (smp.opts.roApart) { const rr = readoutsPlaceOf(placeView(), smp.opts.style); Draw.drawReadoutsBox(Draw.scaled(cv, rr.w / Draw.RW, rr.x, rr.y), smp); }
         // where the directions go (setting "Directions"): a sample turn at 100 %, its frame at any size; the tyre
         // widget's sample there when the directions are off and the widget isn't (on a car that sends tyres)
         const tw = HudTyres.widgetOf(settings), tyresOn = tw.show !== 'off' && settings.get('hudTyresSeen') === true;
@@ -928,7 +1228,7 @@ function start(ctx, src) {
             chip: chipNow(o, now),
             shake: o.shake && cue.limiter ? SHAKE[Math.floor(now / 100) % SHAKE.length] : null,
             readouts: readouts(d, gb, sp, o),
-            mode: o.mode && (mode === 'M' || mode === 'S' || mode === 'D') ? mode : null,
+            mode: o.mode && (mode === 'M' || mode === 'S' || mode === 'D') && driving(d) ? mode : null,
             opts: o,
         };
     }
@@ -947,7 +1247,8 @@ function start(ctx, src) {
         const now = Date.now();
         const ok = JSON.stringify(o);
         if (ok !== ro.o || now - ro.t >= (o.readoutMs || READOUT_MS) || now < ro.t) {
-            ro.v = readoutsFor(d, gb, o.boost && src.boost ? src.boost() : null, sp, o, src.extras ? src.extras() : null);
+            const off = electricNow() && settings.get('hudLayoutPick') !== 'engine';
+            ro.v = readoutsFor(d, gb, o.boost && src.boost ? src.boost() : null, sp, o, Object.assign({}, src.extras ? src.extras() : null, { engineOff: off }));
             ro.t = now; ro.o = ok;
         }
         return ro.v;
@@ -1025,12 +1326,12 @@ function start(ctx, src) {
     let playProfile = 'sport';
     function optsNow() {
         if (Date.now() < demoUntil) return optsFrom(profileView(settings, playProfile));
-        return optsFrom(settings, src.driveMode ? src.driveMode() || 'sport' : 'sport');
+        return optsFrom(settings, driveNow() || 'sport');
     }
     /** What the driving mode asks of the HUD now ('all', 'lights', 'hide'); "Play on HUD" always shows all. */
     function calm(playing) {
         if (playing) return 'all';
-        const drive = src.driveMode ? src.driveMode() : null;
+        const drive = driveNow();
         return calmFor(drive, setupMode(settings, profileOf(drive, settings)));
     }
 
@@ -1082,8 +1383,17 @@ function start(ctx, src) {
         if (!cr || !cr.ready) { stopReads(); return; }
         // Comfort / Eco Pro on "Hide": the image is dropped (BMW's own HUD shows), the timer keeps
         // running to bring it back when the mode changes
+        let noGauge = false;
         let nv = { show: null, giveWay: false };
         if (shown === 'tach') {
+            const off = switchingOff();
+            if (src.mMode) {
+                if (off) src.mMode.reset();
+                else if (mEnabled()) src.mMode.poll(cr);
+            }
+            const policy = mPolicy(), mHidden = policy === 'hide';
+            noGauge = policy === 'custom';
+            if (policy && demoUntil) stopPlay();
             const playing = Date.now() < demoUntil;
             nv = navNow(playing);
             // a route without a turn Redline can read: out of the way, so BMW's own card shows (nav.js logs it)
@@ -1093,24 +1403,29 @@ function start(ctx, src) {
             const ring = !playing && !!(src.ringing && src.ringing());
             if (callGiving && !ring) { callBackAt = Date.now() + CALL_BACK_MS; backAt = Math.max(backAt, callBackAt); }
             callGiving = ring;
-            const off = switchingOff();
-            if (calm(playing) === 'hide' || nv.giveWay || ring || off) {
-                dropNav();
-                if (layer) {
-                    cr.drop(layer); layer = 0;
-                    // the old layer's target state isn't the new one's: forget it (keeping a guard
-                    // stop), so a layer made again isn't held back waiting for a target event
-                    if (target) target = { state: '', holder: '', disabled: target.disabled };
-                }
+            // the map app on the HUD (setting hudWithMap): Redline steps aside, the claim given back so the map shows
+            const toMap = !playing && mapFirst();
+            if (toMap !== mapLogged) { mapLogged = toMap; log.info(toMap ? 'hud: given way to the map on the HUD' : 'hud: the map gave the HUD back'); }
+            if (mHidden || (!noGauge && calm(playing) === 'hide') || nv.giveWay || ring || off || toMap) {
+                dropImages();
                 stopReads(true);
                 // nothing of Redline's on the HUD. Comfort's hide: the standing app (Cluster functions) may show. Giving
                 // way: keep the claim, so it's BMW's card that shows, not Cluster functions' map over it (2026-11-09 review)
-                claim.hold(!!(nv.giveWay || ring));
-                if (off) { if (!offLogged) { offLogged = true; log.info('hud: dropped, the car is switching off (state ' + src.data().condition + ')'); } }
-                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: hidden in ' + (src.driveMode ? src.driveMode() : '?') + ' mode'); }
+                claim.hold(!!(nv.giveWay || ring || (mHidden && !off && !toMap)));
+                if (toMap) { /* logged above */ } else if (off) { if (!offLogged) { offLogged = true; log.info('hud: dropped, the car is switching off (state ' + src.data().condition + ')'); } }
+                else if (!hiddenLogged && !nv.giveWay && !ring) { hiddenLogged = true; log.info('hud: ' + (mHidden ? mModeReason() : 'hidden in ' + (driveNow() || '?') + ' mode')); }
                 return;
             }
-            if (!layer) {
+            if (noGauge !== !!mItems) {
+                dropReadouts();
+                mItems = noGauge ? MLayout.layout(mView()) : null;
+                mReadAt = -Infinity;
+                wantsIntake = false;
+            }
+            // The indicators and directions/tyres have their own images.
+            // Keep them in place without creating even a blank gauge layer.
+            if (noGauge && layer) dropGauge();
+            if (!layer && !(noGauge && (sigLayer || navLayer || roLayer))) {
                 if (Date.now() < backAt) { stopReads(true); return; }
                 if (holdOff()) {
                     stopReads(true);
@@ -1118,36 +1433,49 @@ function start(ctx, src) {
                     return;
                 }
                 offLogged = false;
-                makeLayer(); if (!layer) return;
+                if (!noGauge) { makeLayer(); if (!layer) return; }
             }
             claim.hold(true);
             if (hiddenLogged) { hiddenLogged = false; log.info('hud: back on'); }
         }
-        if (!layer) return;
+        if (!layer && !noGauge) return;
         // the driving mode's setup sits elsewhere (its own size and place): the layers move there
         if (shown === 'tach') {
             const pr = rect();
-            if (rectKey(pr) !== placedKey) {
+            if (layer && rectKey(pr) !== placedKey) {
                 cr.set(layer, pr); placedKey = rectKey(pr);
-                if (navLayer) cr.set(navLayer, navPlaceOf(placeView()));
                 log.info('hud: moved to ' + pr.x + ',' + pr.y + ' ' + pr.w + 'x' + pr.h + ' (the driving mode\'s own place)');
             }
+            // the directions and indicators follow their own place: a setup's own (Comfort's, in hudComfortSetup)
+            // changed on the Place tab, or another mode with the gauge where it was (#325)
+            placeSides();
         }
         // nothing to draw while the HUD isn't showing (behind BMW's content, disabled, unavailable):
         // the first frame after it is sent whole. No target event yet: draw (it may never come).
         if (paused()) {
-            first = true; lastKey = ''; navFirst = true; navLast = '';
+            first = true; lastKey = ''; navFirst = true; navLast = ''; roLast = '';
             stopReads();
             return;
         }
         // the directions: their own layer, redrawn only when what they show changes
         // a fault in the directions drops them, never the tach's frame
         // (the tyre widget in the same corner when the directions have nothing to show)
+        if (shown === 'tach') { try { drawSignals(Date.now() < demoUntil); } catch (e) { log.warn('hud: indicators: ' + (e && e.stack || e)); dropSignals(); } }
         if (shown === 'tach') { try { drawNavLayer(nv.show, nv.show ? null : tyreView(Date.now() < demoUntil)); } catch (e) { log.warn('hud: directions: ' + (e && e.stack || e)); dropNav(); } }
+        if (noGauge) {
+            const P = mView(), d = src.data();
+            const knock = src.knock && P.get('hudKnockWarn') && !d.demo && d.rpm > 400;
+            stopReads(false, knock);
+            if (knock) src.knock.start();
+            wantsIntake = mItems.intake.visible;
+            drawMReadouts(P);
+            return;
+        }
         // the gearbox unit is asked only while its readout is on
         // (with the options it draws with: "lights only" in Comfort / Eco Pro has no gearbox readout)
         const oNow = optsNow();
         if (src.gearbox) { if (oNow.gearbox) src.gearbox.start(); else src.gearbox.stop(); }
+        wantsIntake = oNow.iat;             // (and the intake air: main.js reads it while the HUD or the Tach page wants it)
         // the electrical reads only for the readouts that need them (and, until known, one look for a hybrid battery)
         if (src.electrical) src.electrical.start(electricalWants(oNow));
         // the engine unit's knock values only while wanted and the engine runs
@@ -1155,6 +1483,8 @@ function start(ctx, src) {
         // and its fuel rate only while the fuel readout is on and the engine runs
         if (src.fuel) { const run = isNum(src.data().rpm) && src.data().rpm > 400; if (oNow.fuel && run) src.fuel.start(); else src.fuel.stop(); }
         const f = frameData();
+        // the readouts in their own place (#325): their own layer, a fault in it drops it, never the tach's frame
+        try { drawReadoutsLayer(f); } catch (e) { log.warn('hud: readouts: ' + (e && e.stack || e)); dropReadouts(); }
         // the same inputs draw the same frame: skip it (idle, a steady cruise, no rpm)
         const key = frameKey(f);
         if (!first && key === lastKey) return;
@@ -1185,7 +1515,7 @@ function start(ctx, src) {
             moving ? Math.round(c.from / 25) : '', moving ? Math.round(c.at / 25) : '', f.shift, f.redline, f.max, moving ? Math.round((f.peak || 0) / 25) : '',
             f.chip ? f.chip.verdict + (f.chip.text || '') + age : '', f.shake ? f.shake.join(',') : '', f.mode || '',
             f.readouts.map((r) => r.label + r.value + r.tone + (r.tyres ? r.tyres.join('/') : '')).join(','),
-            o.style, o.palette, o.gear, o.rpm, o.bar, o.lights, o.gt3, o.dim, o.lightStyle, o.clearLabels, o.gearFont].join('|');
+            o.style, o.palette, o.gear, o.rpm, o.bar, o.lights, o.gt3, o.dim, o.lightStyle, o.clearLabels, o.gearFont, o.roApart].join('|');
     }
 
     /** The tach's image layer at the current place and size, with fresh canvases (the next frame is sent whole). */
@@ -1199,15 +1529,24 @@ function start(ctx, src) {
         cur = new Canvas(IW, IH); prev = new Canvas(IW, IH); first = true; lastKey = '';
     }
 
+    /** The directions' and the indicators' layers moved to where the driving mode's setup puts them (when that moved). */
+    function placeSides() {
+        if (!navLayer && !sigLayer) return;
+        const pv = placeView();
+        if (navLayer) { const r = navRect(pv), k = rectKey(r); if (k !== navPlacedKey) { cr.set(navLayer, r); navPlacedKey = k; } }
+        if (sigLayer) { const r = signalRect(pv, sigLook), k = rectKey(r); if (k !== sigPlacedKey) { cr.set(sigLayer, r); sigPlacedKey = k; } }
+    }
+
     const showTach = safe('tach', () => {
         const r = rect();
-        if (shown === 'tach') { if (layer) { cr.set(layer, r); placedKey = rectKey(r); } if (navLayer) cr.set(navLayer, navPlaceOf(placeView())); return; }
+        if (shown === 'tach') { if (layer) { cr.set(layer, r); placedKey = rectKey(r); } navPlacedKey = sigPlacedKey = ''; placeSides(); return; }
         dropLayer();
         // hidden by the driving mode: no layer yet, the timer makes it when the mode allows
         // (or the car off or switching on / off: the timer makes it once that's over, holdOff)
-        const hidden = calm(Date.now() < demoUntil) === 'hide' || holdOff();
+        const policy = mPolicy();
+        const hidden = !!policy || calm(Date.now() < demoUntil) === 'hide' || holdOff();
         if (!hidden) { makeLayer(); if (!layer) return; }
-        claim.hold(!hidden);
+        claim.hold(!hidden || (!!policy && !holdOff() && !mapFirst()));
         shown = 'tach';
         // (the gearbox unit is started by the tick, only while its readout shows)
         timer = setInterval(tick, Math.round(1000 / fps()));
@@ -1242,6 +1581,9 @@ function start(ctx, src) {
     const condTimer = setInterval(safe('condition', () => {
         const c = src.data && src.data().condition;
         if (!isNum(c)) return;
+        // Display state belongs to the ignition cycle, even with the HUD off,
+        // in the manual test pattern or while the renderer is disconnected.
+        if (src.mMode && switchingOff()) src.mMode.reset();
         if (c >= 7) ignition = true;
         else if (c <= 5 && ignition) { ignition = false; handBack('the car was switched off'); }
     }), 2000);
@@ -1256,9 +1598,17 @@ function start(ctx, src) {
         if (m === 'test') showTestPattern(); else showTach();
     });
 
-    const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNav'];
+    const HUD_KEYS = ['hud', 'hudSize', 'hudX', 'hudY', 'hudNavX', 'hudNavY', 'hudNavSize', 'hudNav', 'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY'];
     settings.onChange(safe('setting', (key) => {
+        if (key === 'hudMEnabled' && src.mMode && !mEnabled()) src.mMode.reset();
+        if (mItems && /^hud/.test(key)) {
+            mItems = MLayout.layout(mView());
+            mReadAt = -Infinity;
+        }
         if (key === 'hudFps' && timer) { clearInterval(timer); timer = setInterval(tick, Math.round(1000 / fps())); log.info('hud: ' + fps() + ' fps'); return; }
+        // the indicators' look: their layer made again (its size, place and colours) with the next frame
+        if (/^hudInd/.test(key) || key === 'hudClockUnit') { dropSignals(); return; }
+        // (a setup's own indicators look, in hudComfortSetup / hudHybridSetup: drawSignals sees it change)
         if (HUD_KEYS.indexOf(key) < 0 && shown !== 'test') { first = true; return; }
         if (shown === 'test' && key !== 'hud') shown = '';         // redraw the pattern with the tach moved
         apply();
@@ -1297,6 +1647,7 @@ function start(ctx, src) {
         if (shown === 'tach' && !layer && (callGiving || Date.now() < callBackAt)) return 'HUD: giving way to the call';
         if (shown === 'tach' && !layer && navGiving) return 'HUD: giving way to BMW\'s directions';
         if (shown === 'tach' && !layer && holdOff()) return 'HUD: waits for the car to be switched on';
+        if (shown === 'tach' && !layer && mPolicy()) return 'HUD: ' + mModeReason();
         if (shown === 'tach' && !layer) return 'HUD: hidden in Comfort / Eco Pro';
         const st = target ? target.state : '';
         if (st === 'shown') return 'HUD: on';
@@ -1320,7 +1671,7 @@ function start(ctx, src) {
     const play = safe('play', (ms, profile) => { playProfile = SETUPS[profile] ? profile : 'sport'; demoStart = Date.now(); demoUntil = demoStart + (ms || 2 * DEMO_MS); first = true; log.info('hud: playing the demo (' + playProfile + ')'); });
     const stopPlay = () => { demoUntil = 0; first = true; };
 
-    return { stop: disconnect, status: status, upshift: upshift, lead: leadMs, learned: learned, resetLead: resetLead, frame: frameData,
+    return { wantsIntake: () => wantsIntake, stop: disconnect, status: status, upshift: upshift, lead: leadMs, learned: learned, resetLead: resetLead, frame: frameData,
         play: play, stopPlay: stopPlay, playing: () => Date.now() < demoUntil, corner: () => corner,
         /** Directions on the glass in the last tick or so (the nav log writes only then): drawn each tick while shown. */
         directionsShown: () => corner === 'nav' && monoMs() - navShownAt < 2000,
@@ -1331,4 +1682,4 @@ function start(ctx, src) {
 }
 
 // writeAtomic: kept here too (it moved to files.js in 2.0) for code that calls Hud.writeAtomic
-module.exports = { start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown };
+module.exports = { readoutsPlaceOf, signalsPlaceOf, layoutDrive, yieldsToMap, engineOffTracker, ELEC_ON_MS, ELEC_OFF_MS, start, revOf, writeAtomic, navPlaceOf, BMW_SPEED, GLASS, sceneOf, useScene, scene: () => SCENE, optsFrom, PROFILE_KEYS, SETUPS, profileOf, comfortMode, setupMode, profileView, setComfortMode, setSetupMode, migrateProfiles, reactionMs, gearFontOf, M_STYLES, placeOf, outsideGlass, readoutsFor, rpmItem, electricalItems, electricalWants, MAX_READOUTS, METER_STYLES, driveModeOf, mSetupEngineModeOf, latestMode, calmFor, calmOpts, demoAt, DEMO_MS, demoFrame, shiftCue, drawDown, driving };

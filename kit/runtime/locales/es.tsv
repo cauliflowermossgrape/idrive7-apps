@@ -1973,6 +1973,7 @@ HEALTH (SOH)	SALUD (SOH)
 Drive mode	Modo conducción
 Hold Open / Close	Mantener Abrir / Cerrar
 On · sent again every 15 s	Activado · se reenvía cada 15 s
+On · sent again every 5 s (open sooner after start)	Activado · se reenvía cada 5 s (abre antes al arrancar)
 Off · the car takes over after ~20 s	Desactivado · el coche retoma el control tras ~20 s
 Close: hand back above	Cerrar: ceder por encima de
 Never (not recommended)	Nunca (no recomendado)

@@ -24,7 +24,7 @@ function fakeCar(car, o, clock) {
     const session = {};
     const n = car === 'fle' ? 7 : 12;
     if (car === 'fle') { head[0x43] = LOW.slice(0, 14); head[0x44] = LOW.slice(0, 14); }
-    const status = () => { const b = new Array(31).fill(0); b[0] = 0xFF; [7, 8].forEach((el) => { b[el] = opt.deaf ? 0 : out[el] || 0; }); return b; };
+    const status = () => { const b = new Array(car === 'g05' ? 65 : 31).fill(0); b[0] = 0xFF; [7, 8].forEach((el) => { b[el] = opt.deaf ? 0 : out[el] || 0; }); return b; };
     return {
         sent, out, head, session,
         stalk(on) { [0x43, 0x44].forEach((a) => { head[a][0] = on ? 0x64 : 0; head[a][1] = on ? 0x4B : 0; }); },
@@ -32,6 +32,8 @@ function fakeCar(car, o, clock) {
         async physical(target, sid, data) {
             sent.push(hex([target, sid].concat(data)));
             clock.t += 200; await new Promise((r) => setImmediate(r));       // a request takes ~200 ms on the car
+            // at10: no unit at 0x40, the body controller's light functions at 0x10 (synthetic legacy layout)
+            if (opt.at10) { if (target === 0x40) return null; if (target === 0x10) target = 0x40; }
             const isHead = (car === 'flm' || car === 'fle' || car === 'fnflm') && (target === 0x43 || target === 0x44);
             if (target !== 0x40 && !isHead) return null;
             if (sid === 0x10) {
@@ -66,6 +68,7 @@ function fakeCar(car, o, clock) {
             if ((car === 'fn' || car === 'fnflm') && sid === 0x2E) {
                 if (data[0] !== 0xD5 || data[1] !== 0x42 || data.length !== 6) return [0x7F, 0x2E, 0x13];
                 if (session[0x40] !== 0x03) return [0x7F, 0x2E, 0x7F];
+                if (opt.refuseFn && (data[4] || data[5]) && opt.refuseFn(data)) return [0x7F, 0x2E, 0x22];
                 if (opt.refuseAfter != null && sent.filter((x) => / 2E D5 42/.test(x)).length > opt.refuseAfter) return [0x7F, 0x2E, 0x22];
                 return [0x6E, 0xD5, 0x42];
             }
@@ -110,6 +113,29 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         ok(await s.find() === want && diag.sent.every((x) => / 22 /.test(x)), car + ': found as ' + want + ' with reads only');
     }
 
+    // a legacy layout at the gateway: nothing at 0x40, the light functions at 0x10: found there, and the flashes and session go there
+    {
+        const said = [];
+        const { s, diag } = make('fn', { at10: true });
+        s.log = { info: (m) => said.push(m), warn: (m) => said.push(m) };
+        ok(await s.find() === 'fn' && s.fnAt === 0x10 && diag.sent.every((x) => / 22 /.test(x)), 'light functions at 0x10: found with reads only (' + s.fnAt + ')');
+        ok(said.some((m) => /light functions at 10: 62 D5 42/.test(m)), 'light functions at 0x10: said');
+        diag.sent.length = 0;
+        const run = s.start({ pattern: 'both', lights: 'high', rate: 'fast' });
+        stopAfter(s, diag, 10);
+        await run;
+        ok(diag.sent[0] === '10 10 03' && diag.sent.some((x) => /^10 2E D5 42/.test(x)) && !diag.sent.some((x) => /^40 /.test(x)) && diag.sent[diag.sent.length - 1] === '10 10 01',
+            'light functions at 0x10: the session and the flashes there, given back there (' + diag.sent.slice(0, 3).join(' / ') + ' ... ' + diag.sent.slice(-1) + ')');
+    }
+    // nothing found: what the headlights answered is said
+    {
+        const said = [];
+        const { s } = make('none');
+        s.log = { info: (m) => said.push(m), warn: (m) => said.push(m) };
+        await s.find();
+        ok(said.some((m) => /no headlight or lamp output control found \(headlights: flm@43 none, flm@44 none/.test(m)), 'nothing found: the headlights\' answers said (' + said.filter((m) => /no headlight/.test(m)) + ')');
+    }
+
     // the body controller's light functions: one request one flash, timed by the car
     const fns = (diag) => diag.sent.filter((x) => /^40 2E D5 42/.test(x)).map((x) => x.split(' ').slice(4).map((b) => parseInt(b, 16)));
     {
@@ -124,6 +150,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
             'police without headlight units: high beam bursts, 80 ms each (' + f.slice(0, 6).map((x) => hex(x)).join(' / ') + ')');
         const offs = f.filter((x) => x[3] === 0).map((x) => x[1]).sort((a, b) => a - b).join();
         ok(offs === '5' && diag.sent[diag.sent.length - 1] === '40 10 01', 'stopped: each used light switched off (time 0), the default session');
+        ok(f.length >= 4, 'police without headlight units: flashes (' + f.length + ')');
         ok(f.every((x) => x[2] * 256 + x[3] <= 15), 'never more than 150 ms lit a request');
     }
     {
@@ -140,6 +167,49 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         await s.find(); diag.sent.length = 0;
         await s.start({});
         ok(/refused \(NRC 22\)/.test(s.note) && diag.sent[diag.sent.length - 1] === '40 10 01', 'light functions refused: stopped, the session dropped');
+    }
+    // one flash's answer lost (#347): the run goes on; no answer any more: it ends
+    {
+        let n = 0;
+        const { s, diag } = make('fn');
+        await s.find(); diag.sent.length = 0;
+        const fn = s._fn.bind(s); s._fn = async (name, on) => (on && ++n === 3 ? 'no answer' : fn(name, on));
+        const run = s.start({}); stopAfter(s, diag, 8); await run;
+        ok(n > 4 && /stopped$/.test(s.note), 'one answer lost: asked again, the run goes on (' + n + ' flashes, ' + s.note + ')');
+        s._fn = async (name, on) => (on ? 'no answer' : fn(name, on)); s._clock.t += 60000;
+        await s.start({});
+        ok(/refused \(no answer\)/.test(s.note) && s.running === null, 'no answer three times: ended (' + s.note + ')');
+    }
+    // no answer at either address (the head unit's start, #347): not the same as none, the app looks again later
+    {
+        const { s } = make('none');
+        s._probeFn = async () => null; await s.find();
+        ok(s.kind === null && s.unanswered === true, 'no answer: said, to be looked for again');
+        s._probeFn = async (ms, at) => (at === 0x10 ? [0x7F, 0x22, 0x31] : null); await s.find();
+        ok(s.unanswered === false, 'refused: not looked for again');
+    }
+    // the app: no search for the ambient lights in the middle of a run or on its tab, only moving lights paused there (#347)
+    {
+        const main = require('fs').readFileSync(path.join(__dirname, '..', '..', 'apps', 'ambient_config', 'main.js'), 'utf8');
+        ok(/if \(!lights\.held\) return search\(\);/.test(main) && /< SEEN_MS && \(paused \|\| animating\(\)\)/.test(main), 'main.js: the search waits, a still colour is not paused');
+    }
+    // the high beam refused (#341): the light show goes on with the others; every light refused: ended, and the other ways to
+    // the lamps looked at for the log, reads only, once
+    {
+        const { s, diag } = make('fn', { refuseFn: (d) => d[3] === 5 });
+        await s.find(); diag.sent.length = 0;
+        await s.show({});
+        const lit = fns(diag).filter((x) => x[3]).map((x) => x[1]);
+        ok(lit.filter((x) => x === 5).length === 1 && lit.indexOf(9) >= 0 && lit.indexOf(8) >= 0 && /done/.test(s.note), 'high beam refused: asked once, the show goes on with the other lights (' + s.note + ')');
+    }
+    {
+        const { s, diag } = make('fn', { refuseFn: () => true });
+        await s.find(); diag.sent.length = 0;
+        await s.start({});
+        const left = diag.sent.indexOf('40 10 01'), after = diag.sent.slice(left + 1);
+        ok(/refused \(NRC 22\)/.test(s.note) && s.running === null && after.length === 8 && after.every((x) => / 22 /.test(x)), 'every flash refused: the session dropped, then only reads (' + after.length + ')');
+        diag.sent.length = 0; await s.start({});
+        ok(diag.sent[diag.sent.length - 1] === '40 10 01', 'the other ways are looked at once');
     }
     {
         const { s, diag } = make('fn');
@@ -172,7 +242,23 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         ok(/ 31 02 30 00,40 2E D5 42 00 05 00 00,43 10 01,44 10 01,40 10 01$/.test(diag.sent.join()), 'stopped: let go, high beam off, every session back to default (' + diag.sent.slice(-5).join(', ') + ')');
     }
 
-    // police as it comes: 4 flashes of 80 ms, left, both, right, both
+    // police without headlight units: the Police setting's burst, then a request's pause (~200 ms dark more)
+    {
+        const { s, diag } = make('fn');
+        await s.find(); diag.sent.length = 0;
+        const ev = [];
+        const orig = diag.physical.bind(diag), sl = s.sleep;
+        diag.physical = (a, sid, d, ...r) => { if (sid === 0x2E && d[5]) ev.push('H'); return orig(a, sid, d, ...r); };
+        s.sleep = (ms) => { if (ms >= 150) ev.push('P'); return sl(ms); };
+        const run = s.start({ pattern: 'police', burst: 3, flashMs: 60 });
+        stopAfter(s, diag, 12);
+        await run;
+        const f = fns(diag).filter((x) => x[3] !== 0);
+        ok(f.length >= 6 && f.every((x) => x[1] === 5 && x[3] === 6), 'police without headlight units: 60 ms high beam flashes (' + f.length + ')');
+        ok(ev.join('').indexOf('HHHPHHHP') === 0, 'police without headlight units: 3 flashes, then a pause (' + ev.join('') + ')');
+    }
+
+    // police as it comes: 2 flashes a side (a double flash), left, both, right, both
     {
         const { s, diag } = make('fnflm');
         await s.find(); diag.sent.length = 0;
@@ -180,7 +266,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         stopAfter(s, diag, 40);
         await run;
         const seq = diag.sent.filter((x) => / 31 0[12] 30 00|2E D5 42 00 05 00 08/.test(x)).map((x) => /2E D5 42/.test(x) ? 'H' : x.slice(0, 2) + (/ 31 01/.test(x) ? 'hold' : 'free'));
-        ok(seq.slice(0, 17).join() === '44hold,H,H,H,H,44free,H,H,H,H,43hold,H,H,H,H,43free,H', 'police by default: 4 flashes of 80 ms, left, both, right, both (' + seq.join() + ')');
+        ok(seq.slice(0, 11).join() === '44hold,H,H,44free,H,H,43hold,H,H,43free,H', 'police by default: 2 flashes a side, left, both, right, both (' + seq.join() + ')');
     }
     // hot headlights stop police too
     {
@@ -396,7 +482,7 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
             async physical(target, sid, data) {
                 sent.push(hex([target, sid].concat(data)));
                 clock.t += 200; await new Promise((r) => setImmediate(r));
-                if (target === 0x40) return sid === 0x22 && data[0] === 0xE3 && data[1] === 0xB9 ? [0x62, 0xE3, 0xB9].concat(new Array(31).fill(0)) : [0x7F, sid, 0x31];
+                if (target === 0x40) return sid === 0x22 && data[0] === 0xE3 && data[1] === 0xB9 ? [0x62, 0xE3, 0xB9].concat(new Array(65).fill(0)) : [0x7F, sid, 0x31];
                 if (target !== 0x43 && target !== 0x44) return null;
                 if (sid === 0x10) { session[target] = data[0]; return [0x50, data[0], 0, 0x32, 0x01, 0xF4]; }
                 if (sid === 0x3E) return data[0] === 0x80 ? null : [0x7E, 0x00];
@@ -580,6 +666,122 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         await b.s.find();
         await b.s.start({});
         ok(asked.has('strobe') && /held for the test/.test(b.s.note), 'the strobe asks for strobe');
+    }
+    // the Strobe tab's police line and its three double flashes (main.js policeLook, at ~200 ms a request)
+    {
+        const src = require('fs').readFileSync(require('path').join(__dirname, '../../apps/ambient_config/main.js'), 'utf8');
+        const policeLook = new Function(src.slice(src.indexOf('const REQ_MS'), src.indexOf('/* The strobe\'s options')) + '; return policeLook;')();
+        ok(policeLook(2, 60, 'lbr') === 'On 60 · dark 140 · on 60 ms a side, then 340 ms dark', 'Sharp: ' + policeLook(2, 60, 'lbr'));
+        ok(policeLook(2, 100, 'lbr') === 'On 100 · dark 100 · on 100 ms a side, then 300 ms dark', 'Even: ' + policeLook(2, 100, 'lbr'));
+        ok(policeLook(2, 150, 'lbr') === 'On 150 · dark 50 · on 150 ms a side, then 250 ms dark', 'Short gap: ' + policeLook(2, 150, 'lbr'));
+        ok(/then 540 ms dark$/.test(policeLook(2, 60, 'lr')) && /then 340-540 ms dark$/.test(policeLook(3, 60, 'lrb')), 'left / right only: two requests a change');
+    }
+    // BCP_SP21 (0x10, 22 D542 33 bytes): the controller as its software reads. Each 20 ms cycle takes the last light function
+    // write, its countdown is time / 2 cycles, counted down every cycle; the high beam is lit while the driver's own
+    // request or that countdown is on; time 0 ends the countdown only; leaving the session does not end it.
+    {
+        const sp21 = (clock, o) => {
+            const opt = o || {}, sent = [], lit = [];
+            let t = 0, slot = null, count = 0, driver = !!opt.driver, writes = 0, session = 1;
+            const status = () => { const b = new Array(27).fill(0); b[5] = driver || count > 0 ? 1 : 0; return [0x62, 0xD5, 0x42].concat(b, [0xFD, 0xFD, 0xFD]); };
+            const run = (to) => {
+                while (t + 20 <= to) {
+                    t += 20;
+                    if (slot) { if (slot[0] === 5) count = slot[1] >> 1; slot = null; }
+                    lit.push([t, driver || count > 0, driver]);
+                    if (count) count--;
+                }
+            };
+            return {
+                sent, lit, run, get t() { return t; },
+                async physical(target, sid, data) {
+                    sent.push(hex([target, sid].concat(data)));
+                    clock.t += opt.latency || 200; run(clock.t);
+                    await new Promise((r) => setImmediate(r));
+                    if (target !== 0x10) return null;
+                    if (sid === 0x22) return data[0] === 0xD5 && data[1] === 0x42 ? status() : [0x7F, 0x22, 0x31];
+                    if (sid === 0x10) { session = data[0]; return [0x50, data[0], 0, 0x32, 0x01, 0xF4]; }
+                    if (sid !== 0x2E || data[0] !== 0xD5 || data[1] !== 0x42) return [0x7F, sid, 0x31];
+                    if (data.length !== 6) return [0x7F, 0x2E, 0x13];
+                    if (session !== 3) return [0x7F, 0x2E, 0x31];
+                    const el = (data[2] << 8) | data[3];
+                    if (el >= 0x20 || el === 0x15) return [0x7F, 0x2E, 0x31];
+                    writes++;
+                    if (opt.lostAfter != null && writes > opt.lostAfter) { if (writes === opt.lostAfter + 1) slot = [el, (data[4] << 8) | data[5]]; throw new Error('transport lost'); }
+                    if (opt.nrc) return [0x7F, 0x2E, opt.nrc];
+                    slot = [el, (data[4] << 8) | data[5]];
+                    return [0x6E, 0xD5, 0x42];
+                },
+            };
+        };
+        const makeSp21 = (o) => {
+            const clock = { t: 0 }, diag = sp21(clock, o), asked = [];
+            const s = new Strobe({ diag, log, allowed: (what) => { asked.push(what); return o && o.gate ? o.gate(clock.t - diag.from) : null; }, now: () => clock.t,
+                sleep: (ms) => new Promise((r) => { clock.t += Math.max(ms, 1); diag.run(clock.t); setImmediate(r); }) });
+            diag.from = Infinity;
+            // find(), then the run's times counted from its start
+            const found = async () => { const k = await s.find(); diag.from = clock.t; diag.lit.length = 0; diag.reads = diag.sent.splice(0); asked.length = 0; return k; };
+            return { s, diag, clock, asked, found };
+        };
+        // the longest time the high beam is lit with the driver's request off
+        const own = (lit) => { let n = 0, max = 0; lit.forEach((c) => { n = c[1] && !c[2] ? n + 20 : 0; max = Math.max(max, n); }); return max; };
+        const runs = {};
+        for (const [name, o] of [['driver off', {}], ['the driver\'s high beam on', { driver: true }], ['slow replies', { latency: 1400 }]]) {
+            const { s, diag, clock, asked, found } = makeSp21(o);
+            const k = await found();
+            ok(k === 'fn' && s.fnAt === 0x10 && s.mask === null && diag.reads.every((x) => /^(40|10) 22 D5 42$/.test(x)),
+                'BCP_SP21 ' + name + ': found at 0x10 with light function reads only, no headlight unit asked');
+            diag.sent.length = 0;
+            const run = s.start({ pattern: 'both', rate: 'fast' });
+            const tick = () => (clock.t - diag.from >= 8000 ? s.stop() : setImmediate(tick)); setImmediate(tick);
+            await run;
+            clock.t += 2000; diag.run(clock.t);
+            const flashes = diag.sent.filter((x) => /^10 2E D5 42 00 05 00 [0-9A-F]{2}$/.test(x) && !/ 00 00$/.test(x));
+            ok(diag.sent[0] === '10 10 03' && diag.sent.slice(-2).join() === '10 2E D5 42 00 05 00 00,10 10 01'
+                && diag.sent.every((x) => /^10 (10 0[13]|2E D5 42 00 05 00 [0-9A-F]{2})$/.test(x)) && flashes.length >= (o.latency ? 3 : 10),
+                'BCP_SP21 ' + name + ': only the high beam at 0x10, ' + flashes.length + ' flashes, time 0 and 10 01 at the end');
+            if (!o.driver) ok(own(diag.lit) > 0 && own(diag.lit) <= 160 && !diag.lit[diag.lit.length - 1][1], 'BCP_SP21 ' + name + ': each flash lit at most 160 ms, dark after (' + own(diag.lit) + ' ms)');
+            ok(asked.length > 2 && asked.every((w) => w === 'strobe'), 'BCP_SP21 ' + name + ': the gate asked each flash, as on the other cars');
+            runs[name] = diag.sent.join();
+        }
+        // the driver's own high beam on changes nothing the strobe sends: no read of it, no refusal, no other cleanup
+        ok(runs['driver off'] === runs['the driver\'s high beam on'], 'BCP_SP21: the same requests with the driver\'s high beam on');
+        // the link lost after some flashes: nothing more can be sent, and the last flash ends by itself
+        {
+            const { s, diag, found } = makeSp21({ lostAfter: 4 });
+            await found();
+            await s.start({ pattern: 'police' });
+            const end = diag.t; diag.run(end + 3000);
+            const on = diag.lit.filter((c) => c[1]).map((c) => c[0]);
+            ok(on.length && on[on.length - 1] <= end && own(diag.lit) <= 160 && s.running === null && /refused \(no answer\)|stopped/.test(s.note),
+                'BCP_SP21 link lost: ends by itself within a flash, the run stopped (' + s.note + ')');
+        }
+        // refused: no flash, the session left
+        for (const nrc of [0x22, 0x31, 0x33]) {
+            const { s, diag, found } = makeSp21({ nrc });
+            await found();
+            await s.start({ pattern: 'police' });
+            ok(diag.sent.filter((x) => / 2E /.test(x) && !/ 00 00$/.test(x)).length === 1 && diag.sent[diag.sent.length - 1] === '10 10 01' && !diag.lit.some((c) => c[1]),
+                'BCP_SP21 NRC ' + hex([nrc]) + ': stops at the first flash, nothing lit (' + s.note + ')');
+        }
+        // the gate closing during a run (the driver gone): stopped at the next flash
+        {
+            const { s, diag, found } = makeSp21({ gate: (t) => (t > 3000 ? 'nobody in the car' : null) });
+            await found();
+            await s.start({ pattern: 'police' });
+            ok(/nobody in the car/.test(s.note) && diag.sent.slice(-2).join() === '10 2E D5 42 00 05 00 00,10 10 01', 'BCP_SP21 gate closed: stopped and handed back (' + s.note + ')');
+        }
+        // what it does not do there: the light show, in turn
+        {
+            const { s, diag, found } = makeSp21({});
+            await found();
+            await s.show({}); const a = s.note;
+            await s.start({ pattern: 'alternate' }); const b = s.note;
+            ok(diag.sent.length === 0 && /not with this car/.test(a) && /not with this car/.test(b), 'BCP_SP21: no light show, no in turn, nothing sent (' + a + ' / ' + b + ')');
+        }
+        // the same gate as the other body controllers: the high beam strobe while driving too (private property)
+        ok(gateWhy(gateChecks({ setting: true, away: false, moving: true }), 'strobe') === null && gateWhy(gateChecks({ setting: true, away: false, moving: true }), 'show') !== null,
+            'BCP_SP21: the strobe as on the other cars, while driving too (the light show standing still)');
     }
     console.log('ambient strobe: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);

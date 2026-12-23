@@ -8,7 +8,7 @@
       "description": "实时显示发动机、温度、进气、燃油、点火、轮胎和底盘数据。"
     }
   },
-  "version": "2.28.8",
+  "version": "2.28.18",
   "vendor": "custom",
   "loggingId": "OA93",
   "iconGlyph": "gauge",
@@ -42,6 +42,7 @@
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusSwitchDriveDynamicSport2": "rs",
       "statusVehicleDynamicEngine": "rs",
+      "displaySportPowertrain": "s",
       "statusActualValueTorque2": "rs"
     },
     "de.bmw.infrastructure.analytics.BasicDataSet": {
@@ -736,6 +737,27 @@
       ],
       "group": "Tiles"
     },
+    {
+      "key": "showTyreDetails",
+      "label": "Tyre sensor details (ID, battery, state)",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "on",
+          "Show"
+        ],
+        [
+          "off",
+          "Hide"
+        ]
+      ],
+      "group": "Tiles"
+    },
     {"key": "advanced", "label": "Advanced settings", "type": "bool", "default": false},
     {
       "key": "theme",
@@ -865,6 +887,20 @@
       ],
       "gearRatios": [5.0, 3.2, 2.143, 1.72, 1.313, 1.0, 0.823, 0.64],
       "gearRatiosNote": "ZF 8HP, 1st..8th"
+    },
+    "tpms": {
+      "comment": "Tyre sensors from the DSC (UDS 0x29) with read-only UDS 0x22, read inside the existing pollFuel cycle only while the Chassis page is visible and the car is active. DC98..DC9B are read round-robin (~2 s), DCD9/DAF0 every ~30 s. Wheel mapping uses the real position plus unique sensor ids, never DID or group order. batteryMode 'dsc_remaining_life': the tyre card BAT value is DC98..DC9B STAT_RESTLEBENSDAUER_WERT (raw 0..10 in 10 % steps, 10 = 100 %, anything else -> BAT --); DAF0's TAB_RF_BATTERIE_STATUS enum is never used as a percentage (0x0A is unavailable). The tyre card shows no wheel state text.",
+      "ecu": 41,
+      "blocks": ["DC98", "DC99", "DC9A", "DC9B"],
+      "life": "DCD9",
+      "status": "DAF0",
+      "liveMs": 2000,
+      "slowMs": 30000,
+      "staleMs": 15000,
+      "slowStaleMs": 90000,
+      "lowPct": 20,
+      "criticalPct": 10,
+      "batteryMode": "dsc_remaining_life"
     },
     "dme": {
       "comment": "Intake / fuel values from the engine unit (DME, ecu 18 = 0x12) with UDS 0x22. F4xx = the standard OBD PIDs (F40F = PID 0x0F); a candidate with \"obd\" instead of \"did\" asks for the same PID with OBD service 01 (some engine units refuse the F4xx identifiers with NRC 31). Candidates are tried in order; the first plausible one wins. value = raw * factor + offset (bar / deg C). If a tile says 'not available from this DME', add your engine's BMW-specific DID here. boost: tried in order when the sport display sends no boost (setting 'Boost from'); absolute pressure in kPa, the outside air pressure (baro) is subtracted. boostTarget / boostActual: boost pressure setpoint and actual (absolute kPa, baro subtracted), BMW DIDs first, then OBD PID 0x70; the tile only shows when the target answers. loadTarget / loadActual: requested and actual relative air charge in %. timing: OBD PID 0x0E, degrees before top dead centre. misfire: OBD service 06 monitor results (MID A2 = cylinder 1, A3 = cylinder 2 ...), tid 0C = misfires this driving cycle (0B = average of the last 10 cycles); engine units that only speak UDS are asked 0x22 F6A2... egs: gearbox temperature from the gearbox unit (EGS); give each candidate its \"ecu\".",
