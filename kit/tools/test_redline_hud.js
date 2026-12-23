@@ -622,6 +622,24 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
             t8 = 3500; b8.value();
             ok(l8.some((l) => /no lamp beat .*0 turn signal repeats/.test(l)), 'none: said, with the repeats counted');
         }
+        // #323 (shakhid, 2.2.5, the first minutes after the start): repeats that don't come: the blink plays on, ends with
+        // the signal, and by itself if even its end is lost; what came late or not is in the log
+        {
+            const lg = [], st = HS.styleOf(settingsOf());
+            let t = 5000;
+            const b = HS.start({ now: () => t, log: { info: (m) => lg.push(m), warn: () => {} } });
+            const h = b.handlers()['de.bmw.body.Light'].StatusFunctionsIndicators2;
+            const sig = (x) => h({ controlIndicateDirection: 'DAUER_BLINKEN_LINKS_EIN', activeFunctionIndicateDirection: x });
+            const flash = () => { sig('DAUERBLINKEN_LINKS'); t += 80; sig('DAUERBLINKEN_LINKS'); t += 560; };
+            for (let i = 0; i < 6; i++) flash();
+            const t0 = t, litAt = (x) => { const w = HS.viewOf(b.value(), x, st); return !!(w && w.left); };
+            ok([0, 1, 2, 3].every((i) => litAt(t0 + i * 640 + 100) && !litAt(t0 + i * 640 + 420)), 'repeats missing: four flashes more in step');
+            ok(!litAt(t0 + 8 * 640 + 100) && HS.untilChange(b.value(), t0 + 12 * 640, st) === null, 'nothing at all from the car: it ends by itself');
+            t = t0 + 3 * 640; flash();
+            sig('BLINKEN_AUS');
+            ok(!litAt(t + 10) && HS.viewOf(b.value(), t + 10, st) === null, 'the signal over: off at once');
+            ok(lg.some((l) => /repeats of a \d+ ms turn signal: 7 came, 0 late .* 3 missing/.test(l)), 'the missing ones in the log: ' + lg.join(' | '));
+        }
         // #323 (shakhid, 2.1.35, just after the car starts): the repeats late by a busy head unit, three of them fitting
         // 561 ms on a car known to blink every 650: the known period plays until 6 flashes say otherwise, nothing saved
         {
