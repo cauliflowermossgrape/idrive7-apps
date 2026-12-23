@@ -55,7 +55,7 @@ function draw(cv, G, t, v, act) {
     // --- state word (big), centered below the figure (no DME/version clutter) ---
     const word = v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested;
     const col = word === 'OPEN' ? (t.accent2 || '#81c4ff') : word === 'CLOSED' ? (t.crit || '#ef2b2d') : t.text;
-    cv.text(G.nameCase(word), W / 2, bottom - 96, 48, col, { align: 'center', font: 'bold', spacing: 0.3 });
+    cv.text(G.nameCase(word || '–'), W / 2, bottom - 96, 48, col, { align: 'center', font: 'bold', spacing: 0.3 });
 
     // only a genuine safety block speaks up; a timeout / no-answer (car asleep) shows
     // NOTHING, and no "sending…" clutter either.
@@ -145,7 +145,7 @@ function drawMap(cv, G, t, m, act, bottom) {
         cv.roundRect(px0 + i * (pw + pg), cy + 96, pw, 8, 4, m.map === i + 1 ? RED(t) : G.withAlpha('#ffffff', 0.12));
     }
     // seen on the owner's MG1 (MHD): the DME flashes the engine light while it changes maps
-    if (m.features && m.features.map && !m.readback) {
+    if (m.tuner === 'mhd') {
         cv.text('The engine light may flash while the map changes — that is normal', W / 2, cy + 134, 16,
             t.dim, { align: 'center', font: 'label' });
     }

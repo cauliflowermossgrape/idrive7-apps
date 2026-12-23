@@ -142,7 +142,9 @@ const Mg1ElAgk = {
  *   2F 03 nn  max cooling   (00 = off, 01 = on; the "on" capture was damaged, 01 by analogy)
  * The DME takes one by echoing 6F <fn> <nn>. A DME without the MHD flash rejects them.
  */
+const { mhdMemory } = require('./mhd');
 const MHD = { MAP: 0x01, FLAP: 0x02, COOLING: 0x03 };
+const MHD_FLAP = ['OEM', 'OPEN', 'CLOSED'];       // the value of 2F 02 and of MHD's flap byte in memory
 
 async function mhdSend(link, fn, value) {
     const r = await link.sendToDme(0x2F, [fn, value]);
@@ -155,8 +157,7 @@ const MhdFlap = {
     name: 'MHD · exhaust flap',
     simulated: false,
     armed: false,                            // armed at runtime from the app's arm setting
-    // the unlock check found the MHD tag, or the Platform setting says MHD
-    match(ident) { return !!(ident && ((ident.mhd && ident.mhd.flashed) || ident.platform === 'mhd')); },
+    match(ident) { return !!(ident && ident.present && ident.platform === 'mhd'); },
     _guard() {
         if (!this.armed) {
             const err = new Error('MHD flap control is not armed');
@@ -169,11 +170,13 @@ const MhdFlap = {
         const r = await mhdSend(link, MHD.FLAP, value);
         return { accepted: r.accepted, confirmed: 'UNKNOWN', detail: r.detail };
     },
-    async open(link) { return this._set(link, 0x01); },
-    async closed(link) { return this._set(link, 0x02); },
-    async oem(link) { return this._set(link, 0x00); },
-    // the tune has no read-back of the flap that we know of: the state stays as requested
-    async read() { return { accepted: true, confirmed: 'UNKNOWN', detail: 'no read-back on MHD' }; },
+    async open(link) { return this._set(link, MHD_FLAP.indexOf('OPEN')); },
+    async closed(link) { return this._set(link, MHD_FLAP.indexOf('CLOSED')); },
+    async oem(link) { return this._set(link, MHD_FLAP.indexOf('OEM')); },
+    async read(link) {
+        const v = await mhdMemory(link).read('flap');
+        return { accepted: v !== null, confirmed: v === null ? 'UNKNOWN' : MHD_FLAP[v], detail: v === null ? 'not read' : 'read from the DME' };
+    },
 };
 
 /*

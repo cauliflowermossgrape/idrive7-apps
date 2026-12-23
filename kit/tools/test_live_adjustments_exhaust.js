@@ -311,6 +311,106 @@ async function controllerTests() {
     });
 }
 
+/* ----------------------------------------------------------------- MHD: its own flap setting, read back -- */
+
+const FLAP_READ = '23 24 b0 00 60 e5 00 01';
+/** An armed car with an MHD DME (or, tuner 'off', the same one driven with BMW's job), controller and auto as main.js wires them. */
+async function mhdCar(o) {
+    o = Object.assign({ tuner: 'mhd', flap: 0, rom: [0x08, 0, 0, 0x5C, 0x64, 0x14, 0x6E, 0x06], set: {} }, o);
+    const dme = { flap: o.flap, sent: [], refuse: false }, s = Object.assign({ arm: 'on', tuner: o.tuner, driveLink: 'off', hold: 'on', closeLimit: '4000' }, o.set);
+    let cb;
+    const signals = {
+        async proxy() { return {}; }, async on(p, e, f) { cb = f; }, async onAvailable(p, f) { f(true); },
+        async call(p, m, req) {
+            const sid = req.serviceID, d = [...req.udsData];
+            dme.sent.push(hx([sid].concat(d)));
+            let r = [0x7F, sid, 0x31];
+            if (sid === 0x22 && d[0] === 0xF1 && d[1] === 0x90) r = [0x62, 0xF1, 0x90, 0x57];
+            if (sid === 0x22 && d[0] === 0xF1 && d[1] === 0x01) r = [0x62, 0xF1, 0x01, 1, 1].concat(o.rom);
+            if (sid === 0x22 && d[0] === 0x62 && d[1] === 0xFD) r = [0x62, 0x62, 0xFD, 0x23, 0x28];
+            if (sid === 0x23) r = hx([sid].concat(d)) === FLAP_READ ? [0x63, dme.flap] : r;
+            if (sid === 0x2F && !dme.refuse) { if (d[0] === 2 && d.length === 2) dme.flap = d[1]; r = [0x6F].concat(d); }
+            if (o.foreign && sid === 0x22 && d[1] === 0x01) setTimeout(() => cb({ udsResponse: Buffer.from([0, 0, 0, 0, 0, 0, 0x12, 0, 0, 0x7F, 0x22, 0x31]) }), 1);
+            setTimeout(() => cb({ udsResponse: Buffer.from([0, 0, 0, 0, 0, 0, 0x12, 0, 0].concat(r)) }), 2);
+            return 'NO_ERROR';
+        },
+    };
+    const ctl = new Controller({ log: quiet, signals, settings: { get: (k) => s[k] }, spec: {} });
+    const eng = { rpm: 900 };
+    const a = new AutoFlap({ controller: ctl, get: (k) => s[k], set: (k, v) => { s[k] = v; }, rpm: () => eng.rpm, ignitionOn: () => true, log: quiet, holdMs: 40 });
+    const repick = ctl.repick.bind(ctl);                                                // as main.js
+    ctl.repick = async () => { const st = await repick(); await a.dmeRead(st.confirmed); return st; };
+    if (o.drive) await a.driveMode(o.drive);                                              // it arrives before the DME is found
+    await ctl.start();
+    return { dme, s, ctl, a, eng, poll: async () => { const m = await ctl.readMhd(); if (m) a.observe(m); },
+        set: async (k, v) => { s[k] = v; await (k === 'arm' ? ctl.refresh() : ctl.repick()); await a.settingsChanged(k); },
+        view: () => { const v = ctl.view(); v.requested = a.desired; return { word: shown(v), lit: a.selected() }; },
+        f2: () => dme.sent.filter((x) => x.startsWith('2f')) };
+}
+
+async function mhdTests() {
+    const is = (x, mode) => assert.deepStrictEqual(x.view(), { word: mode, lit: mode });
+    await t('MHD: the flap as the DME has it is shown at the start, nothing is sent', async () => {
+        for (const [v, mode] of [[0, 'OEM'], [1, 'OPEN'], [2, 'CLOSED']]) { const x = await mhdCar({ flap: v }); is(x, mode); assert.deepStrictEqual(x.f2(), []); }
+    });
+    await t('MHD: not known (another ROM): nothing selected, its memory not read; a press still goes and shows', async () => {
+        const x = await mhdCar({ rom: [0x08, 0, 0, 0x30, 0x76, 1, 2, 3] }); is(x, null);
+        assert.ok(!x.dme.sent.some((c) => c.startsWith('23')));
+        await x.a.press('OPEN'); assert.deepStrictEqual(x.f2(), ['2f 02 01']); is(x, 'OPEN');
+        UI.draw(new Recorder(UI.W, UI.H, { textScale: 1.2 }), G, theme('m_tricolour'), { pages: ['Exhaust Flap'], page: 'Exhaust Flap', confirmed: 'UNKNOWN', requested: null, selected: null, angle: 0.5 }, {});
+    });
+    await t('MHD: Open / Close / OEM are MHD\'s commands, sent once: no hold, no rpm guard', async () => {
+        const x = await mhdCar(); await x.a.press('OPEN'); await x.a.press('CLOSED'); x.eng.rpm = 6500; await x.a.tick(); x.eng.rpm = null; await x.a.tick(); await sleep(120);
+        assert.deepStrictEqual(x.f2(), ['2f 02 01', '2f 02 02']); is(x, 'CLOSED'); assert.strictEqual(x.a.note(), null);
+        await x.a.press('OEM'); assert.strictEqual(x.dme.flap, 0);
+    });
+    await t('MHD: a change in its own menu shows, and is not undone, also when the link comes back', async () => {
+        const x = await mhdCar(); await x.a.press('OPEN'); x.dme.flap = 2; await x.poll(); is(x, 'CLOSED');
+        x.dme.flap = 0; await x.ctl.refresh(); await x.a.linkUp(); is(x, 'OEM'); assert.deepStrictEqual(x.f2(), ['2f 02 01']);
+    });
+    await t('MHD: a command the DME refused is not repeated, and the next read shows what the DME has', async () => {
+        const x = await mhdCar(); x.dme.refuse = true; await x.a.press('OPEN'); assert.strictEqual(x.ctl.view().accepted, false);
+        await x.poll(); is(x, 'OEM'); await sleep(120); assert.strictEqual(x.f2().length, 1);
+    });
+    await t('MHD, Drive mode: applied once the DME is found, then on every change', async () => {
+        const x = await mhdCar({ set: { driveLink: 'on' }, drive: 1 }); assert.deepStrictEqual(x.f2(), ['2f 02 01']); assert.strictEqual(x.a.selected(), 'DRIVE');
+        await x.a.driveMode(4); assert.strictEqual(x.dme.flap, 0);
+        const y = await mhdCar({ set: { driveLink: 'on' }, drive: 4, flap: 1 }); assert.strictEqual(y.dme.flap, 0, 'Comfort over a flap left open');
+        const z = await mhdCar({ set: { driveLink: 'on' }, drive: 1, flap: 1 }); assert.deepStrictEqual(z.f2(), [], 'as wanted already');
+    });
+    await t('MHD: a read that crosses a press, or ends after MHD was given up, is dropped', async () => {
+        const x = await mhdCar(); const p = x.ctl.readMhd(); await x.a.press('OPEN'); assert.strictEqual(await p, null);
+        const q = x.ctl.readMhd(); await x.set('tuner', 'off'); assert.strictEqual(await q, null);
+    });
+    await t('MHD: the refusal of another read is not the answer to the ROM check', async () => { is(await mhdCar({ flap: 1, foreign: true }), 'OPEN'); });
+    await t('MHD picked while BMW\'s Open is held: the hold ends, MHD\'s setting shown', async () => {
+        const x = await mhdCar({ tuner: 'off', flap: 2 }); await x.a.press('OPEN'); await x.set('tuner', 'mhd'); is(x, 'CLOSED');
+        const n = x.f2().length; await sleep(120); assert.strictEqual(x.f2().length, n);
+    });
+    await t('MHD given up: its setting stays, and is not sent as BMW\'s job', async () => {
+        const x = await mhdCar({ flap: 1 }); await x.set('tuner', 'off'); await x.a.linkUp(); await x.set('arm', 'on'); await sleep(120);
+        assert.deepStrictEqual(x.f2(), []); assert.strictEqual(x.dme.flap, 1); assert.strictEqual(x.a.selected(), 'OEM');
+        await x.a.press('OPEN'); assert.strictEqual(x.f2()[0], '2f 60 fd 03 03 e8'); await x.a.press('OEM');
+    });
+    await t('BMW\'s Close paused or latched by the rpm guard, then MHD picked: nothing sent, no warning left', async () => {
+        for (const rpm of [5000, null]) {
+            const x = await mhdCar({ tuner: 'off' }); await x.a.press('CLOSED'); x.eng.rpm = rpm; await x.a.tick();
+            x.s.tuner = 'mhd'; const p = x.ctl.repick(); await x.a.tick(); await p; await x.a.tick();
+            assert.ok(!x.f2().some((c) => c.startsWith('2f 02'))); assert.strictEqual(x.a.note(), null); is(x, 'OEM');
+        }
+    });
+    await t('MHD: a press during the read after the link came back stands', async () => {
+        const x = await mhdCar(); const p = x.ctl.repick(); await x.a.press('OPEN'); await p; await x.a.linkUp(); await x.poll();
+        assert.deepStrictEqual(x.f2(), ['2f 02 01']); is(x, 'OPEN');
+    });
+    await t('MHD given up with Drive mode on: BMW\'s job for the driving mode', async () => {
+        const x = await mhdCar({ set: { driveLink: 'on', hold: 'off' }, drive: 1 }); await x.set('tuner', 'off'); assert.strictEqual(x.f2().pop(), '2f 60 fd 03 03 e8');
+    });
+    await t('MHD, Disarmed: nothing sent, not even reads', async () => {
+        const x = await mhdCar({ set: { arm: 'off' } }); await x.a.press('OPEN'); assert.deepStrictEqual(x.dme.sent, []);
+    });
+}
+
 /* ------------------------------------------------------------------------------- picture + screen -- */
 
 async function pictureTests() {
@@ -435,6 +535,7 @@ async function specTests() {
 (async () => {
     await autoTests();
     await controllerTests();
+    await mhdTests();
     await pictureTests();
     await languageTests();
     await specTests();

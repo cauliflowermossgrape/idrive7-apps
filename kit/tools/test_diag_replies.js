@@ -147,7 +147,7 @@ const echo = (sid, data) => [sid + 0x40].concat(data);
     await tune.setMap(2);
     assert.strictEqual(tune.note, 'Not available on this car');
 
-    // 6. Settings: with the DME found, a theme change sends nothing; Car control re-detects it; while none
+    // 6. Settings: with the DME found, a theme change sends nothing, picking MHD only asks for its ROM; Car control re-detects it; while none
     // was found (asleep at start-up), any change looks again.
     const keys = require(path.join(root, 'apps/live_adjustments/app.json')).settings.map((x) => x.key);
     const { REFRESH_KEYS } = require(path.join(src, 'controller'));
@@ -171,10 +171,13 @@ const echo = (sid, data) => [sid + 0x40].concat(data);
     const n0 = sent.length;
     assert(n0 > 0, 'start reads the DME identity');
     const set = async (k, v) => { values[k] = v; changed.forEach((fn) => fn(k, v)); await later(30); };
-    for (const [k, v] of [['theme', 'ice'], ['renderer', 'software'], ['demo', 'on'], ['tuner', 'mhd']]) {
+    for (const [k, v] of [['theme', 'ice'], ['renderer', 'software'], ['demo', 'on']]) {
         await set(k, v);
         assert.strictEqual(sent.length, n0, 'a ' + k + ' change sent ' + (sent.length - n0) + ' DME requests');
     }
+    await set('tuner', 'mhd');
+    assert.strictEqual(sent.length, n0 + 1, 'picking MHD reads the software list once, and not the identity again');
+    await set('tuner', 'off'); sent.length = n0;
     await set('arm', 'off');
     assert.strictEqual(sent.length, n0);                          // disarmed: nothing at all
     await set('arm', 'on');

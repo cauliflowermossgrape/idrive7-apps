@@ -92,13 +92,15 @@ class AutoFlap {
         this._q = Promise.resolve();
         this._link = this.linkOn ? 'on' : 'off';
         this.rpmLost = false; // latched after manual CLOSE loses its RPM signal
+        this._mhd = false;            // MHD's flap at the last dmeRead()
     }
 
     get linkOn() { return this.get('driveLink') === 'on'; }
-    get holdOn() { return this.get('hold') !== 'off'; }
+    // MHD's DME keeps the setting itself, as its own menu sets it: no hold (it would undo the menu) and no rpm guard
+    get holdOn() { return this.get('hold') !== 'off' && !this.c.mhdFlap; }
     /** the hold's period: 15 s, or 5 s on "fast" (#342) */
     get holdMs() { return this.get('hold') === 'fast' ? FAST_HOLD_MS : this._holdMs; }
-    get limit() { const v = Number(this.get('closeLimit')); return v > 0 ? v : null; }
+    get limit() { const v = Number(this.get('closeLimit')); return v > 0 && !this.c.mhdFlap ? v : null; }
     get armed() { return !!this.c.armedSetting; }
 
     /** what goes to the car now */
@@ -145,8 +147,25 @@ class AutoFlap {
         this.paused = !!this.why;
     }
 
+    /** MHD: the setting read from the DME is the one shown; null: not known, none is */
+    observe(mode) {
+        this.sent = this.desired = mode;
+        this.paused = this.rpmLost = false;
+        this.why = null;
+        this.onChange();
+    }
+
+    /** the controller looked for the DME and read the flap: MHD's setting is shown, and Drive mode, when on, applied to it */
+    async dmeRead(confirmed) {
+        const was = this._mhd;
+        this._mhd = !!this.c.mhdFlap;
+        if (this._mhd) this.observe(confirmed === 'UNKNOWN' ? null : confirmed);
+        else if (was) this.observe('OEM');           // BMW's job again, as at the start
+        if ((this._mhd || was) && this.linkOn && !this.c.blocked) await this.linkUp();
+    }
+
     /** the car came up (ignition on): the DME starts on its own strategy, send what is wanted again */
-    linkUp() { this.sent = 'OEM'; if (this.linkOn && this.drive != null) { const m = flapFor(this.drive); if (m) { this.desired = m; this.source = 'drive'; } } return this.apply(false); }
+    linkUp() { if (!this.c.mhdFlap) this.sent = 'OEM'; if (this.linkOn && this.drive != null) { const m = flapFor(this.drive); if (m) { this.desired = m; this.source = 'drive'; } } return this.apply(false); }
 
     settingsChanged(key) {
         if (key === 'driveLink') {
@@ -180,7 +199,7 @@ class AutoFlap {
             this.log.warn('manual CLOSE lost RPM: requesting OEM; manual reselect required');
             return this.apply(true);
         }
-        if (this.desired !== 'CLOSED') { this.paused = false; this.why = null; return Promise.resolve(); }
+        if (this.desired !== 'CLOSED' || this.c.mhdFlap) { this.paused = false; this.why = null; return Promise.resolve(); }
         const r = this.rpm(), l = this.limit;
         if (!l) { if (this.paused) { this.paused = false; this.why = null; return this.apply(false); } return Promise.resolve(); }
         if (r === null) {
