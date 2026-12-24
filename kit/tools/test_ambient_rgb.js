@@ -464,6 +464,24 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     ok(writes.some((w) => w[0] === 0xda && (w[2] === door.nad || w[2] === 0) && w[3] === 1), 'carOwn off: our colour on it again');
     lights.stop();
 
+    // the body module silent while driving (#360): the log says the speed and who still answers, once in a while, by reads only
+    {
+        const said = [], asked = []; let quiet = true, kmh = 47.6;
+        const q = new Lights({ known: [{ bus: 0, nad: 1, loc: 0x0f, name: 'Passenger front door line' }], log: { info: (m) => said.push(m), warn: (m) => said.push(m) }, speed: () => kmh,
+            diag: { physical: async (at, sid, d) => { await sleep(2); if (sid === 0x22) asked.push(at); if (at === 0x12) return [0x62].concat(d, [1, 2, 3]); if (at === 0x10) return [0x7f, 0x22, 0x22]; return quiet ? null : [sid + 0x40].concat(d.slice(0, 2)); } } });
+        q.show(look('solid', { upper: { rgb: [1, 2, 3], bright: 50 } }));
+        const line = () => said.find((m) => /^lights: silent/.test(m)) || '';
+        await until(() => !!line());
+        ok(/since 48 km\/h, now 48 km\/h: body module 40 no answer, gateway 10 refuses \(22\), engine unit 12 answers/.test(line()), 'silent: the speed and who answers (' + line() + ')');
+        ok(asked.join() === [0x40, 0x10, 0x12].join(), 'silent: one read each');
+        q._pauseTill = 0; q._kick(); await until(() => said.filter((m) => /pausing/.test(m)).length >= 2); await sleep(50);
+        ok(asked.length === 3, 'silent again at once: not asked again within a minute');
+        quiet = false; kmh = 0; q._pauseTill = 0; q._kick();
+        await until(() => said.some((m) => /answered again/.test(m)));
+        ok(said.filter((m) => /answered again after \d+ s, at 0 km\/h/.test(m)).length === 1, 'answering again: said once, with the speed');
+        q.stop();
+    }
+
     // control: the driver's look, driving modes, favourites
     const values = { follow: true, keep: true, welcome: false, sportPulse: true, nightDim: true, flashAlerts: true }, fns = [];
     const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; fns.forEach((f) => f(k, v)); }, onChange: (f) => fns.push(f) };

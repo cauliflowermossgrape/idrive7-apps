@@ -269,6 +269,7 @@ async function background(bg) {
     // with someone in the car; the light show also with the car standing still (kit/parked.js, checked again on every
     // step: it stops when the car moves off); why not, or null
     const parked = Parked.watch(bg, log);
+    lights.speed = () => parked.speed();
     const checks = () => gateChecks({ setting: settings.get('strobe') === true, stealth: settings.get('stealth') === true, away: control._away,
         moving: parked.moving() });
     // Stop all (kit/panic.js) from any app: nothing new starts until it ends

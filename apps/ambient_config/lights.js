@@ -39,6 +39,9 @@ const S = require('./scenes');
 const HOLD_S = 60, RENEW_MS = 40000, MOVE_HOLD_S = 5, MOVE_RENEW_MS = 3000;
 const PAUSE_MS = 10000, FAILS = 4, RELEASE_TRIES = 3;
 const SP21 = '0F28B0';
+// the reads while the body module is silent (_silent): how many a start, how far apart
+const PROBES = 12, PROBE_MS = 60000;
+const kmh = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v) + ' km/h' : 'an unknown speed');
 const ALL = 0;                 // NAD 0: every light of the bus
 const AGAIN_MS = 700;          // a still colour's (or a give-back's) writes once more, this long after the last of them
 const HOLD_WAIT_MS = 3000;     // hold(): the longest it waits for a write (or read-back) of ours under way
@@ -78,12 +81,35 @@ class Lights extends EventEmitter {
         this.blind = this.lights.length > 0 && this.lights.every((l) => l.blind);
         this.readFail = false;         // the last find(): reads busy or silent (the kind blind mode is for)
         this.keepColour = !!o.keepColour;   // breathing in two colours: one write a bus that sets the brightness alone
+        this.speed = o.speed || (() => null);       // km/h, for the log (_silent)
+        this._quiet = null; this._probes = 0; this._probeT = null;   // _silent(): since when and at what speed no write is answered
         this._trace = 0; this._traceT = 0;  // writes still to log, and since when (the change they follow)
     }
 
     // Keep the address with the list, including blind mode where no read follows a restart.
     _remember() {
         this.emit('found', this.lights.map((l) => Object.assign({}, l, { bdc: this.bdc })));
+    }
+
+    /**
+     * The writes unanswered (#360: a car whose lights stop with the drive and come back at a red light), for the log only:
+     * the speed, and who still answers a harmless read (22 F150): the body module, the gateway's address, the engine unit.
+     * All silent: the car takes no diagnostics then; the body module alone: only that. In the pause, one read at a time,
+     * PROBES times a start at most and PROBE_MS apart; none once the lights are held (the strobe) or given back.
+     */
+    async _silent() {
+        if (this._probes >= PROBES || this._blocked || (this._probeT !== null && this.now() - this._probeT < PROBE_MS)) return;
+        this._probes++; this._probeT = this.now();
+        const said = [];
+        for (const [name, at] of [['body module', this.bdc], ['gateway', 0x10], ['engine unit', 0x12]]) {
+            if (this._stopped || this._blocked || this._holds.size) break;
+            if (at === this.bdc && said.length) continue;
+            let r = null, err = '';
+            try { r = await this.diag.physical(at, 0x22, [0xf1, 0x50], 2000, echo(0x22, [0xf1, 0x50]), { maxRetries: 0 }); } catch (e) { err = String(e && e.message || e); }
+            said.push(name + ' ' + at.toString(16) + ' ' + (r ? (r[0] === 0x62 ? 'answers' : 'refuses (' + (r[2] || 0).toString(16) + ')') : err || 'no answer'));
+        }
+        const q = this._quiet;
+        this.log.info('lights: silent' + (q ? ' for ' + Math.round((this.now() - q.at) / 1000) + ' s, since ' + kmh(q.speed) : '') + ', now ' + kmh(this.speed()) + (said.length ? ': ' + said.join(', ') : ''));
     }
 
     /** The next TRACE_WRITES writes logged, each with its time since now, what it was and how long it took. */
@@ -591,6 +617,8 @@ class Lights extends EventEmitter {
                 }
                 if (reply && reply[0] === 0x6e) {
                     this._fails = 0; this.writes++; this._times.push(this.now());
+                    if (this._quiet && this._quiet.told) this.log.info('lights: answered again after ' + Math.round((this.now() - this._quiet.at) / 1000) + ' s, at ' + kmh(this.speed()));
+                    this._quiet = null;
                     // (a bus given back: once more later; one not taken is not)
                     if (w.off && w.r.bus !== undefined && !w.r.again && this._gave.indexOf(w.r.bus) < 0) this._gave.push(w.r.bus);
                     if (w.off) w.lights.forEach((l) => this._last.delete(l));
@@ -605,11 +633,13 @@ class Lights extends EventEmitter {
                     // within its hold), so a body module that has gone to sleep is not asked again and again
                     if (w.off && (w.r.tries || 0) + 1 < RELEASE_TRIES) this._release.push(Object.assign({}, w.r, { tries: (w.r.tries || 0) + 1 }));
                     this.error = reply ? 'the body module refused (' + (reply[2] || 0).toString(16) + ')' : this.error || 'no answer from the body module';
+                    if (!reply && !this._quiet) this._quiet = { at: sent, speed: this.speed(), told: false };
                     if (++this._fails >= FAILS) {
                         this.log.warn('lights: ' + this.error + ', pausing');
                         this._fails = 0; this._pauseTill = this.now() + PAUSE_MS;
                         this._last.clear();
                         this.emit('change');
+                        if (!reply && !this._blocked) { if (this._quiet) this._quiet.told = true; await this._silent(); }
                     }
                 }
             }
