@@ -990,7 +990,7 @@ function start(ctx, src) {
         if (sigLayer && sigLook && JSON.stringify(want) !== JSON.stringify(sigLook)) dropSignals();
         // its middle (hudIndMiddle): the snowflake needs the outside temperature (with the car's data only)
         const st = sigLayer && sigLook ? sigLook : want;
-        const ex = st.middle === 'frost' && !playing && src.extras ? src.extras() : null;
+        const ex = HudSignals.needsOutside(st.middle) && !playing && src.extras ? src.extras() : null;
         // (the blink on its own steady clock, HudSignals.mono; the time shown from the wall's)
         const env = { outside: playing ? -2 : ex && ex.outside, wall: Date.now() };
         const w = HudSignals.viewOf(playing ? { turn: 'left', hold: 'holding', turnAt: 0, blindR: 'warn' } : src.indicators(), playing ? Date.now() : HudSignals.mono(), st, env);

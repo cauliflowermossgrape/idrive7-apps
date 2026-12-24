@@ -6,7 +6,8 @@
  * it. The turn signals as two arrows (blinking, about 1.5 a second, as the car's own lamps; hazards: both), and
  * Auto Hold as an "A" in a ring: in the arrows' colour while it holds the car, grey while it is on and not holding,
  * nothing when it is off. Nothing on, nothing drawn (hud.js then drops the layer).
- * The middle (hudIndMiddle): Auto Hold (as above), the time (the car's, 24 or 12 h: Units), a snowflake while it
+ * The middle (hudIndMiddle): Auto Hold (as above), the time (the car's, 24 or 12 h: Units), the time and the outside
+ * temperature (Units too), a snowflake while it
  * is 3 °C or colder outside, or nothing.
  * Its look (HUD looks > Indicators, styleOf): the colour (green, white, amber, blue), the other arrow while one
  * blinks (off, or both shown dim grey / white with the blinking one over it), the gap between the arrows (the
@@ -39,10 +40,13 @@ const dim = (hex, k) => [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i 
 const IDLE = { grey: dim(GREY, IDLE_DIM), white: dim('#f2f4f7', IDLE_DIM) };
 const WIDTHS = { close: 100, normal: SW, wide: 180 };
 // what goes between the arrows (setting hudIndMiddle, #323): Auto Hold, the time, a snowflake at FROST_C and colder, nothing
-const MIDDLES = { hold: 1, clock: 1, frost: 1, off: 1 };
+const MIDDLES = { hold: 1, clock: 1, clocktemp: 1, frost: 1, off: 1 };
+const hasClock = (m) => m === 'clock' || m === 'clocktemp', needsOutside = (m) => m === 'frost' || m === 'clocktemp';
 // the time needs this much more room between the arrows than the Auto Hold ring (a 24 h time is about 47 px wide,
 // the ring 23): the same space either side of it as the ring has with each gap (#323)
 const CLOCK_W = 26;
+// the outside temperature after the time (#323): the room it takes, "-12\u00b0" at the widest, and the space before it
+const TEMP_W = 50, TEMP_GAP = 9;
 // the time's colour (setting hudIndClockColour): white or grey, or the arrows' colour
 const CLOCK_COLOURS = { white: '#f2f4f7', grey: GREY, arrows: null };
 const FROST_C = 3, ICE = '#bfe6ff';
@@ -60,8 +64,8 @@ function styleOf(settings) {
     // (the blind spot bars: on a car that has sent its lane change warning, unless switched off)
     const blind = g('hudBlindSeen') === true && g('hudIndBlind') !== false;
     return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, middle: middle,
-        clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'),
-        blind: blind, w: WIDTHS[gap] + (middle === 'clock' ? CLOCK_W : 0) + (blind ? 2 * BLIND_PAD : 0),
+        fahrenheit: g('hudTempUnit') === 'f', clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'),
+        blind: blind, w: WIDTHS[gap] + (hasClock(middle) ? CLOCK_W : 0) + (middle === 'clocktemp' ? TEMP_W : 0) + (blind ? 2 * BLIND_PAD : 0),
         size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0), shift: num('hudIndShift', -300, 300, 0) };
 }
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
@@ -143,7 +147,34 @@ const MIRROR = { 0: null, 1: 'warn', 2: 'acute', 3: 'acute' };
  * for COAST beats without one, until the signal's own end (#323). A car that sends no edges keeps the turn signal's start and the period known; the log says which, once.
  */
 // a turn signal blinks 60 to 120 times a minute (UN R48: 90 +/- 30): 500 to 1000 ms, a little room past it
-const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10, ROUGH_OFF = 0.08, ROUGH_EDGES = 6, ROUGH_AGREE = 0.04, COAST = 6;
+const PERIOD_MIN = 500, PERIOD_MAX = 1100, FIT_KEEP = 12, GUARD_MS = 150, WAIT_POLL_MS = 10, ROUGH_OFF = 0.08, ROUGH_EDGES = 6, ROUGH_AGREE = 0.04, COAST = 6,
+    ON_TIME = 60, EARLY = 30, ON_SHARE = 0.75, SURE_SHARE = 0.9;
+/** How long after a flash of the blink { at, per } time x is (ms; up to EARLY before the next one: that one's, below 0). */
+function lag(x, at, per) { const r = (((x - at) % per) + per) % per; return per - r <= EARLY ? r - per : r; }
+/** The blink's line moved onto the least late of the times e on time for it. */
+function leastLate(e, at, per) { const on = e.map((x) => lag(x, at, per)).filter((d) => d <= ON_TIME); return on.length > 1 ? at + Math.min.apply(null, on) : at; }
+/** How many of the times e came within ON_TIME ms after a flash of the blink { at, per }. */
+function onTime(e, at, per) { let n = 0; for (let i = 0; i < e.length; i++) if (lag(e[i], at, per) <= ON_TIME) n++; return n; }
+/**
+ * The blink { per, at } that ON_SHARE or more of the times e are on time for, or null; known: the period known, kept in
+ * a tie (its nearest wins). The period then from the line through the ones on time.
+ */
+function beatIn(e, known) {
+    let best = null;
+    for (let per = PERIOD_MIN; per <= PERIOD_MAX; per += 5) {
+        for (let i = 0; i < e.length; i++) {
+            const n = onTime(e, e[i], per);
+            if (n >= ON_SHARE * e.length && (!best || n > best.n || (n === best.n && Math.abs(per - known) < Math.abs(best.per - known)))) best = { n: n, per: per, at: e[i] };
+        }
+    }
+    if (!best) return null;
+    const on = e.filter((x) => lag(x, best.at, best.per) <= ON_TIME), k = on.map((x) => Math.round((x - lag(x, best.at, best.per) - best.at) / best.per));
+    const f = fitLine(k, on);
+    if (!f || f.per < PERIOD_MIN || f.per > PERIOD_MAX) return null;
+    // (the least late of them)
+    const at0 = Math.min.apply(null, on.map((x, i) => x - f.per * k[i]));
+    return { per: f.per, at: at0, share: best.n / e.length };
+}
 /**
  * The line through edges e (ms) at cycles k: { per, at (the line at the last cycle) }, or null. Robust (Theil-Sen):
  * the period is the middle of every pair's, the offset the middle of the edges' (one message far late moves neither).
@@ -176,7 +207,7 @@ function start(opts) {
     let lampOn = false, cdsOn = false, src = null, told = false, savedMs = 0, ks = [], es = [], reps = 0;
     // a beat off the period known, from ROUGH_EDGES repeats or more: this signal's (sigMs: null not measured, 0 the period
     // known) and the signal before's (roughMs); taken only when both say the same (#323)
-    let sigMs = null, roughMs = 0;
+    let sigMs = null, roughMs = 0, lastStartAt = 0;
     const take = (s) => {
         if (src === s || src === null) return true;
         if (src !== 'rep' || s === 'rep') return false;
@@ -197,7 +228,7 @@ function start(opts) {
         }
     };
     /** a lamp edge at t: its cycle on the signal's line, the line fitted again, the phase and period from it */
-    const edge = (t, rough) => {
+    const edge = (t) => {
         const guess = v.beatMs || (v.fast ? v.periodMs / 2 : v.periodMs);
         if (es.length) {
             const d = t - es[es.length - 1];
@@ -210,30 +241,53 @@ function start(opts) {
         } else { ks = [0]; es = [t]; }
         const f = es.length >= 2 ? fitLine(ks, es) : null;
         const lo = v.fast ? PERIOD_MIN / 2.5 : PERIOD_MIN, hi = v.fast ? PERIOD_MAX / 1.5 : PERIOD_MAX;
-        // rough: edges from the repeated turn signal, whose messages come late by however busy the head unit is (just
-        // after the car starts most: #323, shakhid's 2.1.35 logs, 561 ms fitted from 3 edges on a car that blinks every
-        // ~650 ms): a beat more than ROUGH_OFF from the period known is taken only from ROUGH_EDGES edges on, and the
-        // period kept for the next drive only from them too; until then the period known, from the last edge
-        // 2.2.1's log (#323): a busy start's repeats agreeing over 6 flashes on 517 .. 561 ms were played and kept, and
-        // the next signals blinked that fast until 6 good flashes put it back: an off beat is taken only when the whole
-        // signal before measured the same (ROUGH_AGREE), never from one. The repeats only ever come late, never early:
-        // the blink from the least late of them
-        const off = f && v.known && !v.fast && Math.abs(f.per - v.periodMs) > ROUGH_OFF * v.periodMs;
-        if (f && rough && es.length >= ROUGH_EDGES) sigMs = off ? f.per : 0;
-        const agreed = off && es.length >= ROUGH_EDGES && roughMs && Math.abs(f.per - roughMs) <= ROUGH_AGREE * roughMs;
-        const early = (per) => Math.min.apply(null, es.map((x, i) => x - per * ks[i])) + per * ks[ks.length - 1];
-        if (f && rough && off && !agreed) { v.beatMs = v.periodMs; v.turnAt = early(v.periodMs); }
-        else if (f && f.per >= lo && f.per <= hi) {
-            v.beatMs = f.per; v.turnAt = es.length < 3 ? t : rough ? early(f.per) : f.at; v.known = true;
-            // a normal beat over 4 or more edges (rough ones: ROUGH_EDGES): the car's period, kept when it moved 10 ms or more
-            if (!v.fast && es.length >= (rough ? ROUGH_EDGES : 4)) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
+        if (f && f.per >= lo && f.per <= hi) {
+            v.beatMs = f.per; v.turnAt = es.length < 3 ? t : f.at; v.known = true;
+            // a normal beat over 4 or more edges: the car's period, kept when it moved 10 ms or more
+            if (!v.fast && es.length >= 4) { v.periodMs = Math.round(f.per); if (Math.abs(v.periodMs - savedMs) >= 10) save(); }
         } else v.turnAt = t;
-        if (rough && es.length >= 3) {
-            missed += ks[ks.length - 1] - ks[ks.length - 2] - 1;
+        v.rep = false; v.lastEdge = t; v.edges++;
+        return true;
+    };
+    /**
+     * A flash start at t from the repeated turn signal. Those messages come late by however busy the head unit is, most
+     * just after the car starts (#323, shakhid's logs: 14 of 34 late, by up to 458 ms of a 640 ms blink), but never early:
+     * the late ones scatter, the ones on time line up. So no single message moves the blink: its phase is the one most of
+     * the last FIT_KEEP came on time for (within ON_TIME ms), the present one kept until another has more (2.2.6 fitted
+     * a line through all of them: a message over half a blink late counted as the next flash, early).
+     * The period stays the one known. Another is taken from ROUGH_EDGES flashes on, when ON_SHARE of them are on time for
+     * it: one near the known one (ROUGH_OFF) at once, any other when
+     * the signal before said the same (ROUGH_AGREE) or FIT_KEEP flashes of this one do.
+     */
+    const roughEdge = (t) => {
+        es.push(t); if (es.length > FIT_KEEP) es.shift();
+        const per0 = beatOf(v), cur = es.length > 1 ? onTime(es, v.turnAt, per0) : 0;
+        let per = per0, at = es.length > 1 ? v.turnAt : t, best = cur;
+        es.forEach((x) => { const n = onTime(es, x, per0); if (n > best) { best = n; at = x; } });
+        if (!v.fast && es.length >= ROUGH_EDGES) {
+            const q = beatIn(es, v.periodMs);
+            sigMs = 0;
+            if (q) {
+                const near = Math.abs(q.per - v.periodMs) <= ROUGH_OFF * v.periodMs;
+                if (!near) sigMs = q.per;
+                // (or a whole FIT_KEEP of this signal's flashes in step with it: some 7 s are no busy start's chance)
+                const sure = es.length >= FIT_KEEP && q.share >= SURE_SHARE;
+                if (near || sure || (roughMs && Math.abs(q.per - roughMs) <= ROUGH_AGREE * roughMs)) {
+                    per = q.per; at = q.at; v.periodMs = Math.round(per);
+                    if (Math.abs(v.periodMs - savedMs) >= 10) save();
+                }
+            }
+        }
+        at = leastLate(es, at, per);
+        // (the start of the flash t belongs to)
+        v.turnAt = t - lag(t, at, per); v.beatMs = per; v.known = true;
+        if (es.length > 1) {
             const by = t - v.turnAt;
+            missed += Math.max(0, Math.round((v.turnAt - lastStartAt) / per) - 1);
             if (by > GUARD_MS) { late++; lateMax = Math.max(lateMax, by); }
         }
-        v.rep = !!rough; v.lastEdge = t; v.edges++;
+        lastStartAt = v.turnAt;
+        v.rep = true; v.lastEdge = t; v.edges++;
         return true;
     };
     /** a turn signal message (either field): a new signal starts over (StatusFunctionsIndicators2's own change: the
@@ -243,7 +297,7 @@ function start(opts) {
      * it happens, not at a flash. A changed message has its own ~80 ms echo (#323,
      * 2.1.30's log): the first message 0.3 of a beat or less after a changed one is none. Three gaps in
      * a row of about half the period: the failed-bulb beat; two of about the period: the normal one again. */
-    let votes = 0, lastStart = 0, lastMsg = {}, changedAt = 0;      // lastStart: the last flash start taken (an edge or not: the fit may merge it)
+    let votes = 0, flipGap = 0, lastStart = 0, lastMsg = {}, changedAt = 0;      // lastStart: the last flash start taken (an edge or not: the fit may merge it)
     const turnMsg = (x, two) => {
         const t = turnOf(x), at = now(), field = two ? 2 : 1;
         const key = JSON.stringify(x && typeof x === 'object' ? [x.controlIndicateDirection, x.activeFunctionIndicateDirection] : x);
@@ -258,7 +312,7 @@ function start(opts) {
             if (sigMs !== null) { roughMs = sigMs; sigMs = null; }
             v.turn = t; v.turnAt = at; v.beatMs = null; v.lastEdge = 0; v.edges = 0; v.offs = 0; ks = []; es = []; src = null; reps = 0; votes = 0; lastStart = 0; changedAt = 0; told = false;
             lastMsg = { [field]: key };
-            if (t && two) { lastStart = at; if (take('rep') && edge(at, true)) src = 'rep'; }
+            if (t && two) { lastStart = at; if (take('rep') && roughEdge(at)) src = 'rep'; }
             return;
         }
         const same = lastMsg[field] === undefined || lastMsg[field] === key;      // (this field's first: sent at a flash too)
@@ -276,10 +330,11 @@ function start(opts) {
         const had = lastStart; lastStart = at;
         if (had && (src === 'rep' || src === null)) {
             const r = g / v.periodMs, flip = v.fast ? r > 0.8 && r < 1.25 : r > 0.35 && r < 0.65;
-            votes = flip ? votes + 1 : 0;
+            // (alike too: late messages make short gaps, but not three the same)
+            votes = !flip ? 0 : votes && Math.abs(g - flipGap) > ON_TIME ? 1 : votes + 1; flipGap = g;
             if (votes >= (v.fast ? 2 : 3)) { v.fast = !v.fast; v.beatMs = null; ks = []; es = []; votes = 0; }
         }
-        if (take('rep') && edge(at, true)) { src = 'rep'; tell(at); }
+        if (take('rep') && roughEdge(at)) { src = 'rep'; tell(at); }
     };
     // the blind spot from either message: the more urgent of the two
     const blindBy = { status: {}, mirror: {} }, rest = { left: false, right: false };
@@ -364,15 +419,17 @@ function viewOf(ind, t, st, env) {
     const blindL = st && st.blind && ind ? ind.blindL || null : null, blindR = st && st.blind && ind ? ind.blindR || null : null;
     const hold = mid === 'hold' && ind ? ind.hold || null : null;
     // (t: the blink's clock, start's; the time of day from env.wall, the wall clock, when given)
-    const clock = mid === 'clock' ? clockOf(env && env.wall ? env.wall : t, st && st.clock12) : null;
+    const clock = hasClock(mid) ? clockOf(env && env.wall ? env.wall : t, st && st.clock12) : null;
     const out = env && env.outside, frost = mid === 'frost' && typeof out === 'number' && isFinite(out) && out <= FROST_C;
+    // (not known yet: the time alone)
+    const temp = mid === 'clocktemp' && typeof out === 'number' && isFinite(out) ? (Math.round(st.fahrenheit ? out * 9 / 5 + 32 : out) + 0) + '\u00b0' : null;
     if (!turn && !hold && !clock && !frost && !blindL && !blindR) return null;
     // the signal's beat (start: fitted, or the car's period known, halved on the failed-bulb beat); st.shift: the blink
     // that much earlier (ms; the HUD shows a little after the cluster: hudIndShift, set by eye); a flash no edge
     // confirms within GUARD_MS: cut short
     const half = beatOf(ind) / 2;
     const lit = !!turn && Math.floor(Math.max(0, t + ((st && st.shift) || 0) - (ind.turnAt || 0)) / half) % 2 === 0 && !unconfirmed(ind, t);
-    return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, frost: frost, blindL: blindL, blindR: blindR };
+    return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, temp: temp, cold: !!temp && out <= FROST_C, frost: frost, blindL: blindL, blindR: blindR };
 }
 /**
  * ms until the arrows next go on or off at time t (viewOf's blink), or null with no turn signal: hud.js redraws the
@@ -405,7 +462,7 @@ function unconfirmed(ind, t) {
     return ind.edges >= 2 && t > ind.lastEdge + guardOf(ind);
 }
 /** A key for what viewOf drew: nothing sent while it's the same. */
-const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || '', w.clock || '', w.frost ? 'F' : '', w.blindL || '', w.blindR || ''].join('|') : '');
+const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || '', w.clock || '', (w.temp || '') + (w.cold ? 'c' : ''), w.frost ? 'F' : '', w.blindL || '', w.blindR || ''].join('|') : '');
 
 /** A snowflake of radius r at (cx, cy): three bars through the middle, each end with a small V. */
 function snowflake(cv, cx, cy, r, c) {
@@ -447,8 +504,16 @@ function draw(cv, w, st) {
         cv.arc(W / 2, cy, 11.5, 14, 0, 360, c);
         cv.text('A', W / 2, cy + 7, 19, c, { align: 'center', font: 'bold' });
     }
-    if (w.clock) cv.text(w.clock, W / 2, cy + 8, 22, CLOCK_COLOURS[st.clockColour || 'white'] || col, { align: 'center', font: 'bold', literal: true });
+    if (w.clock) {
+        const cc = CLOCK_COLOURS[st.clockColour || 'white'] || col, f = { font: 'bold', literal: true };
+        if (w.temp && cv.textWidth) {
+            // the pair centred as one; the temperature icy at FROST_C and colder
+            const a = cv.textWidth(w.clock, 22, f), x = (W - a - TEMP_GAP - cv.textWidth(w.temp, 22, f)) / 2;
+            cv.text(w.clock, x, cy + 8, 22, cc, f);
+            cv.text(w.temp, x + a + TEMP_GAP, cy + 8, 22, w.cold ? ICE : cc, f);
+        } else cv.text(w.clock, W / 2, cy + 8, 22, cc, Object.assign({ align: 'center' }, f));
+    }
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { start, mono, untilChange, fitLine, ROUGH_EDGES, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { hasClock, needsOutside, TEMP_W, start, mono, untilChange, fitLine, ROUGH_EDGES, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
