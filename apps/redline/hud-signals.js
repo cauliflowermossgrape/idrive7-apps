@@ -121,6 +121,11 @@ function blindOf(v) {
     return { left: left, right: right, seen: !!(left || right || byNameOrNo(q, LCW_ON, LCW_ON_NO)) };
 }
 
+/* The mirror lamps' own request (LateralCollisionAvoidance requestWarningSteeringWheelExteriorMirror, #331: a G20 LCI
+ * sends no lateralCollisionAvoidanceQualifiers): one number a side, 15 no value. No table for them in the car's
+ * catalogue: read as the status above (0 off, 1 warning, 2 and 3 urgent), anything else shows nothing. */
+const MIRROR = { 0: null, 1: 'warn', 2: 'acute', 3: 'acute' };
+
 /**
  * The car's indicators, kept from its watches: handlers() for main.js (one watch per interface, merged there),
  * value() = { turn, hold, turnAt, fast, periodMs, beatMs, lastEdge, edges } (turnAt: when the blink's lit half
@@ -276,6 +281,10 @@ function start(opts) {
         }
         if (take('rep') && edge(at, true)) { src = 'rep'; tell(at); }
     };
+    // the blind spot from either message: the more urgent of the two
+    const blindBy = { status: {}, mirror: {} }, rest = { left: false, right: false };
+    const worse = (a, b) => (a === 'acute' || b === 'acute' ? 'acute' : a || b || null);
+    const blindNow = () => { v.blindL = worse(blindBy.status.left, blindBy.mirror.left); v.blindR = worse(blindBy.status.right, blindBy.mirror.right); };
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
@@ -318,8 +327,20 @@ function start(opts) {
                     const w = x && typeof x === 'object' ? x.statusLaneChangeWarning : null;
                     once('blind spot', x && typeof x === 'object' ? [x.qualifierLaneChangeWarning, w && w.statusLaneChangeWarningLeft, w && w.statusLaneChangeWarningRight] : x);
                     const b = blindOf(x);
-                    v.blindL = b.left; v.blindR = b.right;
+                    blindBy.status = b;
+                    blindNow();
                     if (b.seen && settings && settings.get('hudBlindSeen') !== true) { settings.set('hudBlindSeen', true); if (log) log.info('indicators: this car has the blind spot warning: its bars on the HUD'); }
+                },
+                // (a side counts once it has been 0: a car whose lamp at rest is another number shows no bar all day)
+                requestWarningSteeringWheelExteriorMirror: (x) => {
+                    const l = x && typeof x === 'object' ? x.requestExteriorMirrorDisplayWarningLeftHand : undefined, r = x && typeof x === 'object' ? x.requestExteriorMirrorDisplayWarningRightHand : undefined;
+                    once('mirror lamps', x && typeof x === 'object' ? [l, r, x.qualifierFunctionLaneChangeWarning2] : x);
+                    if (l === 0) rest.left = true;
+                    if (r === 0) rest.right = true;
+                    const b = { left: (rest.left && MIRROR[l]) || null, right: (rest.right && MIRROR[r]) || null };
+                    blindBy.mirror = b;
+                    blindNow();
+                    if ((b.left || b.right) && settings && settings.get('hudBlindSeen') !== true) { settings.set('hudBlindSeen', true); if (log) log.info('indicators: this car lights its mirror lamps: the blind spot bars on the HUD'); }
                 },
             },
         }),

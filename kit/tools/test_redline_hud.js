@@ -366,7 +366,7 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     let t = 1000;
     const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
     ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance,de.bmw.infotainment.vehicle.CDS2', 'its four interfaces, merged into the app\'s one watch each (main.js)');
-    Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f]), i + ': in app.json'));
+    Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f] || (spec.signals[i]._broadcasts || []).indexOf(f) >= 0), i + ': in app.json'));
     ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
     h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
     let w = HS.viewOf(ind.value(), t);
@@ -432,6 +432,15 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         let gap = 0; for (let y = 0; y < HS.SH; y++) { const i = (y * st.w + st.w - 9) * 4; if (bc.d[i + 3]) gap++; }
         ok(red > 60 && gap === 0, 'the urgent warning red, clear of the arrow (' + red + ' px)');
         ok(HS.viewKey(bw) !== HS.viewKey(Object.assign({}, bw, { blindR: 'acute' })), 'a change of warning is sent');
+        // the mirror lamps' own request: a car that sends no status (#331, a G20 LCI)
+        const mv = {}, mi = HS.start({ log: { info: () => {} }, now: () => 1000, settings: { get: (k) => mv[k], set: (k, x) => { mv[k] = x; } } }), MB = mi.handlers()['de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance'];
+        const lamps = (l, r) => { MB.requestWarningSteeringWheelExteriorMirror({ requestExteriorMirrorDisplayWarningLeftHand: l, requestExteriorMirrorDisplayWarningRightHand: r }); const x = mi.value(); return [x.blindL, x.blindR].join(); };
+        ok(lamps(15, 15) === ',' && lamps(1, 1) === ',' && mv.hudBlindSeen === undefined, 'mirror lamps: no value, or never seen off: no bars');
+        ok(lamps(0, 0) === ',' && mv.hudBlindSeen === undefined && lamps(1, 0) === 'warn,' && mv.hudBlindSeen === true && lamps(0, 2) === ',acute' && lamps(0, 9) === ',' && lamps(15, 15) === ',', 'mirror lamps: each side by its number, an unknown one nothing');
+        lamps(1, 0); MB.lateralCollisionAvoidanceQualifiers({ qualifierLaneChangeWarning: 9, statusLaneChangeWarning: { statusLaneChangeWarningLeft: 2, statusLaneChangeWarningRight: 0 } });
+        ok(mi.value().blindL === 'acute' && lamps(0, 0) === 'acute,', 'both messages: the more urgent one, neither clears the other');
+        MB.requestWarningSteeringWheelExteriorMirror(null);
+        ok((() => { const e = spec.signals['de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance']; return e.lateralCollisionAvoidanceQualifiers === 's' && e._broadcasts.indexOf('requestWarningSteeringWheelExteriorMirror') >= 0; })(), 'the app asks for both: a field and an event');
         ok(spec.settings.some((x) => x.key === 'hudIndBlind' && x.default === true && x.when.hudBlindSeen) && spec.settings.some((x) => x.key === 'hudBlindSeen' && x.hidden), 'Settings: on by default, only on a car that has it');
     }
     // where: under the tach, clear of BMW's speed and the directions' corner, at the default place and moved

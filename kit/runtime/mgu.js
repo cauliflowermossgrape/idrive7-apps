@@ -728,11 +728,15 @@ async function runInner(impl) {
     const active = () => Promise.resolve().then(() => app.registerActive())
         .then(() => log.info('registered active (' + upMs() + ' ms)')).catch((e) => log.warn('registerActive: ' + e));
     app.on('appStatusProxyReady', active);
+    // MEMORY_OUT is all apps together over the head unit's limit, not this one over its own (that is
+    // MEMORY_LIMIT_REACHED): who holds how much, for the log (#331)
+    const appsMemory = () => { try { const l = require('./appmem.js').line(); if (l) log.info('apps\' memory: ' + l); } catch (e) { /* a log line only */ } };
     // (a stop MainApp asked for is no failed start for safe boot: CONFIG_STATE starts and quick sleeps end this way)
     // (its reason, as MainApp gives it: STOP_REQUEST, MEMORY_LIMIT_REACHED, CPU_LIMIT_REACHED or UNKNOWN, #331)
     app.on('shutdown', (p) => {
         const r = p && p.reason, why = r && typeof r === 'object' ? (r.name || JSON.stringify(r)) : r;
         log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : '') + ', ' + memNow());
+        if (/MEMORY/.test(String(why))) appsMemory();
         if (safeBoot) safeBoot.stopped();
         setTimeout(() => process.exit(0), 200);
     });
@@ -752,6 +756,7 @@ async function runInner(impl) {
             px.memoryLevelChanged.subscribe((v) => {
                 const lv = v && typeof v === 'object' ? (v.memory && v.memory.name) || v.memory || JSON.stringify(v) : v;
                 log.info('memory level of the head unit\'s apps: ' + lv + ', ours ' + memNow());
+                if (/LOW|OUT/.test(String(lv))) appsMemory();
             }).catch((e) => log.info('memory level: ' + (e && e.message || e)));
         }
     } catch (e) { log.info('memory level: ' + (e && e.message || e)); }

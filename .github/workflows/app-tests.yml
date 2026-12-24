@@ -128,6 +128,7 @@ jobs:
       - run: node kit/tools/test_fault_context.js
       - run: node kit/tools/test_safe_boot.js
       - run: node kit/tools/test_panic.js
+      - run: node kit/tools/test_appmem.js
       # The run above loads the English catalog, so it skips the glyph check: test_zh.js has to run on zh-CN stages for
       # that (--preview-only needs no SDK). dtc_scanner has its own run because it ships diagnostic-zh-CN.json as its atlas.
       - run: python3 kit/tools/build.py --language zh-CN --preview-only service
@@ -187,4 +188,5 @@ jobs:
       - run: node kit/tools/test_twin_dme.js
       - run: node kit/tools/test_safe_boot.js
       - run: node kit/tools/test_panic.js
+      - run: node kit/tools/test_appmem.js
       - run: node kit/tools/test_signal_hunter.js
