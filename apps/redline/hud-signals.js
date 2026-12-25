@@ -24,7 +24,8 @@
  * The blind spot warnings (#331, setting "hudIndBlind"): a slim bar outside each arrow, amber while the car's lane
  * change warning lights that side's mirror, red for its urgent warning (indicating towards a car there). From
  * driverassistanceapplications.LateralCollisionAvoidance's statusLaneChangeWarning (each new raw value logged once: not
- * yet seen on a car). The strip makes room for them only on a car that has sent the function (hudBlindSeen).
+ * yet seen on a car). The strip makes room for them only on a car that has sent the function (hudBlindSeen). A car that
+ * sends neither that nor the mirror lamps' request: the lamps read from the body controller (mirrorlamps.js, readLamps).
  */
 const fs = require('fs');
 const path = require('path');
@@ -337,9 +338,10 @@ function start(opts) {
         if (take('rep') && roughEdge(at)) { src = 'rep'; tell(at); }
     };
     // the blind spot from either message: the more urgent of the two
-    const blindBy = { status: {}, mirror: {} }, rest = { left: false, right: false };
+    const blindBy = { status: {}, mirror: {}, read: {} }, rest = { left: false, right: false };
     const worse = (a, b) => (a === 'acute' || b === 'acute' ? 'acute' : a || b || null);
-    const blindNow = () => { v.blindL = worse(blindBy.status.left, blindBy.mirror.left); v.blindR = worse(blindBy.status.right, blindBy.mirror.right); };
+    const blindNow = () => { v.blindL = worse(worse(blindBy.status.left, blindBy.mirror.left), blindBy.read.left); v.blindR = worse(worse(blindBy.status.right, blindBy.mirror.right), blindBy.read.right); };
+    let sent = false;       // the car has sent one of the two itself (with a value in it)
     const seen = [];
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
@@ -383,6 +385,7 @@ function start(opts) {
                     once('blind spot', x && typeof x === 'object' ? [x.qualifierLaneChangeWarning, w && w.statusLaneChangeWarningLeft, w && w.statusLaneChangeWarningRight] : x);
                     const b = blindOf(x);
                     blindBy.status = b;
+                    if (b.seen) sent = true;
                     blindNow();
                     if (b.seen && settings && settings.get('hudBlindSeen') !== true) { settings.set('hudBlindSeen', true); if (log) log.info('indicators: this car has the blind spot warning: its bars on the HUD'); }
                 },
@@ -392,6 +395,7 @@ function start(opts) {
                     once('mirror lamps', x && typeof x === 'object' ? [l, r, x.qualifierFunctionLaneChangeWarning2] : x);
                     if (l === 0) rest.left = true;
                     if (r === 0) rest.right = true;
+                    if (l === 0 || r === 0) sent = true;
                     const b = { left: (rest.left && MIRROR[l]) || null, right: (rest.right && MIRROR[r]) || null };
                     blindBy.mirror = b;
                     blindNow();
@@ -400,6 +404,14 @@ function start(opts) {
             },
         }),
         value: () => { tell(now()); return v; },
+        /** Whether the car sends the blind spot itself. */
+        blindSent: () => sent,
+        /** The mirror lamps as read (mirrorlamps.js): 'warn', 'acute' or null a side. */
+        readLamps: (left, right) => {
+            blindBy.read = { left: left, right: right };
+            blindNow();
+            if ((left || right) && settings && settings.get('hudBlindSeen') !== true) { settings.set('hudBlindSeen', true); if (log) log.info('indicators: the mirror lamps read: the blind spot bars on the HUD'); }
+        },
     };
 }
 

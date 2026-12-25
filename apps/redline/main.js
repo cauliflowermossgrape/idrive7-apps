@@ -29,6 +29,7 @@
  *   shiftlab.js  times each upshift under load (rpm drop, the dip in g), the pull per gear and 250 rpm;
  *   kickdown.js  how fast the gearbox drops a gear on a kick (from the jump in engine torque), or holds it
  *   gearbox.js   gearbox oil temperature for the HUD (EGS over read-only UDS, or BasicDataSet)
+ *   mirrorlamps.js  the blind spot lamps in the mirrors from the body controller (read-only UDS), for the HUD's bars
  *   knock.js     knock retard from the engine unit for the HUD's knock warning and readout (read-only UDS)
  *   fuel.js      fuel use from the engine unit for the HUD's fuel readout (read-only UDS / OBD)
  *   powerlog.js  the car's own power and fuel displays, logged raw while those readouts are on (scale learning)
@@ -83,6 +84,7 @@ const shiftDemo = require('./shiftdemo');
 const LogView = require('./logview');
 const Call = require('./call');
 const HudSignals = require('./hud-signals');
+const MirrorLamps = require('./mirrorlamps');
 const Sheet = require('./kit/sheet');
 
 const W = 1600, H = 520;
@@ -268,6 +270,11 @@ async function runRedline(ctx) {
         // a car that sends no gear (a manual, #209): the engine unit's own, asked only while Redline's page or HUD is
         // in use, the engine running and the car still sending none (an automatic's gearbox gear is never replaced)
         const dmeGear = new DmeGear(ctx, () => gearbox.diag());
+        // the blind spot lamps read from the body controller, on a car that doesn't send them (#331); the HUD asks for it
+        const mirrorLamps = new MirrorLamps(ctx, () => gearbox.diag(), {
+            speed: () => { const d = car.data(); return d.demo ? null : d.speed; },
+            needed: () => !indicators.blindSent(), on: indicators.readLamps,
+        });
         car.gearSource = () => dmeGear.value();
         setInterval(() => {
             const d = car.data(), inUse = ui.isVisible('MAIN') || settings.get('hud') === 'on';
@@ -1409,6 +1416,7 @@ async function runRedline(ctx) {
             // a call ringing: BMW's call card on the HUD, the tach out of its way
             ringing: () => call.ringing(),
             indicators: () => (car.data().demo ? null : indicators.value()),
+            mirrorLamps: mirrorLamps,
             // the tach's peak marker (drops back after "Peak hold"), the last upshift's grade for 1.5 s,
             // boost once it has moved and is under 2 s old (none from the demo drive)
             peak: () => peakRpm,

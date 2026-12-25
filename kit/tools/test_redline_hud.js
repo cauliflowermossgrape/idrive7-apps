@@ -439,6 +439,7 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         ok(lamps(0, 0) === ',' && mv.hudBlindSeen === undefined && lamps(1, 0) === 'warn,' && mv.hudBlindSeen === true && lamps(0, 2) === ',acute' && lamps(0, 9) === ',' && lamps(15, 15) === ',', 'mirror lamps: each side by its number, an unknown one nothing');
         lamps(1, 0); MB.lateralCollisionAvoidanceQualifiers({ qualifierLaneChangeWarning: 9, statusLaneChangeWarning: { statusLaneChangeWarningLeft: 2, statusLaneChangeWarningRight: 0 } });
         ok(mi.value().blindL === 'acute' && lamps(0, 0) === 'acute,', 'both messages: the more urgent one, neither clears the other');
+        ok(mi.blindSent() === true, 'a car that sends it: not read from the body controller');
         MB.requestWarningSteeringWheelExteriorMirror(null);
         ok((() => { const e = spec.signals['de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance']; return e.lateralCollisionAvoidanceQualifiers === 's' && e._broadcasts.indexOf('requestWarningSteeringWheelExteriorMirror') >= 0; })(), 'the app asks for both: a field and an event');
         ok(spec.settings.some((x) => x.key === 'hudIndBlind' && x.default === true && x.when.hudBlindSeen) && spec.settings.some((x) => x.key === 'hudBlindSeen' && x.hidden), 'Settings: on by default, only on a car that has it');

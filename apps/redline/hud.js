@@ -982,6 +982,7 @@ function start(ctx, src) {
         const pv = mItems ? mView() : placeView();
         const on = pv.get('hudIndicators') === true && src.indicators;
         if (!on) { if (sigLayer) dropSignals(); return; }
+        if (!playing && src.mirrorLamps && pv.get('hudIndBlind') !== false) src.mirrorLamps.want();
         const want = HudSignals.styleOf(pv);
         if (mItems && ((mItems.signals.inherited && mItems.signals.size !== want.size) ||
             mItems.signals.w !== Math.round(want.w * mItems.signals.size / 100))) {

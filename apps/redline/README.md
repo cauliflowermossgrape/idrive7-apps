@@ -896,6 +896,7 @@ Useful lines:
 | `powerlog.js` | The car's own power meter and fuel-use displays logged raw to `redline-power.log` (scale learning) |
 | `quietlog.js` | keeps redline.log small: the same kind of line at most every 10 minutes, with a count of the ones held back |
 | `gearbox.js` | Gearbox oil temperature (EGS `0x18` over read-only UDS 22, or SOME/IP BasicDataSet) |
+| `mirrorlamps.js` | The blind spot lamps in the mirrors from the body controller (read-only UDS 22 D347), on a car that doesn't send them |
 | `knock.js` | Knock retard from the engine unit (read-only UDS 22) |
 | `electrical.js` | 12 V and hybrid battery readouts (car signals and read-only UDS; hybrid found by the app) |
 | `tyres.js` | Tyre pressures, targets and temperatures from the car's signals; the Tyres readout and its colours |
