@@ -474,6 +474,22 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(sc.max >= 35 && sc.max % 5 === 0, 'psi: grows as the bar scale does (35 psi seen) ' + JSON.stringify(sc));
     assert.strictEqual(SCR.scale('sig:pFL', null, 'psi', null).min, 20, 'tyres in psi: from 1.5 bar = 21.8 psi, rounded down');
     assert.ok(SCR.scale('sig:torque', null, 'lb-ft', null).max === 450 && SCR.scale('sig:power', null, 'hp', null).max === 450, 'lb-ft and hp from the Nm / kW scales');
+    // the top torque and power kept over a restart (#361)
+    {
+        const { Tops } = require(path.join(ROOT, 'apps', 'live_data', 'tops')), f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tops-')), 'tops.json'), quietLog = { warn: (m) => { throw new Error(m); } };
+        const a = new Tops(f, quietLog);
+        [500, 1900, 1900, 510].forEach((n) => a.feed('sig:torque', 'Nm', n));
+        assert.strictEqual(a.get('sig:torque', 'Nm'), 510, 'a single high reading is not kept');
+        [812, 830].forEach((n) => a.feed('sig:torque', 'Nm', n));
+        [600, 615].forEach((n) => a.feed('sig:power', 'hp', n));
+        [9000, 9001, 700].forEach((n) => a.feed('sig:torque', 'Nm', n));
+        [250, 250].forEach((n) => a.feed('sig:speed', 'km/h', n));
+        const b = new Tops(f, quietLog), hi = b.get('sig:torque', 'Nm');
+        assert.ok(hi === 830 && b.get('sig:speed', 'km/h') === null && Math.abs(b.get('sig:power', 'hp') - 600) < 0.01 && Math.abs(b.get('sig:power', 'kW') - 447.4) < 0.1, 'kept over a restart, in any unit');
+        assert.ok(SCR.scale('sig:torque', null, 'Nm', { lo: 0, hi }).max >= 830, 'the scale starts grown');
+        b.forget('sig:torque');
+        assert.strictEqual(new Tops(f, quietLog).get('sig:torque', 'Nm'), null, 'chosen again: forgotten');
+    }
     assert.strictEqual(SCR.scale('sig:speed', null, 'mph', null).max, 180, 'mph: 260 km/h = 162 mph, rounded up');
     assert.strictEqual(SCR.scale('sig:tcAvg', null, 'mpg', { lo: 20, hi: 31 }).max, 60, 'mpg: its own scale, not the l/100 km one turned over');
     {

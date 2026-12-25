@@ -74,6 +74,7 @@ const SIG = require('./signals');
 const SCR = require('./screens');
 const TRIPS = require('./trips');
 const DEMO = require('./demo');
+const { Tops } = require('./tops');
 const PICK = require('./picker');
 const PAGES = require('./pages');
 const { t: translate, plural } = require('./kit/i18n');
@@ -985,6 +986,8 @@ mgu.run({
         // per value: the range seen (scales that grow), the peak held a moment, the last 5 minutes (the traces)
         const ranges = new Map(), peaks = new Map(), traces = new Map();
         const TRACE_MS = 2500, TRACE_N = 120;
+        // the highest torque and power shown, kept over a restart (tops.js, #361); never the demo's
+        const tops = new Tops(path.join(ctx.dataDir, 'tops.json'), log);
         /** what a gauge shows: { empty } or { name, text, dim, warn, n, u, d, sc, peak, hist } */
         function slotData(slot) {
             if (!slot) return { empty: true };
@@ -996,6 +999,7 @@ mgu.run({
             let r = ranges.get(slot.k), p = peaks.get(slot.k), tr = traces.get(slot.k);
             if (!r) ranges.set(slot.k, (r = { lo: n, hi: n }));
             r.lo = Math.min(r.lo, n); r.hi = Math.max(r.hi, n);
+            if (!useDemo() && !sigDemo()) { tops.feed(slot.k, num.u, n); const top = tops.get(slot.k, num.u); if (top !== null) r.hi = Math.max(r.hi, top); }
             if (!p || n >= p.v || now - p.t > SCR.PEAK_MS) peaks.set(slot.k, (p = { v: n, t: now }));
             if (!tr) traces.set(slot.k, (tr = { t: 0, pts: [] }));
             if (now - tr.t >= TRACE_MS) { tr.t = now; tr.pts.push(n); if (tr.pts.length > TRACE_N) tr.pts.shift(); }
@@ -1007,6 +1011,7 @@ mgu.run({
         function setSlot(sc, i, c) {
             while (sc.slots.length <= i) sc.slots.push(null);
             sc.slots[i] = c ? { k: c[0], fav: Object.assign({}, c[1]) } : null;
+            if (c) { tops.forget(c[0]); ranges.delete(c[0]); }      // chosen again: its scale from the start
             if (sc === blank && filled(sc)) { screens.push(sc); blank = { layout: SCR.LAYOUTS[0].id, slots: [] }; }
             saveScreens();          // one left without values goes
             log.info('screen ' + (screens.indexOf(sc) + 1) + ': gauge ' + (i + 1) + ' = ' + (c ? c[0] : 'none'));
