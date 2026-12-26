@@ -15,8 +15,8 @@
  *             which works on this car
  *
  * READ ONLY. It talks to the DME through kit/readonly-diag.js, which refuses everything but reading requests
- * (22 ReadDataByIdentifier, 01 OBD current data) before they leave the head unit: no writes, no sessions, no
- * memory access. It reads only while its screen is shown, every few seconds (setting), and stops at once when
+ * (22 ReadDataByIdentifier, 01 OBD current data, 23 only inside bootmod3's own memory listed below) before they
+ * leave the head unit: no writes, no sessions. It reads only while its screen is shown, every few seconds (setting), and stops at once when
  * Stop all (kit/panic.js) is pressed. Close the app while flashing the DME (any diagnostic traffic during a
  * flash is best avoided).
  *
@@ -145,7 +145,7 @@ mgu.run({
             currentLocation: gps('currentLocation'), rawPositionData: gps('rawPositionData'),
         }, log, { pollMs: 5000 }).then((r) => log.info('GPS ' + (r.error ? 'not available: ' + r.error : 'subscribed')));
         const learner = new TankLearner(path.join(ctx.dataDir, 'tank.json'), {
-            log, onFill: (f) => { if (!demo()) { stations.fill(Object.assign({}, f, { pos: position.fix(10 * 60000) })); redraw(); } },
+            log, onFill: (f) => { if (!demo()) { stations.fill(Object.assign({}, f, { pos: parked.moving() ? null : position.fix(10 * 60000) })); redraw(); } },
         }).load();
 
         /* ---------- demo: no diagnostic link (the emulator), or asked for ---------- */
@@ -170,16 +170,23 @@ mgu.run({
 
         /* ---------- the fuel in the tank (the cluster's, when the car sends it) ---------- */
         let tankLive = null, tankT = 0, handL = null;
-        ctx.signals.watch('de.bmw.infotainment.KombiIF', '1', {
-            statusRangeTankStatus: (v) => {
-                const l = v && Number(v.fluidLevelFuelTank);
-                if (isNum(l) && l > 0 && l < 255) {
-                    tankLive = l; tankT = Date.now();
-                    if (learner.feed(l, tankT)) redraw();
-                }
-            },
-            // (also read every 10 s: a level that doesn't change may not be sent again, and learning needs it held)
-        }, log, { pollMs: 10000 }).then((s) => log.info('tank level ' + (s.error ? 'not available: ' + s.error : 'subscribed')));
+        // (the instrument cluster is only talked to while this screen shows: in the background it disturbs other apps)
+        let kombiSub = null;
+        const watchKombi = (on) => {
+            if (!on) { if (kombiSub) { const w = kombiSub; kombiSub = null; w.then((r) => r && r.shutdown && r.shutdown()).catch(() => {}); } return; }
+            if (kombiSub) return;
+            kombiSub = Promise.resolve(ctx.signals.watch('de.bmw.infotainment.KombiIF', '1', {
+                statusRangeTankStatus: (v) => {
+                    const l = v && Number(v.fluidLevelFuelTank);
+                    if (isNum(l) && l > 0 && l < 255) {
+                        tankLive = l; tankT = Date.now();
+                        if (learner.feed(l, tankT)) redraw();
+                    }
+                },
+                // (also read every 10 s: a level that doesn't change may not be sent again, and learning needs it held)
+            }, log, { pollMs: 10000 })).then((s) => { log.info('tank level ' + (s.error ? 'not available: ' + s.error : 'subscribed')); return s; },
+                (e) => { log.warn('tank level: ' + (e && e.message || e)); return null; });
+        };
         const tankNow = () => {
             const tank = tankSize();
             if (demo()) return { l: 24, live: true, demo: true };
@@ -313,6 +320,7 @@ mgu.run({
             if (on === shown) return;
             shown = on;
             watchTyres(on);
+            watchKombi(on);
             if (!on && guard.active) guard.end(Date.now());     // (the screen went: the pull's reading stops, what it has counts)
             if (on && findPending) { findPending = false; findSoon(); }
             if (on) { if (!timer) timer = setTimeout(tick, 0); } else {

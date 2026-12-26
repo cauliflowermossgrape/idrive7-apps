@@ -646,6 +646,11 @@ test('pull guard: a clean pull is OK; each check finds its fault, worst first', 
     // below 2500 rpm the spool-up doesn't count
     eq(v((rpm) => (rpm < 2500 ? { knock: 7, lam: 0.95 } : {})).level, 'ok');
     eq(PG.evaluate(pgFrames().slice(0, 2)).level, 'unknown', 'too few readings');
+    // no OK when the engine unit leaves out what matters; a WATCH or STOP stands
+    const without = (k, over) => PG.evaluate(pgFrames(over).map((f) => { const g = Object.assign({}, f); k.forEach((x) => delete g[x]); return g; }));
+    ['knock', 'lam', 'rail'].forEach((k) => eq(without([k]).level, 'unknown', 'no OK without ' + k));
+    eq(without(['knock', 'lam', 'rail']).reasons[0].text, 'not enough readings: knock retard, lambda, rail pressure');
+    eq(without(['lam'], { knock: 8 }).level, 'stop', 'a STOP stands');
 });
 test('pull guard: full-load torque above 2000 rpm reads the engine unit in turns (queued reads dropped first); torque down: the verdict, kept with E%', async () => {
     let t = 0, rpm = 3000;

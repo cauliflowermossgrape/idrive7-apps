@@ -60,7 +60,8 @@ uses the 2nd or 3rd worst value.
 | intake air | 60 °C | 70 °C |
 
 The page shows the last verdict big. The boost and lambda charts against target, and the earlier pulls,
-show only when the car stands (the verdict alone while driving). The last 50 pulls are kept on the head
+show only when the car stands (the verdict alone while driving). There is no OK without knock retard,
+lambda and rail pressure: when the engine unit doesn't send one of them, the pull shows NO VERDICT and which. The last 50 pulls are kept on the head
 unit. Nothing is read while the screen is hidden, in Stop all or in the demo; setting *Pull Guard* turns
 it off. The identifiers and scalings are the DME8FF ones Live Data uses (`4205`, `4AB0`, `5889`, `5816`,
 `58EF`, `5837`, `554C`, `4A49`-`4A4F`, `58F3`, `580F`, `59D4`); they and the limits are **not checked on
@@ -122,6 +123,8 @@ whose firmware doesn't have it still installs the app, and the station is then p
 5 s; a fill-up takes the last fix of the 10 minutes before it. **Not checked on a car yet**: the log says
 `GPS: fix received` once one arrives, or `GPS not available: ...`. The positions stay on the head unit, in
 `stations.json` with the fill-ups, rounded to about 10 cm; nothing is sent anywhere.
+The fuel level is read only while Flex Fuel is on the screen: open it at the pump after filling, before you drive
+off, or the fill-up gets the place where you opened it (none while driving).
 The last 200 fill-ups are kept (`stations.json`). The fuel gauge and the sensor's lag are the weak points:
 one fill-up says roughly, a few say well.
 

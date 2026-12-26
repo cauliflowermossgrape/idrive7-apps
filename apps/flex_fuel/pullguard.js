@@ -173,9 +173,15 @@ function evaluate(frames) {
         peaks.iat = Math.round(Math.max.apply(null, iat.map((f) => f.iat)));
         grade(peaks.iat, LIMITS.iat, true, 'intake air ' + peaks.iat + ' °C');
     }
+    // OK only when what matters most was read: an engine unit that leaves these out gives no OK (a WATCH or STOP stands)
+    const missing = [];
+    if (!kn.length) missing.push('knock retard');
+    if (lam.length < 3) missing.push('lambda');
+    if (rail.length < 3) missing.push('rail pressure');
+    if (missing.length) add('unknown', 'not enough readings: ' + missing.join(', '));
     const rank = { stop: 2, watch: 1 };
     reasons.sort((a, b) => (rank[b.level] || 0) - (rank[a.level] || 0));
-    const level = reasons.some((x) => x.level === 'stop') ? 'stop' : reasons.some((x) => x.level === 'watch') ? 'watch' : 'ok';
+    const level = reasons.some((x) => x.level === 'stop') ? 'stop' : reasons.some((x) => x.level === 'watch') ? 'watch' : missing.length ? 'unknown' : 'ok';
     return { level, reasons, peaks };
 }
 const DIDS_BY_NAME = {};
