@@ -23,6 +23,10 @@
  *            AUTO_MOVES times, every value within DRIFT of the gauge value) is taken (found.auto): sensors wobble,
  *            settings don't. Two or more live: it waits (a fill-up's value decides).
  *
+ *   lookAgain(set)  the place set by hand in bm3_ram.js (its address) reads wrong, e.g. after a bootmod3 update: start
+ *            from nothing, the build read anew. Kept: from then on place(set) is the one found here, null until then
+ *   place(set)  which place to read: 'set' (the one in bm3_ram.js), { address, type } (found here) or null (none yet)
+ *
  *   const f = new Bm3Finder(read, { file, fs, now, log }).load()
  *     read({ sid: 0x23, data }) -> Promise of the reply bytes (null: no answer, undefined: not sent)
  *   await f.scan(gaugeE)   -> f.status()   { state, rom, base, count, sample: [{ address, type, value }], found, why }
@@ -227,6 +231,12 @@ class Bm3Finder {
 
     /** Start again (another bootmod3 build, or a wrong value set by hand). */
     forget() { this.s = { rom: null, base: null, candidates: null, lo: null, hi: null, scans: 0, found: null, at: 0, e: null }; this.sample = []; this.live = {}; this.why = null; this.save(); }
+
+    /** Instead of the address set in bm3_ram.js: look for the place, from nothing. */
+    lookAgain(set) { this.forget(); this.s.over = set; this.save(); }
+
+    /** The place to read. One found before an address was set, or instead of another one, doesn't replace it. */
+    place(set) { return typeof set === 'number' && this.s.over !== set ? 'set' : this.s.found; }
 
     status() {
         const s = this.s, n = s.candidates ? s.candidates.length : null;

@@ -20,12 +20,16 @@
  *          request has. ramSource(config) -> the source for bm3-ram.json's address: 23 14 <address> <size> ->
  *          63 <bytes>, decoded as config.type (TYPES; null: not decoded, every reading shown by candidates()).
  *          Only when an address is set; the read-only link must list it (kit/readonly-diag.js opts.memory).
+ *          config.copy: a second address with the same value, read with every reading. More than COPY_TOL apart, or
+ *          no percentage there: 'mismatch' (a bootmod3 update moved them, or another build), and not believed.
+ *          While the channel fails, the DME's own 0 % isn't taken for the fuel either: such a tune leaves it at 0.
  *
  *   decode(source, reply) -> { state: 'ok', value, raw } | { state: 'refused', nrc, raw } | { state: 'none' }
  *                            | { state: 'bad', raw }         (reply: bytes, null = no answer)
  *   new EthanolReader(read, opts)
  *     read(source) -> Promise of the reply bytes (null: no answer; undefined: not sent)
  *     opts.prefer() -> 'auto' | '550D' | 'OBD52';  opts.now() -> ms
+ *     opts.looking() -> true while the tune's own channel is being looked for: the DME's 0 % isn't taken
  *     await reader.poll()   probes every source when it has none (or the one it used failed 3 times in a row),
  *                           else reads the one it uses; in Auto, while the reading is 0 %, probes again every
  *                           ZERO_REPROBE_MS (a source that missed the probe, the DME just woken, is found then)
@@ -41,6 +45,7 @@ const SOURCES = [
 ];
 const FAILS_BEFORE_PROBE = 3;
 const ZERO_REPROBE_MS = 30 * 1000;
+const COPY_TOL = 3;                 // % the channel's two copies may differ (the value moving between the two reads)
 const SUPPORT = { key: 'OBD40', label: 'OBD-II PIDs supported (41-60)', short: 'OBD 40', sid: 0x01, data: [0x40] };
 
 /* What a RAM channel's bytes may be: big-endian first (the DMEs' CPUs), then little-endian, each with the
@@ -68,8 +73,10 @@ function ramSource(config) {
     const type = TYPES[c.type] ? c.type : null;
     // 4 bytes, so every candidate can be shown; c.exact: just the type's own bytes (a place the finder found)
     const size = c.exact && type ? TYPES[type].size : Math.max(4, type ? TYPES[type].size : 4);
+    // (the copy: only with a type, to compare the two values)
+    const copy = type && c.copy ? ramSource({ address: c.copy, type, exact: c.exact }) : null;
     return { key: 'RAM', label: 'bootmod3 RAM channel at 0x' + (a >>> 0).toString(16).toUpperCase(), short: 'BM3 RAM', sid: 0x23,
-        data: [0x14, (a >>> 24) & 0xFF, (a >>> 16) & 0xFF, (a >>> 8) & 0xFF, a & 0xFF, size], address: a, size, type, ram: true };
+        data: [0x14, (a >>> 24) & 0xFF, (a >>> 16) & 0xFF, (a >>> 8) & 0xFF, a & 0xFF, size], address: a, size, type, ram: true, copy };
 }
 
 /** Every reading a RAM reply's bytes could be, that is a percentage (0..100). */
@@ -133,6 +140,18 @@ class EthanolReader {
         try { reply = await this.read(source); } catch (e) { reply = null; }
         if (reply === undefined) return null;                   // not sent (cancelled): no news
         const r = decode(source, reply);
+        if (source.copy && r.state === 'ok') {
+            let second;
+            try { second = await this.read(source.copy); } catch (e) { second = null; }
+            if (second === undefined) return null;
+            const c = decode(source.copy, second);
+            r.copy = c.state === 'ok' ? c.value : null;         // (no answer or refused: nothing to compare with)
+            if (c.state === 'bad' || (c.state === 'ok' && Math.abs(c.value - r.value) > COPY_TOL)) {
+                r.state = 'mismatch'; r.first = r.value; r.copyRaw = c.raw;
+                delete r.value;
+            }
+        }
+        if (this.sources.indexOf(source) < 0) return null;      // (changed meanwhile: setSources())
         r.at = this.now();
         this.results[source.key] = r;
         return r;
@@ -145,6 +164,9 @@ class EthanolReader {
         const ok = this.sources.filter((s) => this.results[s.key] && this.results[s.key].state === 'ok');
         if (pref !== 'auto') return ok.some((s) => s.key === pref) ? pref : null;
         const nonZero = ok.filter((s) => this.results[s.key].value > 0);
+        // the tune's own channel fails, or is looked for: the DME's 0 % says nothing about the fuel
+        if (!nonZero.length && this.opts.looking && this.opts.looking()) return null;
+        if (!nonZero.length && this.sources.some((s) => s.ram && s.type && !ok.some((o) => o.key === s.key))) return null;
         return (nonZero[0] || ok[0] || {}).key || null;
     }
 
@@ -153,7 +175,8 @@ class EthanolReader {
         this.probedAt = this.now();
         for (const s of this.sources) {
             const r = await this.tryOne(s);
-            if (r && r.state === 'none') await this.tryOne(s);      // no answer: once more (a DME just woken is slow)
+            // no answer: once more (a DME just woken is slow); the copies apart: too (the value may have been moving)
+            if (r && (r.state === 'none' || r.state === 'mismatch')) await this.tryOne(s);
         }
         let sup;
         try { sup = await this.read(SUPPORT); } catch (e) { sup = null; }
@@ -181,10 +204,19 @@ class EthanolReader {
 
     byKey(key) { return this.sources.filter((s) => s.key === key)[0] || null; }
 
+    /** Other sources to ask from now on: the results of the ones that are gone go, and the reading (a 0 % read
+     * before the tune's channel was found isn't the fuel): the next poll() gives it. */
+    setSources(list) {
+        this.sources.filter((s) => list.indexOf(s) < 0).forEach((s) => { delete this.results[s.key]; });
+        this.last = null;
+        this.sources = list;
+        this.reprobe();
+    }
+
     /** Forget the source in use: the next poll() probes every one again. */
     reprobe() { this.using = null; }
 
     current() { return this.last; }
 }
 
-module.exports = { SOURCES, SUPPORT, DME, SCALE, ZERO_REPROBE_MS, TYPES, decode, decodeSupport, ramSource, candidates, EthanolReader, hexOf, byKey };
+module.exports = { SOURCES, SUPPORT, DME, SCALE, ZERO_REPROBE_MS, COPY_TOL, TYPES, decode, decodeSupport, ramSource, candidates, EthanolReader, hexOf, byKey };

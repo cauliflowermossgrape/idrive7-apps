@@ -15,6 +15,7 @@
  *   t.size()             -> litres, or null (not learned yet)
  *   t.state()            -> { maxL, filled, lastL }
  *   t.forget()           starts learning afresh (another car, a wrong value)
+ *   opts.onFill({ at, from, to })  at every fill-up seen (the held levels before and after it, litres)
  */
 const SAME_L = 1.5;            // a level within this of the held one is the same level (sloshing, rounding)
 const HOLD_MS = 20 * 1000;     // ... for this long, to count
@@ -27,6 +28,7 @@ class TankLearner {
         this.fs = (opts && opts.fs) || require('fs');
         this.log = opts && opts.log;
         this.now = (opts && opts.now) || Date.now;
+        this.onFill = (opts && opts.onFill) || null;    // ({ at, from, to }) at every fill-up seen (Station Truth)
         this.maxL = null;       // highest held level
         this.filled = false;    // a fill-up was seen
         this.lastL = null;      // the last held level (kept across restarts)
@@ -66,6 +68,7 @@ class TankLearner {
         if (this.lastL !== null && level - this.lastL >= FILL_L) {
             if (!this.filled && this.log) this.log.info('tank: fill-up seen (' + this.lastL + ' -> ' + level + ' l)');
             this.filled = true;
+            if (this.onFill) { try { this.onFill({ at, from: this.lastL, to: level }); } catch (e) { if (this.log) this.log.warn('tank: ' + e.message); } }
         }
         if (this.maxL === null || level > this.maxL) this.maxL = level;
         this.lastL = level;
