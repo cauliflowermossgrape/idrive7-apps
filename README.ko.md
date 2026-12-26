@@ -7,6 +7,20 @@ KOR translation : 잼님
 
 [검증 기록](#검증-기록)
 
+## 설치 방법: A, B, C
+
+| | 대상 | 업데이트 | E-Sys 코딩 필요 |
+|---|---|---|---|
+| **A. [iDrive 7 앱 설치 대행](https://idriveapps.com/)** (iDriveApps.com) | 누구나: 코딩 불필요 | 자동 (MGU Store 통해) | 없음 |
+| **B. [MGU Store](https://github.com/robertnisipeanu/mgu-store)** (추천) | root SSH 접근이 있는 고급 사용자 | 자동 | 루팅 과정에서 |
+| **C. 직접 빌드·배포** | 개발자 | 수동: 다시 빌드해서 전송 | 루팅 과정에서 |
+
+**A.** root 권한, SSH, 빌드가 익숙하지 않다면 [iDrive 7 앱 설치 대행](https://idriveapps.com/): BMW iDrive 7용 커스텀 앱, iDriveApps 제공. 코딩이나 컴퓨터 경험이 필요 없습니다. iDriveApps가 BMW 헤드유닛에 MGU Store를 설치해 주며, 그 뒤로는 차량 화면에서 직접 앱을 설치·업데이트·삭제하고 업데이트는 자동으로 됩니다.
+
+**B.** [MGU Store](https://github.com/robertnisipeanu/mgu-store)는 헤드유닛용 앱스토어입니다. 이 저장소가 기본 소스 중 하나라서 여기 있는 모든 앱이 들어 있고 **자동으로 최신 상태로 유지**되므로 추천하는 방법입니다. 헤드유닛의 root SSH 접근과 root 개인 키([idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) 같은 도구로 설정), 차량에 연결된 컴퓨터가 필요합니다. 설치 명령은 [MGU Store README](https://github.com/robertnisipeanu/mgu-store#install)에 있습니다.
+
+**C.** PC에서 직접 빌드해 SSH로 차량에 보냅니다. 이 문서의 아래 내용과 [영문 README](README.md#3-option-c-step-by-step)를 참고하세요.
+
 ## 포함된 작업
 
 - Redline, Service, M Vitals, eDrive, Live Data, G-Force, Warm-Up, Virtual Dyno,

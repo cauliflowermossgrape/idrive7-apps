@@ -28,7 +28,9 @@
  * VIP 0F2520, took it that way too in diagnostic mode, issue #52). Issue #52: the G05 xDrive45e has
  * IB_G05 (0F2500) at 0x29 - it took 2E DB E1 00 with the ignition on but nothing changed, and
  * DBE1 read 0 even in stock AWD - so it goes the VIP way. DB44 read 0 in both modes on the G22, so
- * on this path the mode is not derived from it: the front-axle torque shows the effect.
+ * on this path the mode is not derived from it: the front-axle torque shows the effect. On this path the reads go
+ * one at a time (the head unit's transport refuses a second request while one is out, #318), DB32 is read back
+ * after an accepted write, and an "on" qualifier shows as requested until the ignition goes off.
  * Hybrids: VehicleCondition (10 = drive-ready) counts as running for reading the mode and torque,
  * also in electric driving. The DBE1 write needs the ignition on (state 7 or READY; with only the
  * infotainment on, state 5 WOHNEN, the DSC answers NRC 33) and the engine stopped; READY with the
@@ -81,6 +83,9 @@ const DID_VIP_STATUS = [0xDB, 0x44];    // VIP STATUS_LMV_FUNKTION_QDM (read)
 const TESTED_INDEX = ['0F2510', '0F2850'];   // DSC_G20 (ezl0l's G22), DSC_G30N (G01 X3 M40i, see the header)
 const ENGINE_RUNNING_OK = ['0F2850'];   // DSC variants measured to take the DBE1 write with the engine running
 const ON_INDEX = ['0F2850'];            // DSC variants where 2E DB E1 01 was measured to bring xDrive back at once
+// DSC variants that took the DBE1 write stationary in D on the brake (G01 X3 M40i 0F2850, owner's report):
+// there P or D is accepted (R, N are not); "Stationary" stays the gate
+const ANY_SELECTOR_OK = ['0F2850'];
 const DTC_LMV_OFF = '480724';           // the DSC's "LMV function unavailable" entry, stored while xDrive is off
 const LMV_OFF_MASK = 0xC0;              // DB32 requested-torque qualifier: 0x20/0x21 active, 0xE8 switched off
 const DBE1_UNITS = {                    // units at 0x29 that take the DBE1 write, by SGBD index
@@ -153,7 +158,8 @@ class XDriveControl {
         this._exchangeSequence = 0;
         this._attemptId = null;
         this._traceUntil = 0;
-        this.requested = false;         // this app had the write accepted (until xDrive reads back 1)
+        this.requested = false;         // this app had the write accepted (until xDrive reads back 1 / the ignition goes off)
+        this.linkBusy = null;           // () => bool: another request of this app is out (main.js: the BDC wheel poll)
         this._reset();
     }
 
@@ -169,6 +175,7 @@ class XDriveControl {
         this.lastRead = 0;
         this.torque = null;             // { actual, requested } Nm, last LMV read
         this.lmvState = null;           // 'on' | 'off' from the DB32 requested-torque qualifier (the LMV itself)
+        this.lmvQualifier = null;       // that qualifier, hex like '0020' (null: DB32 not read / no answer)
         this.torqueOk = null;           // false: the LMV refused the read (stop asking)
         this.peakRequested = null;      // highest requested front torque seen while moving
         this.lastTorque = 0;
@@ -273,6 +280,7 @@ class XDriveControl {
                     atMs: this.now(), status: 'transport_error', response: null,
                 };
             }
+            this.log.info('xdrive UDS ' + hex2(ecu) + ' ' + request + ' <- transport_error ' + String(e && e.message || e).slice(0, 120));
             this._diagnostic('uds_result', Object.assign({}, details, {
                 status: 'transport_error', response: null, elapsedMs: Math.max(0, this.now() - started),
                 error: String(e && e.message || e),
@@ -298,6 +306,9 @@ class XDriveControl {
             };
         }
         if (trace || status !== 'positive_response') {
+            // short, so it survives the QR log (~300 characters a line) where the JSON below is cut
+            this.log.info('xdrive UDS ' + hex2(ecu) + ' ' + request + ' <- ' + (result.response || 'none') + ' ' + status
+                + (result.nrc ? ' ' + result.nrc.name : '') + ' ' + result.elapsedMs + 'ms');
             this._diagnostic('uds_result', Object.assign({}, details, result));
         }
         return response;
@@ -316,18 +327,42 @@ class XDriveControl {
     }
 
     /** Called with each frame while the xDrive tab is shown: reads DBE1 now and then, and the
-     * front-axle torque every second while the engine runs. One round of reads at a time. */
+     * front-axle torque every second while the engine runs. One round of reads at a time; on the VIP path
+     * one request at a time (the head unit's transport turned the DB32 read away as busy while DB44 was out, #318). */
     tick() {
+        this.watchIgnition();
         if (!this.enabled || this.busy || this.reading || this.supported === false || !this._linkUp()) return null;
+        if (this.linkBusy && this.linkBusy()) return null;
         const jobs = [];
-        if (this.now() - this.lastRead >= POLL_MS) jobs.push(this.path === 'vip' ? this._readVip() : this._readLmv());
+        if (this.now() - this.lastRead >= POLL_MS) jobs.push(this.path === 'vip' ? () => this._readVip() : () => this._readLmv());
         if (this.supported === true && this.torqueOk !== false && this.now() - this.lastTorque >= TORQUE_MS) {
-            jobs.push(this._readTorque());
+            jobs.push(() => this._readTorque());
         }
         if (!jobs.length) return null;
         this.reading = true;
         const done = () => { this.reading = false; };          // (no Promise.finally on the car's Node 8)
-        return Promise.all(jobs).then((v) => { done(); return v; }, (e) => { done(); throw e; });
+        const run = this.path === 'vip'
+            ? jobs.reduce((p, job) => p.then((v) => job().then((r) => v.concat([r]))), Promise.resolve([]))
+            : Promise.all(jobs.map((job) => job()));
+        return run.then((v) => { done(); return v; }, (e) => { done(); throw e; });
+    }
+
+    /** The ignition went off (VehicleCondition below 7): xDrive is back after it, so the transfer case's last
+     *  word, this app's accepted request and its "Accepted ..." note are dropped (#318). Unknown: nothing changes. */
+    watchIgnition() {
+        const d = this._live();
+        if (d.demo || d.condition === null || d.condition >= IGNITION) return;
+        if (this.lmvState === null && !this.requested && this.noteType !== 'go') return;
+        this.log.info('xdrive: ignition off (condition ' + d.condition + '): mode, request and note cleared');
+        this.lmvState = null;
+        this.lmvQualifier = null;
+        this.requested = false;
+        if (this.noteType === 'go') { this.note = null; this.noteType = 'dim'; }
+    }
+
+    /** Wait (up to 3 s) while another request of this app is out (the BDC wheel poll). */
+    async _linkFree() {
+        for (let i = 0; i < 60 && this.linkBusy && this.linkBusy(); i++) await new Promise((res) => setTimeout(res, 50));
     }
 
     _linkUp() { return !!(this.link && this.link.available && this.link.diag); }
@@ -379,17 +414,24 @@ class XDriveControl {
             // the requested-torque qualifier is the transfer case's own word on the mode
             const q = r.data[6] << 8 | r.data[7];
             const state = (q & LMV_OFF_MASK) === LMV_OFF_MASK ? 'off' : 'on';
+            this.lmvQualifier = hex2(r.data[6]) + hex2(r.data[7]);
             if (state !== this.lmvState) {
                 this.log.info('xdrive: LMV DB32 qualifier ' + hex2(r.data[6]) + hex2(r.data[7]) + ' -> xDrive ' + state
                     + ' rpm ' + d.rpm + ' condition ' + d.condition);
             }
             this.lmvState = state;
-            if (state === 'on') this.requested = false;         // xDrive is back (ON write or ignition cycle)
-        } else if (r.nrc != null && this.engineRunning()) {
-            this.torqueOk = false;                             // asked with the engine running and refused: left alone
+            // xDrive is back (ON write or ignition cycle). On the VIP path the qualifier after the write is not
+            // measured on every transfer case (#318): there the request stands until the ignition goes off
+            // (watchIgnition), unless the car does not report its condition
+            if (state === 'on' && (this.path !== 'vip' || d.demo || d.condition === null)) this.requested = false;
+        } else {
+            // no answer, refused or turned away by the transport: the mode is not known any more (#318)
+            if (r.nrc != null && this.engineRunning()) this.torqueOk = false;   // asked with the engine running and refused: left alone
             this.torque = null;
             this.lmvState = null;
+            this.lmvQualifier = null;
         }
+        return r;
     }
 
     /** Live vehicle values; demo data never counts. */
@@ -403,6 +445,15 @@ class XDriveControl {
     driveReady() { const d = this._live(); return !d.demo && d.condition !== null ? d.condition === READY || d.condition === READY_START : null; }
     /** The engine runs, or the car is drive-ready (the DSC reports the mode then). */
     engineRunning() { const d = this._live(); return !d.demo && ((d.rpm !== null && d.rpm > ENGINE_ON_RPM) || this.driveReady() === true); }
+
+    /** The ignition on (state 7 or READY, or the engine running without the state) and the car stationary:
+     *  the only time the steering-wheel hold may read the BDC. Unknown counts as no. */
+    wheelWindow() {
+        const d = this._live();
+        if (d.demo || d.speed === null || d.speed >= 0.5) return false;
+        if (d.condition !== null) return d.condition === IGNITION || d.condition === READY || d.condition === READY_START;
+        return d.rpm !== null && d.rpm > ENGINE_ON_RPM;
+    }
 
     /** The conditions the DSC wants, as far as the head unit can see them. ok: true / false / null (cannot tell). */
     checks() {
@@ -441,7 +492,8 @@ class XDriveControl {
             { label: 'Ignition on', ok: d.demo ? false : d.condition === null ? (this.engineMayRun() && this.engineRunning() ? true : null)
                 : d.condition === IGNITION || this.driveReady() === true },
             { label: 'Stationary', ok: d.demo ? false : d.speed === null ? false : d.speed < 0.5 },
-            { label: 'Selector in P', ok: d.demo ? false : d.stage === 'P' ? true : d.stage ? false : null },
+            this.anySelector() ? { label: 'Selector in P or D', ok: d.demo ? false : d.stage === 'P' || d.stage === 'D' ? true : d.stage ? false : null }
+                : { label: 'Selector in P', ok: d.demo ? false : d.stage === 'P' ? true : d.stage ? false : null },
             { label: 'Parking brake on', ok: null },
         ]);
     }
@@ -450,6 +502,8 @@ class XDriveControl {
     vipEngineOff() { return this.path === 'vip' && VIP_ENGINE_OFF.indexOf(this.vipIndex) >= 0; }
     /** The DSC variant was measured to take the DBE1 write with the engine running (G01, 0F2850). */
     engineMayRun() { return this.path === 'dsc' && !!this.index && ENGINE_RUNNING_OK.indexOf(this.index) >= 0; }
+    /** The DSC variant took the write stationary in D (ANY_SELECTOR_OK): P or D there. */
+    anySelector() { return this.path === 'dsc' && !!this.index && ANY_SELECTOR_OK.indexOf(this.index) >= 0; }
     /** The DSC variant was measured to bring xDrive back on 2E DB E1 01: the "xDrive on" button is offered. */
     onAvailable() { return this.path === 'dsc' && !!this.index && ON_INDEX.indexOf(this.index) >= 0; }
 
@@ -478,6 +532,21 @@ class XDriveControl {
         return this._request('on');
     }
 
+    /**
+     * The steering-wheel key (cancel_hold.js): a deliberate hold is the confirm itself. xDrive off when it is
+     * on; back on when this app's off was accepted or the mode reads RWD (only where "xDrive on" is offered).
+     * The same gate as the buttons (blocker(): Stationary, live data, the link, the DSC): never while moving.
+     */
+    async triggerToggle() {
+        const on = this.requested === true || this.view().mode === 'RWD';
+        const why = this.blocker() || (on && !this.onAvailable() ? 'xDrive on is not offered on this DSC · it returns after an ignition cycle' : null);
+        if (why) { this._diagnostic('blocked', { reason: why, via: 'steering_wheel' }); this.note = why; this.noteType = 'warn'; return; }
+        const what = on ? 'on' : 'off';
+        this._diagnostic('steering_wheel_hold', { command: what });
+        await this._request(what);      // the first call arms the confirm
+        return this._request(what);     // the second sends, checking the gate again
+    }
+
     async _request(what) {
         const on = what === 'on';
         if (this.busy) { this._diagnostic('blocked', { reason: 'Busy' }); return; }
@@ -501,6 +570,7 @@ class XDriveControl {
         this.confirmUntil = 0;
         this.confirmWhat = null;
         this.busy = true;
+        await this._linkFree();
         const vip = this.path === 'vip';
         const name = vip ? 'VIP' : 'DSC', ecu = vip ? VIP : DSC;
         this.note = 'Sending to the ' + name + '…'; this.noteType = 'dim';
@@ -519,11 +589,18 @@ class XDriveControl {
             if (r && r[0] === 0x6E) {
                 this.requested = !on;
                 // the transfer case says at once whether it took effect (DB32 qualifier), engine on or off
-                if (!vip && this.torqueOk !== false) { try { await this._readTorque(); } catch (e) { /* the read is retried by tick() */ } }
+                if (this.torqueOk !== false) {
+                    let rb = null;
+                    try { rb = await this._readTorque(); } catch (e) { /* the read is retried by tick() */ }
+                    this.log.info('xdrive: read-back after the ' + name + ' write: DB32 ' + (this.lmvQualifier !== null
+                        ? 'qualifier ' + this.lmvQualifier + ' -> xDrive ' + this.lmvState
+                        : 'not read' + (rb && rb.nrc != null ? ' (NRC ' + hex2(rb.nrc) + ')' : rb && rb.error ? ' (' + rb.error.slice(0, 80) + ')' : ' (no answer)')));
+                }
                 const verified = this.lmvState !== null && this.lmvState === (on ? 'on' : 'off');
                 this._diagnostic('command_accepted', { command: what, physicalEffect: verified ? 'verified_by_lmv' : 'not_verified' });
                 this.note = on ? (verified ? 'xDrive is back · the transfer case reports it on' : 'Accepted by the DSC')
                         + ' · DTC ' + DTC_LMV_OFF + ' stays stored in the DSC as a historic entry'
+                    : vip && verified ? 'xDrive off · the transfer case reports it · drive without switching the ignition off'
                     : vip && this.vipEngineOff() ? 'Accepted by the VIP · start the engine without switching the ignition off'
                     : vip ? 'Accepted by the VIP · drive without switching off and watch the front-axle torque'
                     : verified ? 'xDrive off · the transfer case reports it · drive without switching the ignition off'
@@ -572,7 +649,10 @@ class XDriveControl {
     view() {
         const running = this.engineRunning();
         let mode = 'UNKNOWN', modeFrom = null;
-        if (this.lmvState !== null) { mode = this.lmvState === 'off' ? 'RWD' : 'AWD'; modeFrom = 'lmv'; }
+        // VIP path: an "on" qualifier does not overrule this ignition cycle's accepted write (not measured on every
+        // transfer case, #318): it shows as requested until the transfer case says off or the ignition goes off
+        const pending = this.path === 'vip' && this.requested && this.lmvState === 'on';
+        if (this.lmvState !== null && !pending) { mode = this.lmvState === 'off' ? 'RWD' : 'AWD'; modeFrom = 'lmv'; }
         else if (this.path === 'dsc' && running && this.lmvRunning && this.lmv !== null) { mode = this.lmv ? 'AWD' : 'RWD'; modeFrom = 'dsc'; }
         else if (this.requested) mode = 'REQUESTED';
         return {

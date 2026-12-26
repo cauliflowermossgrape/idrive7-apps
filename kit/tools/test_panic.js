@@ -83,7 +83,8 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
     const { Recorder } = require(path.join(KIT, 'record'));
     const themes = require(path.join(KIT, 'themes'));
     const ctxFor = (S, extra) => {
-        let frame = null, watch = null, texts = [];
+        let frame = null, texts = [];
+        const watches = [];
         const clicks = {}, panicFns = [];
         const ctx = Object.assign({
             ui: { image: async () => {}, onClick: (nm, fn) => { clicks[nm] = fn; }, onVisible() {}, onFocus() {}, isVisible: () => true },
@@ -91,11 +92,11 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
             log: { info() {}, warn() {}, error() {} },
             theme: () => themes.theme('m_tricolour'), loop: (name, fps, fn) => { frame = fn; return { kick() {}, stop() {} }; },
             canvas: (w, h) => { const cv = new Recorder(w, h), text = cv.text.bind(cv); texts = []; cv.text = (s, ...a) => { texts.push(String(s)); return text(s, ...a); }; return cv; },
-            signals: { watch: async (iface, inst, hd) => { watch = hd; return { iface, available: true, proxy: {}, shutdown: async () => {} }; }, call: async () => null },
+            signals: { watch: async (iface, inst, hd) => { watches.push(hd); return { iface, available: true, proxy: {}, shutdown: async () => {} }; }, call: async () => null },
             display: {}, sheet: () => false, hideButton() {}, onLayout() {}, onTab() {},
             onPanic: (fn) => panicFns.push(fn), spec: { config: {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'panic-app-')),
         }, extra || {});
-        return { ctx, clicks, panic: (on) => panicFns.forEach((fn) => fn(on, 'test')), feed: (f, v) => watch[f](v), render: async () => { await frame(); return texts; } };
+        return { ctx, clicks, panic: (on) => panicFns.forEach((fn) => fn(on, 'test')), feed: (f, v) => watches.filter((h) => h[f]).forEach((h) => h[f](v)), render: async () => { await frame(); return texts; } };
     };
 
     // Service: no CBS reset while Stop all is on
@@ -152,8 +153,8 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
         await c.clicks.BTN_OPEN(); await ticks(50);
         const after = (await c.render()).join(' ');
         // (the flap's state as the page shows it: the simulated flap, as with no car)
-        ok(/FLAP SIM OPEN\b/.test(before) && /FLAP SIM OEM\b/.test(t), 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
-        ok(/FLAP SIM OEM\b/.test(after), 'Live Adjustments: Open pressed while stopped sends nothing');
+        ok(/Flap SIM Open\b/.test(before) && /Flap SIM OEM\b/.test(t), 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
+        ok(/Flap SIM OEM\b/.test(after), 'Live Adjustments: Open pressed while stopped sends nothing');
         c.panic(false);
     }
 

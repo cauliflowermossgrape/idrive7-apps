@@ -121,7 +121,7 @@ function priceSheet(o) {
         title: 'Fuel price',
         draw(r, t) {
             r.clear(t.bg);
-            r.text('FUEL PRICE', 800, 104, 24, t.dim, { align: 'center', font: 'bold', spacing: 2 });
+            r.text('Fuel price', 800, 104, 24, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
             r.text(o.price().toFixed(2), 800, 232, 120, t.text, { align: 'center', font: 'num' });
             r.text(o.currency() + ' a litre', 800, 278, 26, t.dim, { align: 'center' });
             const targets = [], bw = 168, gap = 12, x0 = 800 - (steps.length * bw + (steps.length - 1) * gap) / 2, by = 318;
@@ -134,7 +134,7 @@ function priceSheet(o) {
             });
             const kw = 260, kx = 800 - kw / 2, ky = 404;
             r.roundRect(kx, ky, kw, 64, 32, withAlpha(t.sel || t.accent, 0.9));
-            r.text('KEEP', 800, ky + 43, 28, '#ffffff', { align: 'center', font: 'bold', spacing: 1.5 });
+            r.text('Keep', 800, ky + 43, 28, '#ffffff', { align: 'center', font: 'bold', spacing: 0.3 });
             targets.push({ x: kx, y: ky, w: kw, h: 64, act: keep });
             const k = knob();
             r.text('Knob: ±' + (k < 1 ? k.toFixed(2) : k) + '  ·  press: keep  ·  this trip, and trips that had no price, follow it; the others keep theirs', 800, 500, 20, t.dim, { align: 'center' });

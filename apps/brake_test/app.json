@@ -2,7 +2,13 @@
   "id": "brake_test",
   "title": "Brake Test",
   "description": "100-0 and 200-0 braking distance, peak decel and brake-fade tracking",
-  "version": "1.5.29",
+  "texts": {
+    "zh-CN": {
+      "title": "制动测试",
+      "description": "记录从 100 或 200 km/h 制动至停车的距离、峰值减速度，并跟踪制动衰退。"
+    }
+  },
+  "version": "1.5.35",
   "vendor": "custom",
   "loggingId": "OA99",
   "iconGlyph": "brake",
@@ -36,6 +42,7 @@
      "steps": [0.2, 0.3, 0.4, 0.5, 0.6]},
     {"key": "distUnit", "label": "Distance unit", "type": "choice", "default": "m",
      "options": [["m", "metres"], ["ft", "feet"]]},
+    {"key": "flat", "label": "Stops corrected to a flat road", "type": "bool", "default": false},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour",
      "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]]},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full",

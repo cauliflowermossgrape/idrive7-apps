@@ -13,7 +13,7 @@ const Module = require('module');
 const ROOT = path.join(__dirname, '..', '..');
 const { RunTimer } = require(path.join(ROOT, 'kit/runtime/run_timer'));
 const { RollTimer } = require(path.join(ROOT, 'apps/draggy/roll_timer'));
-const { Slope } = require(path.join(ROOT, 'apps/draggy/slope'));
+const { Slope, flatTime } = require(path.join(ROOT, 'apps/draggy/slope'));
 const Weather = require(path.join(ROOT, 'apps/draggy/weather'));
 const { ShiftLog } = require(path.join(ROOT, 'apps/draggy/shifts'));
 
@@ -202,6 +202,16 @@ check('slope: no acceleration from the car, no slope', () => {
 });
 
 /* ---------- Weather: SAE J1349 and density altitude ---------- */
+check('flat road: 0-100 in 5 s up a 2 % climb is quicker on the flat, down a 2 % slope slower; distances too', () => {
+    const da = 9.80665 * Math.sin(Math.atan(0.02)), dv = 100 / 3.6;
+    assert(Math.abs(flatTime(5, 2, { dv }) - 5 / (1 + da * 5 / dv)) < 1e-9);
+    assert(flatTime(5, 2, { dv }) < 5 && flatTime(5, -2, { dv }) > 5);
+    assert(Math.abs(flatTime(12, 2, { trap: 50 }) - (12 - da * 144 / 100)) < 1e-9);
+    assert.strictEqual(flatTime(5, 0, { dv }), 5);
+    assert.strictEqual(flatTime(5, null, { dv }), null);
+    assert.strictEqual(flatTime(5, 2, {}), null);
+    assert.strictEqual(flatTime(30, 40, { dv: 5 }), null);     // past belief
+});
 check('weather: SAE J1349 is 1.000 at 25 deg C, 99 kPa dry; hotter or thinner air > 1, colder or denser < 1', () => {
     near(Weather.sae(25, 99), 1, 1e-9, 'reference');
     assert(Weather.sae(35, 99) > 1 && Weather.sae(25, 90) > 1, 'hot / thin');
@@ -320,13 +330,14 @@ Module._load = load;
     const vals = { speedUnit: 'kmh', distance: 'qm', rollout: false, speedRate: 10, demo: 'off', theme: 'm_tricolour', slopeLimit: 'off',
         custom: false, customFrom: 0, customTo: 150, highSpeed: false };
     let onTab = null, onSetting = null, driving = false;
+    let pageShown = true;      // the MAIN page on screen (ui.isVisible)
     const clicks = {};
     const tasu = { calls: [], answers: [], kPa: 100, onFrame: null };
     const appSpec = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/draggy/app.json'), 'utf8'));
     const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
     const one = { factor: 1, offset: 0 };
     const ctx = {
-        ui: { image: async () => {}, text() {}, onClick(id, fn) { clicks[id] = fn; } },
+        ui: { image: async () => {}, text() {}, onClick(id, fn) { clicks[id] = fn; }, isVisible: (n) => n === 'MAIN' && pageShown },
         settings: { get: (k) => vals[k], onChange(f) { onSetting = f; } },
         log: { info() {}, warn() {}, error() {} },
         spec: { config: { scaling: { speed: one, accel: one, rpm: one }, baro: appSpec.config.baro, baroEcu: appSpec.config.baroEcu } },
@@ -386,16 +397,16 @@ Module._load = load;
     for (let v = 110; v >= 0; v -= 10) step(v, -0.3);
     s = await screen();
     await check('app: run 1 sets the best times and its peak', () => {
-        assert(s.includes('NEW BEST'));
-        assert(s.includes('PEAK 0.95 g'));
+        assert(s.includes('New best'));
+        assert(s.includes('Peak 0.95 g'));
     });
     // run 2, slower: during it, its splits are compared with run 1's, its peak is its own
     s = await run(20, 0.5, 115);
     await check('app: run 2 (slower) shows "+0.45 vs best", not NEW BEST', () => {
-        assert(!s.includes('NEW BEST'), 'got ' + s.filter((x) => /best/i.test(x)).join(' | '));
+        assert(!s.includes('New best'), 'got ' + s.filter((x) => /best/i.test(x)).join(' | '));
         assert(s.some((x) => /^\+0\.4\d$/.test(x)), 'got ' + s.filter((x) => /^[+-]\d|best/i.test(x)).join(' | '));
     });
-    await check('app: run 2 shows its own PEAK g', () => assert(s.includes('PEAK 0.50 g'), 'got ' + s.filter((x) => /PEAK/.test(x)).join(' | ')));
+    await check('app: run 2 shows its own PEAK g', () => assert(s.includes('Peak 0.50 g'), 'got ' + s.filter((x) => /PEAK/i.test(x)).join(' | ')));
     for (let v = 110; v >= 0; v -= 10) step(v, -0.3);
 
     // the sensor as on the car: the real acceleration plus the road's slope; speed and acceleration every 20 ms
@@ -421,23 +432,36 @@ Module._load = load;
     vals.slopeLimit = '2';
     s = await drive(0, 30, 130, -3, 3000);
     await check('app: a run down a 3 % hill is marked DOWNHILL and sets no best', () => {
-        assert(s.includes('DOWNHILL'), 'got ' + s.filter((x) => /HILL|BEST|^[+-]\d/.test(x)).join(' | '));
-        assert(!s.includes('NEW BEST'), 'a downhill best: ' + s.slice(s.indexOf('VS BEST')).join(' | '));
+        assert(s.includes('Downhill'), 'got ' + s.filter((x) => /HILL|BEST|^[+-]\d/i.test(x)).join(' | '));
+        assert(!s.includes('New best'), 'a downhill best: ' + s.slice(s.indexOf('Vs best')).join(' | '));
         assert(s.includes('-3.0 %'), 'slope shown: ' + s.filter((x) => / %$/.test(x)).join(' | '));
     });
     // the same up a 1 % climb: a new best, its slope with it
     stop(120);
     s = await drive(0, 30, 130, 1, 3000);
     await check('app: the same run up a 1 % climb is a new best', () => {
-        assert(s.includes('NEW BEST'), 'got ' + s.filter((x) => /HILL|BEST|^[+-]\d/.test(x)).join(' | '));
+        assert(s.includes('New best'), 'got ' + s.filter((x) => /HILL|BEST|^[+-]\d/i.test(x)).join(' | '));
         assert(s.includes('+1.0 %'), 'slope shown: ' + s.filter((x) => / %$/.test(x)).join(' | '));
     });
+    // on a flat road: the climb's 0-100 faster by gravity's share (1 % at 30 km/h/s), its own best
+    {
+        const at = (sc) => Number(sc[sc.indexOf('0-100 km/h') + 1]);
+        const before = at(s);
+        vals.flat = true; onSetting('flat');
+        const f = await screen();
+        vals.flat = false; onSetting('flat');
+        await check('app: times corrected to a flat road', () => {
+            const want = flatTime(before, 1, { dv: 100 / 3.6 });
+            assert(Math.abs(at(f) - want) < 0.011, at(f) + ' s (want ' + want.toFixed(2) + ', measured ' + before + ')');
+            assert(f.includes('New best'), 'no flat best');
+        });
+    }
     // rolling: a pull from an 80 km/h cruise, on the Rolling page
     s = await drive(80, 12.5, 210, 0, 1000);
     await onTab(1);
     s = await screen();
     await check('app: the Rolling page shows 100-200 from a roll', () => {
-        assert(!s.includes('TRAP') && s.includes('200-250 km/h'), 'not the rolling page');
+        assert(!s.includes('Trap') && s.includes('200-250 km/h'), 'not the rolling page');
         assert(!s.includes('60-100 km/h') && !s.includes('80-120 km/h'), 'windows under 100 (Dragy starts at 100-200)');
         const i = s.indexOf('100-200 km/h');
         assert(i >= 0 && s[i + 1] === '8.00', 'got ' + s.slice(i, i + 4).join(' | '));
@@ -478,7 +502,7 @@ Module._load = load;
     await check('app: History lists the runs, splits in order', async () => {
         await onTab(3);
         const h = await screen();
-        assert(h.includes('ROLLING START') && h.includes('STANDING LAUNCH'), 'kinds');
+        assert(h.includes('Rolling start') && h.includes('Standing launch'), 'kinds');
         const line = h.find((x) => /^0-50 km\/h /.test(x));
         assert(line && line.indexOf('0-50') < line.indexOf('0-100'), 'order: ' + line);
     });
@@ -498,12 +522,12 @@ Module._load = load;
     s = await drive(0, 30, 130, 0, 3000);
     gearOf = null; rpmOf = null;
     await check('app: a flat run is a VALID RUN, with its air, top speed, elevation and two upshifts on the trace', () => {
-        assert(s.includes('VALID RUN'), 'badge: ' + s.filter((x) => /VALID/.test(x)).join(' | '));
+        assert(s.includes('Valid run'), 'badge: ' + s.filter((x) => /VALID/i.test(x)).join(' | '));
         assert(s.includes('18 °C') && s.includes('1000 hPa') && s.includes('DA'), 'air: ' + s.filter((x) => /°C|hPa|DA/.test(x)).join(' | '));
-        const i = s.indexOf('TOP SPEED');
+        const i = s.indexOf('Top speed');
         assert(i >= 0 && /^1[23]\d km\/h$/.test(s[i + 1]), 'top speed: ' + s.slice(i, i + 2).join(' | '));
-        assert(s.includes('ELEVATION'), 'elevation');
-        const j = s.indexOf('SHIFTS');
+        assert(s.includes('Elevation'), 'elevation');
+        const j = s.indexOf('Shifts');
         assert(j >= 0 && s[j + 1] === '2', 'shifts: ' + s.slice(j, j + 2).join(' | '));
         assert(s.includes('2') && s.includes('3'), 'gear marks on the trace');
     });
@@ -527,7 +551,7 @@ Module._load = load;
         assert(store().bestStd['0-100'] && Math.abs(store().bestStd['0-100'].s - raw0100() / cf) < 1e-9, 'bestStd saved');
         await onTab(3);
         const h = await screen();
-        assert(h.includes('SPLITS (SAE)'), 'History marks the corrected times');
+        assert(h.includes('Splits (SAE)'), 'History marks the corrected times');
         assert(h.some((x) => x.indexOf('0-100 km/h ' + want) >= 0), 'History 0-100 corrected: ' + h.filter((x) => /0-100/.test(x)).join(' | '));
         await onTab(2);
         vals.air = 'show';
@@ -538,19 +562,19 @@ Module._load = load;
     await check('app: History shows the verdict and a second line with the details, shifts and air', async () => {
         await onTab(3);
         const h = await screen();
-        assert(h.includes('VALID RUN'), 'verdict');
-        assert(h.includes('TOP SPEED') && h.includes('ELEVATION') && h.includes('SHIFTS') && h.includes('18 °C'), 'details');
+        assert(h.includes('Valid run'), 'verdict');
+        assert(h.includes('Top speed') && h.includes('Elevation') && h.includes('Shifts') && h.includes('18 °C'), 'details');
         assert(h.some((x) => x === '1-2 60 km/h, 2-3 100 km/h'), 'shift list: ' + h.filter((x) => /km\/h,/.test(x)).join(' | '));
         await onTab(0);
     });
     // down a 3 % hill: INVALID (slope); with rollout on: INVALID (rollout)
     stop(130);
     s = await drive(0, 30, 130, -3, 3000);
-    await check('app: a run down 3 % is an INVALID RUN for its slope', () => assert(s.includes('INVALID RUN · SLOPE'), s.filter((x) => /VALID/.test(x)).join(' | ')));
+    await check('app: a run down 3 % is an INVALID RUN for its slope', () => assert(s.includes('Invalid run · slope'), s.filter((x) => /VALID/i.test(x)).join(' | ')));
     stop(130);
     vals.rollout = true; onSetting('rollout');
     s = await drive(0, 30, 130, 0, 3000);
-    await check('app: with one-foot rollout a run is INVALID (rollout), as Dragy counts no rollout', () => assert(s.includes('INVALID RUN · ROLLOUT'), s.filter((x) => /VALID/.test(x)).join(' | ')));
+    await check('app: with one-foot rollout a run is INVALID (rollout), as Dragy counts no rollout', () => assert(s.includes('Invalid run · rollout'), s.filter((x) => /VALID/i.test(x)).join(' | ')));
     vals.rollout = false; onSetting('rollout');
     stop(130);
     // a rolling pull: its own verdict and details on the Rolling start page
@@ -558,8 +582,8 @@ Module._load = load;
     await onTab(1);
     s = await screen();
     await check('app: a rolling pull has its verdict, top speed and air', () => {
-        assert(s.includes('VALID RUN'), 'verdict: ' + s.filter((x) => /VALID/.test(x)).join(' | '));
-        const i = s.indexOf('TOP SPEED');
+        assert(s.includes('Valid run'), 'verdict: ' + s.filter((x) => /VALID/i.test(x)).join(' | '));
+        const i = s.indexOf('Top speed');
         assert(i >= 0 && s[i + 1] === '210 km/h', 'top: ' + s.slice(i, i + 2).join(' | '));
         assert(s.includes('18 °C'), 'air');
     });
@@ -582,6 +606,15 @@ Module._load = load;
         assert(!st.some((x) => / °C$| hPa$/.test(x)), 'air shown with the setting off: ' + st.filter((x) => /°C|hPa/.test(x)).join(' | '));
         vals.air = 'show';
     });
+    await check('app: no pressure request while the page is hidden; one within seconds once it shows again', async () => {
+        pageShown = false;
+        const n0 = tasu.calls.length;
+        await wait(12 * 60000);
+        assert.strictEqual(tasu.calls.length, n0, 'asked while hidden at ' + (tasu.calls[n0] || {}).t + ' ms');
+        pageShown = true;
+        await wait(6000);
+        assert.strictEqual(tasu.calls.length, n0 + 1, 'not asked once shown again: ' + (tasu.calls.length - n0) + ' requests');
+    });
     // a launch past 200: its 100-200 is a standing split and a rolling window, the same time, one best time
     vals.rollout = true; onSetting('rollout');
     stop(210);
@@ -596,10 +629,10 @@ Module._load = load;
         assert(b['100-200'] && Math.abs(b['100-200'].s - 4) < 0.01, 'best 100-200: ' + JSON.stringify(b['100-200']));
         assert(!b['100-200@ro'], 'a rollout copy: ' + JSON.stringify(b['100-200@ro']));
         const st = await screen(), i = st.indexOf('100-200 km/h');
-        assert(st.slice(i, i + 6).includes('NEW BEST'), 'standing: ' + st.slice(i, i + 6).join(' | '));
+        assert(st.slice(i, i + 6).includes('New best'), 'standing: ' + st.slice(i, i + 6).join(' | '));
         await onTab(1);
         const rl = await screen(), k = rl.indexOf('100-200 km/h');
-        assert(rl[k + 1] === '4.00' && rl.slice(k, k + 6).includes('NEW BEST'), 'rolling: ' + rl.slice(k, k + 6).join(' | '));
+        assert(rl[k + 1] === '4.00' && rl.slice(k, k + 6).includes('New best'), 'rolling: ' + rl.slice(k, k + 6).join(' | '));
         await onTab(0);
     });
     vals.rollout = false; onSetting('rollout');
@@ -611,10 +644,10 @@ Module._load = load;
     });
     await check('app: Reset run clears the run with its verdict and details', async () => {
         await onTab(0);
-        assert((await screen()).includes('VALID RUN') || true);
+        assert((await screen()).includes('Valid run') || true);
         await clicks.BTN_ACTION();
         const st = await screen();
-        assert(!st.includes('VALID RUN') && !st.includes('INVALID RUN') && !st.includes('TOP SPEED'), st.filter((x) => /VALID|TOP SPEED/.test(x)).join(' | '));
+        assert(!st.includes('Valid run') && !st.includes('Invalid run') && !st.includes('Top speed'), st.filter((x) => /VALID|TOP SPEED/i.test(x)).join(' | '));
     });
     await check('app: after Reset run on Rolling start the next pull draws (no crash) with its time', async () => {
         await onTab(1);

@@ -138,7 +138,7 @@ async function run(demo) {
     a.clicks.BTN_DETAIL(); await tick(40); await a.draw();
     ok(sent.length === n, 'opened again (the same fault, it is the only one): read from memory, not asked again');
     a.tab(3); t = await a.draw();
-    ok(/AVERAGE/.test(t) && /DME|engine|ECU/i.test(t) && /in the last minute/.test(t) && /not visible to apps/.test(t), 'the Bus page: the units, our requests a second, what it cannot show');
+    ok(/AVERAGE/i.test(t) && /DME|engine|ECU/i.test(t) && /in the last minute/.test(t) && /not visible to apps/.test(t), 'the Bus page: the units, our requests a second, what it cannot show');
     ok(/wait/.test(t), 'the engine unit\'s NRC 78 wait is counted on the Bus page');
     a.png('fc_bus.png');
     ok(!sent.some((r) => r[1] === 0x14), 'never a clear (14) in all of this');
@@ -148,7 +148,7 @@ async function run(demo) {
     const nd = sent.length;
     d.clicks.BTN_DETAIL(); await tick(40);
     t = await d.draw();
-    ok(sent.length === nd && /Record 3/.test(t) && /DEMO/.test(t), 'demo: made-up records, nothing sent to the car');
+    ok(sent.length === nd && /Record 3/.test(t) && /DEMO/i.test(t), 'demo: made-up records, nothing sent to the car');
     d.png('fc_detail_demo.png');
     d.tab(3); t = await d.draw();
     ok(/ms/.test(t) && /in the last minute/.test(t), 'demo: the Bus page with made-up times');

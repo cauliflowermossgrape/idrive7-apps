@@ -138,7 +138,7 @@ ok(new Sanity(saved).events.length === saved.events.length, 'and they load back'
     ok(frameSel === 0, 'opens on the faults');
     await tab(4); await frame(); all = texts.join(' | ');
     ok(frameSel === 4 && /1\/3/.test(frameTabs[4]), 'Plausibility tab: its first page (' + frameTabs[4] + ')');
-    ok(/ODD/.test(all) && /LATE/.test(all) && /below the coolant/.test(all), 'demo Checks page: one ODD (oil), one LATE');
+    ok(/ODD/i.test(all) && /LATE/i.test(all) && /below the coolant/.test(all), 'demo Checks page: one ODD (oil), one LATE');
     await tab(4); await frame(); all = texts.join(' | ');
     ok(/30 min ago/.test(all) && /\d\d:\d\d:\d\d/.test(all) && /2\/3/.test(frameTabs[4]), 'tab again: History, its lanes and list');
     await tab(4); await frame(); all = texts.join(' | ');

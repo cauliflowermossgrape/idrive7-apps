@@ -61,6 +61,10 @@ function loadConfig(iface) {
     throw new Error('no SOME/IP config for ' + iface + ' (add it to app.json "signals")');
 }
 
+const watched = new Map();      // interface -> this app's watches on it
+/** How many watches this app has on an interface now. */
+const watching = (iface) => watched.get(iface) || 0;
+
 /**
  * Build a proxy and subscribe to fields. handlers = { fieldName: fn(value) }.
  * Also does an initial getValue() for fields that have a getter, so values
@@ -71,13 +75,17 @@ function loadConfig(iface) {
 async function watch(iface, instance, handlers, log, opts) {
     const res = { iface, available: false, proxy: null, error: null, shutdown: () => Promise.resolve() };
     if (!someip) { res.error = 'someip native module not available'; return res; }
+    // counted from the call on (a watch still being set up counts), until it is shut down or fails
+    let counted = true;
+    const uncount = () => { if (counted) { counted = false; watched.set(iface, watched.get(iface) - 1); } };
+    watched.set(iface, (watched.get(iface) || 0) + 1);
     try {
         const cfg = loadConfig(iface);
         const p = await nativeTick(() => someip.buildProxy(cfg, String(instance)).then((px) => px.init().then(() => px)));
         res.proxy = p;
         let poll = null, down = false;
         // (the poll stopped too: it went on asking a proxy that was shut down)
-        res.shutdown = () => { down = true; if (poll) { clearInterval(poll); poll = null; } return Promise.resolve().then(() => p.shutdown && p.shutdown()).catch(() => {}); };
+        res.shutdown = () => { down = true; uncount(); if (poll) { clearInterval(poll); poll = null; } return Promise.resolve().then(() => p.shutdown && p.shutdown()).catch(() => {}); };
         const fields = Object.keys(handlers || {});
         const fetchAll = () => fields.forEach((f) => {
             if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
@@ -97,6 +105,7 @@ async function watch(iface, instance, handlers, log, opts) {
         if (p.isAvailable && p.isAvailable()) { res.available = true; fetchAll(); }
         if (opts && opts.pollMs && !down) poll = setInterval(() => { if (res.available) setImmediate(fetchAll); }, opts.pollMs);
     } catch (e) {
+        uncount();
         res.error = String(e);
         if (log) log.warn('signals ' + iface + ': ' + e);
     }
@@ -136,4 +145,4 @@ function onAvailable(p, fn) {
         .then(() => { if (p.isAvailable && p.isAvailable()) fn(true); });
 }
 
-module.exports = { watch, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip };
+module.exports = { watch, watching, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip };

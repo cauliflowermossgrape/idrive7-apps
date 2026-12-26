@@ -418,10 +418,23 @@ function drawLanes(cv, L, x, cy, w, col, dim) {
     return n * w;
 }
 
-/** Street names in the HUD's fonts (ASCII and a few signs): accents taken off, others left out. */
+/**
+ * Street names in the HUD's fonts (ASCII and a few signs): accents taken off, others left out. A Hangul name stays as
+ * it is where the build carries the Korean atlas (the Korean builds: kit/fonts picks it for Hangul text by itself), #287;
+ * o.hangul overrides that check (the tests).
+ */
+let fonts = null;
+try { fonts = require('./kit/fonts'); } catch (e) { fonts = null; }
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
+const OTHER_SCRIPT = /[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]/;
+const hangulFont = (o) => (o && o.hangul !== undefined ? !!o.hangul : !!(fonts && fonts.has && fonts.has('korean')));
 const FOLD = { 'ß': 'ss', 'ẞ': 'SS', 'æ': 'ae', 'Æ': 'AE', 'ø': 'o', 'Ø': 'O', 'œ': 'oe', 'Œ': 'OE', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ı': 'i' };
-function foldText(s) {
+function foldText(s, o) {
     let t = String(s || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[\s\u00a0\u2000-\u200a\u202f\u205f\u3000]+/g, ' ');
+    // Hangul with the Korean atlas there: kept as syllables (no NFD: the atlas has them whole), with ASCII beside it
+    if (HANGUL.test(t) && !OTHER_SCRIPT.test(t) && hangulFont(o)) {
+        return t.replace(/[^\u0000-~\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3·–…]/g, '').replace(/\s+/g, ' ').trim();
+    }
     try { t = t.normalize('NFD'); } catch (e) { /* no ICU: left as it is */ }
     // letters of another script (Cyrillic, Greek, CJK, Hebrew, Arabic...): no fragments, no name
     if (/[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af]/.test(t)) return '';

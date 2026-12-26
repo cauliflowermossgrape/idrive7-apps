@@ -142,12 +142,17 @@ const Mg1ElAgk = {
  *   2F 03 nn  max cooling   (00 = off, 01 = on; the "on" capture was damaged, 01 by analogy)
  * The DME takes one by echoing 6F <fn> <nn>. A DME without the MHD flash rejects them.
  */
+const { mhdMemory } = require('./mhd');
 const MHD = { MAP: 0x01, FLAP: 0x02, COOLING: 0x03 };
+const MHD_FLAP = ['OEM', 'OPEN', 'CLOSED'];       // the value of 2F 02 and of MHD's flap byte in memory
+
+// the DME doesn't have the command at all (service, sub-function, length, id), not just "not now"
+const NOT_KNOWN = [0x11, 0x12, 0x13, 0x31];
 
 async function mhdSend(link, fn, value) {
     const r = await link.sendToDme(0x2F, [fn, value]);
     const ok = !!r.ok && r.sid === 0x6F && r.data[0] === fn && r.data[1] === value;
-    return { accepted: ok, detail: ok ? 'DME took it' : (r.reason || 'unexpected reply') };
+    return { accepted: ok, unknown: !ok && NOT_KNOWN.indexOf(r.nrc) >= 0, detail: ok ? 'DME took it' : (r.reason || 'unexpected reply') };
 }
 
 const MhdFlap = {
@@ -155,8 +160,7 @@ const MhdFlap = {
     name: 'MHD · exhaust flap',
     simulated: false,
     armed: false,                            // armed at runtime from the app's arm setting
-    // the unlock check found the MHD tag, or the Platform setting says MHD
-    match(ident) { return !!(ident && ((ident.mhd && ident.mhd.flashed) || ident.platform === 'mhd')); },
+    match(ident) { return !!(ident && ident.present && ident.platform === 'mhd' && !ident.noMhdFlap); },
     _guard() {
         if (!this.armed) {
             const err = new Error('MHD flap control is not armed');
@@ -167,13 +171,15 @@ const MhdFlap = {
     async _set(link, value) {
         this._guard();
         const r = await mhdSend(link, MHD.FLAP, value);
-        return { accepted: r.accepted, confirmed: 'UNKNOWN', detail: r.detail };
+        return { accepted: r.accepted, unknown: r.unknown, confirmed: 'UNKNOWN', detail: r.detail };
     },
-    async open(link) { return this._set(link, 0x01); },
-    async closed(link) { return this._set(link, 0x02); },
-    async oem(link) { return this._set(link, 0x00); },
-    // the tune has no read-back of the flap that we know of: the state stays as requested
-    async read() { return { accepted: true, confirmed: 'UNKNOWN', detail: 'no read-back on MHD' }; },
+    async open(link) { return this._set(link, MHD_FLAP.indexOf('OPEN')); },
+    async closed(link) { return this._set(link, MHD_FLAP.indexOf('CLOSED')); },
+    async oem(link) { return this._set(link, MHD_FLAP.indexOf('OEM')); },
+    async read(link) {
+        const v = await mhdMemory(link).read('flap');
+        return { accepted: v !== null, confirmed: v === null ? 'UNKNOWN' : MHD_FLAP[v], detail: v === null ? 'not read' : 'read from the DME' };
+    },
 };
 
 /*

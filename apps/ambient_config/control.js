@@ -33,6 +33,7 @@ const blink = (rgb) => (t, on) => (on ? { rgb, bright: 100 } : { rgb: [0, 0, 0],
 const PULSE_DIM = 15;
 const pulse = (rgb) => (t, on) => ({ rgb, bright: on ? 100 : PULSE_DIM });
 const DOORS = ['driver front', 'driver rear', 'passenger front', 'passenger rear'];
+const isFootwell = (l) => !!l && /^Footwell /.test(l.name || '');
 /* The lights by a side of the car (x across the cabin picture: the driver's side 0) and by a door. */
 const sideOf = (l) => (l.x <= 0.15 ? 'driver' : l.x >= 0.85 ? 'passenger' : null);
 const doorOf = (l) => {
@@ -58,9 +59,9 @@ const valid = (l) => !!l && typeof l === 'object' && !!l.upper && Array.isArray(
 class Control {
     constructor(o) {
         this.settings = o.settings; this.lights = o.lights; this.ambient = o.ambient; this.log = o.log;
-        this._mode = null; this._night = false; this._away = false; this._shown = null; this._flashAt = 0; this._poll = null;
+        this._mode = null; this._sub = null; this._m = null; this._night = false; this._away = false; this._shown = null; this._flashAt = 0; this._poll = null;
         this._turn = null; this._doors = [];
-        this._carDoors = {}; this._carDoorTimer = null; this._carDoorNo = false; this._carOwn = '';
+        this._carDoors = {}; this._carDoorTimer = null; this._carDoorNo = false; this._carOwn = ''; this._fw = '';
     }
 
     look() { const l = this.settings.get('look'); return valid(l) ? copy(l) : copy(DEFAULT_LOOK); }
@@ -69,12 +70,16 @@ class Control {
     modeOriginal(m) { return this.settings.get('mode_' + m) === 'original'; }
     favs() { const f = this.settings.get('favs'); return Array.isArray(f) ? f.filter(valid).slice(0, FAVS) : []; }
 
+    /** Whose look counts now: M1 / M2 while on (#347), then Sport's kind (Sport Plus, Sport Individual, #335), each with a
+     *  look of its own, else the driving mode. */
+    modeKey() { return [this._m, this._sub].find((k) => k && (this.modeLook(k) || this.modeOriginal(k))) || this._mode; }
+
     /** The look on now (null: the car's colour), and why: 'mode' or 'own'. */
     target() {
         if (this._away) return { look: null, why: 'away' };
-        const follow = this.settings.get('follow') !== false && this._mode;
-        if (follow && this.modeOriginal(this._mode)) return { look: null, why: 'mode' };
-        const m = follow ? this.modeLook(this._mode) : null;
+        const key = this.modeKey(), follow = this.settings.get('follow') !== false && key;
+        if (follow && this.modeOriginal(key)) return { look: null, why: 'mode' };
+        const m = follow ? this.modeLook(key) : null;
         if (m) return { look: m, why: 'mode' };
         return this.on() ? { look: this.look(), why: 'own' } : { look: null, why: 'car' };
     }
@@ -82,20 +87,25 @@ class Control {
     start() {
         if (this.settings.get('keep') === false) this.settings.set('on', false);
         this._mode = this.ambient ? this.ambient.mode() : null;
+        this._sub = this.ambient && this.ambient.variant ? this.ambient.variant() : null;
+        this._m = this.ambient && this.ambient.mActive ? this.ambient.mActive() : null;
         const t = this.target();
         if (this.settings.get('welcome') && t.look) this._show(Object.assign(copy(t.look), { kind: 'welcome', then: t.look }));
         else this.apply();
-        if (this.ambient) this.ambient.on('change', () => this.mode(this.ambient.mode()));
+        if (this.ambient) this.ambient.on('change', () => this.mode(this.ambient.mode(), this.ambient.variant ? this.ambient.variant() : null, this.ambient.mActive ? this.ambient.mActive() : null));
         this._poll = setInterval(() => this._flashFile(), 300);
     }
 
     stop() { clearInterval(this._poll); clearTimeout(this._carDoorTimer); }
 
     /** The driving mode changed. */
-    mode(m) {
-        if (m === this._mode) return;
+    mode(m, sub, mc) {
+        sub = sub || null; mc = mc || null;
+        if (m === this._mode && sub === this._sub && mc === this._m) return;
         const was = this._mode;
         this._mode = m;
+        this._sub = sub;
+        this._m = mc;
         const t = this.target();
         if (m === 'sport' && was && was !== 'sport' && this.settings.get('sportPulse')) {
             this._show(Object.assign(copy(t.look || this.look()), { kind: 'pulse', then: t.look }));
@@ -138,6 +148,7 @@ class Control {
             this.lights.overlay('turn', sides.length ? linesOf(all, (l) => sides.indexOf(sideOf(l)) >= 0, both) : null, blink(GLOW));
         }
         this._carDoor();
+        this._footwell();
         // our red blink: the open doors the car's own warning doesn't show
         const doors = this.settings.get('doorRed') === true && !this._away ? this._doors.filter((d) => !this._carDoors[d]) : [];
         if (doors.join() + (both ? '+2' : '') !== this._red) {
@@ -177,6 +188,21 @@ class Control {
             this.log.warn('door warning (car): the body module did not take it, our red blink instead');
             this.signals();
         });
+    }
+    /**
+     * The footwell lights have a second, bright white LED the body module switches on for an open door or the reading
+     * light; our colour, written again every 40 s, covers it (#275). Setting footwellDoor (on by default): with a door
+     * open the footwell lights are the car's, so its white shows, and ours again once the doors are shut. Setting
+     * footwellCar (off by default): the footwell lights stay the car's all the time (the white reading light too: no
+     * signal says it is on).
+     */
+    _footwell() {
+        const always = this.settings.get('footwellCar') === true;
+        const door = this.settings.get('footwellDoor') !== false && this._doors.length > 0;
+        const want = always ? 'always' : door ? 'door' : '';
+        if (want === this._fw) return;
+        this._fw = want;
+        this.lights.carOwn('footwell', want ? isFootwell : null);
     }
     /** doorCar switched: the car's warning asked for again. */
     carDoorSetting() { this._carDoorNo = false; this.signals(); }

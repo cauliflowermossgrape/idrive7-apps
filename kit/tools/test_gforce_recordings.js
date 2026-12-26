@@ -55,34 +55,34 @@ Date.now = () => clock;
     });
     const draw = async () => { await frame(); return texts.join(' | '); };
 
-    for (const [i, want] of [[0, /ACCEL/], [1, /ALL-TIME RECORDS|Hardest launch|HARDEST LAUNCH/i], [2, /nothing is written to a file/i], [3, /FULL POWER/], [4, /PAUSED/], [5, /It is off until you switch it on/]]) {
+    for (const [i, want] of [[0, /ACCEL/i], [1, /ALL-TIME RECORDS|Hardest launch|HARDEST LAUNCH/i], [2, /nothing is written to a file/i], [3, /FULL POWER/i], [4, /PAUSED/i], [5, /It is off until you switch it on/]]) {
         await tab(i);
         ok(want.test(await draw()), 'tab ' + i + ' draws (' + want + ')');
     }
     await tab(4);
     let t = await draw();
-    ok(/PAUSED/.test(t) && /-60\.0 s/.test(t), 'Replay opens paused at the start, -60.0 s');
-    ok(/SPEED/.test(t) && /ENGINE/.test(t) && /POWER/.test(t) && /TORQUE/.test(t) && /SIDEWAYS/.test(t), 'the values at the cursor are shown');
+    ok(/PAUSED/i.test(t) && /-60\.0 s/.test(t), 'Replay opens paused at the start, -60.0 s');
+    ok(/SPEED/i.test(t) && /ENGINE/i.test(t) && /POWER/i.test(t) && /TORQUE/i.test(t) && /SIDEWAYS/i.test(t), 'the values at the cursor are shown');
     const x0 = cursors[0];
     ok(cursors.length === 2, 'a cursor on both charts');
 
     await clicks.BTN_PLAY();
     clock += 4000;
     t = await draw();
-    ok(/PLAYING 0\.25x/.test(t) && /-59\.0 s/.test(t), '4 s of playing at 0.25x: one second further, -59.0 s');
+    ok(/PLAYING 0\.25x/i.test(t) && /-59\.0 s/.test(t), '4 s of playing at 0.25x: one second further, -59.0 s');
     ok(cursors[0] > x0, 'the cursor moved right (' + x0 + ' to ' + cursors[0] + ')');
 
     await clicks.BTN_RATE();
     clock += 2000;
     t = await draw();
-    ok(/PLAYING 1x/.test(t) && /-57\.0 s/.test(t), 'Speed: 1x, two seconds later -57.0 s');
+    ok(/PLAYING 1x/i.test(t) && /-57\.0 s/.test(t), 'Speed: 1x, two seconds later -57.0 s');
     await clicks.BTN_RATE();
     clock += 10000;
     t = await draw();
-    ok(/PLAYING 4x/.test(t) && /-17\.0 s/.test(t), 'Speed again: 4x, ten seconds later -17.0 s');
+    ok(/PLAYING 4x/i.test(t) && /-17\.0 s/.test(t), 'Speed again: 4x, ten seconds later -17.0 s');
     clock += 60000;
     t = await draw();
-    ok(/PAUSED/.test(t) && /\+15\.0 s/.test(t), 'it stops at the end, +15.0 s');
+    ok(/PAUSED/i.test(t) && /\+15\.0 s/.test(t), 'it stops at the end, +15.0 s');
 
     await clicks.BTN_START();
     t = await draw();
@@ -91,18 +91,18 @@ Date.now = () => clock;
     clock += 1000;
     await clicks.BTN_PLAY();
     t = await draw();
-    ok(/PAUSED/.test(t) && /-56\.0 s/.test(t), 'Play at 4x, a second, Pause: -56.0 s (counted at the speed it played)');
+    ok(/PAUSED/i.test(t) && /-56\.0 s/.test(t), 'Play at 4x, a second, Pause: -56.0 s (counted at the speed it played)');
     clock += 5000;
     ok(/-56\.0 s/.test(await draw()), 'paused: the cursor stays');
 
     await clicks.BTN_ACTION();
     t = await draw();
-    ok(/PAUSED/.test(t) && /-60\.0 s/.test(t), 'Next recording (the bar\'s action button): the next one, from its start');
+    ok(/PAUSED/i.test(t) && /-60\.0 s/.test(t), 'Next recording (the bar\'s action button): the next one, from its start');
 
     await tab(2);
     await clicks.BTN_ACTION();
     t = await draw();
-    ok(/SAVED BY HAND/.test(t), 'Save last 60 s on the Last minute page: a recording by hand, shown on Recordings');
+    ok(/SAVED BY HAND/i.test(t), 'Save last 60 s on the Last minute page: a recording by hand, shown on Recordings');
     S.bbRecord = false;
     await tab(2);
     ok(/Recording is off until you switch it on/.test(await draw()), 'Save the last minute off: the page says so');
@@ -130,7 +130,7 @@ Date.now = () => clock;
     drive(76000, 80); rec.event('brake'); drive(16000, 80);
     drive(76000, 140); rec.event('power'); drive(16000, 140);
     ok(rec.list().length === 2 && rec.list()[0].kind === 'power', 'two real recordings: full power (newest), hard stop');
-    const speedAt = (x) => { const i = texts.indexOf('SPEED'); return i >= 0 ? texts[i + 1] : null; };
+    const speedAt = (x) => { const i = texts.indexOf('Speed'); return i >= 0 ? texts[i + 1] : null; };
     S.demo = 'off'; S.bbRecord = true;
     await impl.start({
         log: { info: noop, warn: (m) => console.log('warn ' + m), error: (m) => console.log('error ' + m) },
@@ -158,7 +158,7 @@ Date.now = () => clock;
     rec.event('mark'); drive(16000, 100);
     clock = back + 1000;     // (the replay's clock: one more second played)
     t = await draw();
-    ok(rec.list().length === 3 && speedAt() === '80' && /PLAYING/.test(t) && /-58\.8 s/.test(t), 'a new one saved during the replay: still the hard stop, still playing on (-58.8 s)');
+    ok(rec.list().length === 3 && speedAt() === '80' && /PLAYING/i.test(t) && /-58\.8 s/.test(t), 'a new one saved during the replay: still the hard stop, still playing on (-58.8 s)');
     await tab(3);
     ok(/You braked harder/.test(await draw()), 'Recordings: the hard stop still chosen');
     // Save last 60 s: the new one is the chosen one once it is saved

@@ -24,7 +24,7 @@ const { OnlineApp, logging } = require('oap-sdk');
 const themes = require('./themes');
 const { Display } = require('./display');
 const { HmiText } = require('./hmi-text');
-const { getLanguage } = require('./i18n');
+const { getLanguage, followsHmi } = require('./i18n');
 const { listSheet } = require('./sheet');
 const { qrLogSheet } = require('./qrlog');
 const { SafeBoot, settingNamed } = require('./safeboot');
@@ -125,7 +125,9 @@ const log = {};
 // crashes otherwise only reach DLT; keep the reason next to the app's log (and with the start marker: safeboot.js)
 let safeBoot = null;
 process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); if (safeBoot) safeBoot.fail(e); process.exit(1); });
-process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB'));
+// the app's memory in MB: rss, the JS heap used / held, and outside the heap (Buffers: pictures, frames)
+const memNow = () => { const m = process.memoryUsage(), mb = (x) => Math.round((x || 0) / 1048576); return 'rss=' + mb(m.rss) + 'MB heap=' + mb(m.heapUsed) + '/' + mb(m.heapTotal) + 'MB external=' + mb(m.external) + 'MB'; };
+process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' ' + memNow()));
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */
 class Settings {
@@ -307,6 +309,7 @@ class Ui {
         this._focusHandlers = [];
         this.timing = { png: 0, push: 0 };    // ms spent encoding / handing images to the HMI
         this._cnText = new HmiText();
+        this._translatedCells = followsHmi ? new Map() : null;
         // iDrive 8: the HMI installed the app's iDrive 8 description (kit/tools/build.py), known by its hidden
         // label. Its buttons are list rows with other cells (PrimaryText, FrequencyText), it has no drop-downs.
         this.id8 = !!(this.rhmi && this.rhmi.getByName && this.rhmi.getByName('KIT_HMI_ID8'));
@@ -333,13 +336,33 @@ class Ui {
     text(name, text, row, cell) {
         const c = this.comp(name);
         if (c && !row && (!cell || cell === 'Text') && this.display) this.display.label(name, text);   // slim bar mirrors it
-        return c ? this._try('text ' + name, this._cnText.set(c, name, row || 0, this._cell(c, cell || 'Text'), text)) : Promise.resolve();
+        return c ? this._writeText(c, name, row || 0, cell || 'Text', text) : Promise.resolve();
+    }
+    _writeText(component, name, row, cell, value) {
+        const hmiCell = this._cell(component, cell);
+        const write = () => this._cnText.set(component, name, row, hmiCell, value);
+        const label = 'text ' + name + '.' + cell;
+        if (!this._translatedCells) return this._try(label, write());
+        const key = JSON.stringify([name, row, hmiCell]);
+        const entry = this._translatedCells.get(key) || { pending: Promise.resolve() };
+        entry.write = write;
+        this._translatedCells.set(key, entry);
+        return this._queueText(label, entry);
+    }
+    _queueText(label, entry) {
+        // The Unicode bundle write may still be in flight when a newer value or language arrives.
+        entry.pending = entry.pending.catch(() => {}).then(() => entry.write());
+        return this._try(label, entry.pending);
+    }
+    refreshLanguage() {
+        this.display.refreshLanguage();
+        return Promise.all(Array.from(this._translatedCells, ([key, entry]) => this._queueText('translate ' + key, entry)));
     }
     /** Set several cells of one row: ui.cells('LIST', 3, { Text1stCol: 'a', Text2ndCol: 'b' }) */
     cells(name, row, obj) {
         const c = this.comp(name);
         if (!c) return Promise.resolve();
-        return Promise.all(Object.keys(obj).map((k) => this._try('cell ' + name + '.' + k, this._cnText.set(c, name, row, this._cell(c, k), obj[k]))));
+        return Promise.all(Object.keys(obj).map((k) => this._writeText(c, name, row, k, obj[k])));
     }
     /** Selected row of a drop-down menu. */
     selected(name, row) {
@@ -705,8 +728,18 @@ async function runInner(impl) {
     const active = () => Promise.resolve().then(() => app.registerActive())
         .then(() => log.info('registered active (' + upMs() + ' ms)')).catch((e) => log.warn('registerActive: ' + e));
     app.on('appStatusProxyReady', active);
+    // MEMORY_OUT is all apps together over the head unit's limit, not this one over its own (that is
+    // MEMORY_LIMIT_REACHED): who holds how much, for the log (#331)
+    const appsMemory = () => { try { const l = require('./appmem.js').line(); if (l) log.info('apps\' memory: ' + l); } catch (e) { /* a log line only */ } };
     // (a stop MainApp asked for is no failed start for safe boot: CONFIG_STATE starts and quick sleeps end this way)
-    app.on('shutdown', () => { log.info('shutdown requested by MainApp'); if (safeBoot) safeBoot.stopped(); setTimeout(() => process.exit(0), 200); });
+    // (its reason, as MainApp gives it: STOP_REQUEST, MEMORY_LIMIT_REACHED, CPU_LIMIT_REACHED or UNKNOWN, #331)
+    app.on('shutdown', (p) => {
+        const r = p && p.reason, why = r && typeof r === 'object' ? (r.name || JSON.stringify(r)) : r;
+        log.info('shutdown requested by MainApp' + (why ? ' (' + why + (p.gracePeriod !== undefined ? ', grace ' + p.gracePeriod : '') + ')' : '') + ', ' + memNow());
+        if (/MEMORY/.test(String(why))) appsMemory();
+        if (safeBoot) safeBoot.stopped();
+        setTimeout(() => process.exit(0), 200);
+    });
     // home-screen widget: MainApp hands it over (now or whenever one is placed)
     const widget = new Widget(SPEC.startWidget);
     if (SPEC.startWidget) {
@@ -715,6 +748,18 @@ async function runInner(impl) {
     }
     await app.start();
     active();
+    // the head unit's memory level for its apps (MEMORY_AVAILABLE / MEMORY_LOW / MEMORY_OUT), with ours at that moment:
+    // iDrive 8 closed Redline with MEMORY_OUT at 106 MB, under its own allowance (#331). Logging only.
+    try {
+        const ocl = app._oapControllerListener, px = ocl && ocl.oapControllerSomeipProxy;
+        if (px && px.memoryLevelChanged && px.memoryLevelChanged.subscribe) {
+            px.memoryLevelChanged.subscribe((v) => {
+                const lv = v && typeof v === 'object' ? (v.memory && v.memory.name) || v.memory || JSON.stringify(v) : v;
+                log.info('memory level of the head unit\'s apps: ' + lv + ', ours ' + memNow());
+                if (/LOW|OUT/.test(String(lv))) appsMemory();
+            }).catch((e) => log.info('memory level: ' + (e && e.message || e)));
+        }
+    } catch (e) { log.info('memory level: ' + (e && e.message || e)); }
     // safe boot (safeboot.js): two failed starts in a row and this one is safe mode: no background work, the
     // settings' defaults in memory only, a page saying what failed
     safeBoot = new SafeBoot(DATA_DIR);
@@ -765,6 +810,7 @@ async function runInner(impl) {
     const ui = new Ui(app);
     const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
     ui.display = display;
+    display.frontCcu(require('./signals'));
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget, background,
         signals: require('./signals'),
@@ -784,6 +830,11 @@ async function runInner(impl) {
         // onInput(fn): while grabbed, fn gets each controller event the HMI didn't (same fields
         // as FrontCCU.statusRotaryEncoderState, enums as numbers)
         controller: { grab(on) { display.grab(on); }, onInput(fn) { display.onCcu = fn; } },
+        /**
+         * wheel.hold(on), wheel.onInput(fn), wheel.available(): the steering wheel's right roller and menu button
+         * for the app's own menu (on the HUD), the car's own list kept shut while held. See kit/runtime/wheel.js.
+         */
+        wheel: require('./wheel').create(display, require('./signals'), log),
         /**
          * onTab(fn): fn(i) when page tab i is tapped on the touchscreen (renderer with touch
          * routing), or pressed with the controller after turning onto it. Where the kit runs the
@@ -1019,6 +1070,11 @@ async function runInner(impl) {
         .map((s) => ui.comp(s.name)).filter((st) => st && st.updateResources)
         .map((st) => st.updateResources())), 4000);
     await step('settings screen', wireSettings(ctx), 3000);
+    if (followsHmi && !boot.safe) {
+        const { followDisplayLanguage } = require('./hmi-language');
+        Promise.resolve().then(() => followDisplayLanguage(require('oap-sdk').someipBuilders, ui, log))
+            .catch((e) => log.warn('HMI display language unavailable: ' + e));
+    }
     // MainApp shows "Loading app" until initialized(): an app that can draw (its first ctx.loop) is ready for it then,
     // what its start still waits for (a car's units found, a first read) goes on while its page shows (#240)
     const startApp = () => {

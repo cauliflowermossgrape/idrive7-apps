@@ -400,7 +400,7 @@ function drawLayer(cv, f, layer) {
         if (fg) drawDown(cv, 29, 106, f.down || 0, 1, P.arrow);
         const rpmTxt = isNum(d.rpm) && d.rpm < 9995 ? String(Math.max(0, Math.round(d.rpm / 10) * 10)).padStart(4, ' ') : '----';
         if (o.rpm !== false) seg7text(cv, rpmTxt, 76, 64, 16, 30, 4, 5, P.text, ghost, false, layer);
-        if (f.chip) { if (fg) drawChip(cv, 166, IW, 62, f.chip, P); } else drawReadouts(cv, 166, IW, 62, f.readouts || [], P, layer, o.clearLabels);
+        if (!o.roApart) { if (f.chip) { if (fg) drawChip(cv, 166, IW, 62, f.chip, P); } else drawReadouts(cv, 166, IW, 62, f.readouts || [], P, layer, o.clearLabels); }
         return;
     }
 
@@ -451,13 +451,14 @@ function drawLayer(cv, f, layer) {
     // (from 68 with the clearer labels), 2 px clear of both: rows 60..65 (vector's outlines 61..65)
     const meter = meterOf(f), vec = o.style === 'vector';
     if (meter) drawBarMeter(cv, tx, tw, o.lights ? 28 : 46, vec ? 61.7 : 61, vec ? 3.6 : 4, meter.bar, P, layer, vec);
+    if (o.roApart) return;
     if (f.chip) { if (fg) drawChip(cv, TEMP_X, IW, 66, f.chip, P); } else drawReadouts(cv, TEMP_X, IW, 66, f.readouts || [], P, layer, o.clearLabels);
 }
 
 /** The key of the static ('bg') layer: what it depends on. */
 function bgKey(f) {
     const o = f.opts, c = f.cue;
-    return [o.style, o.style === 'vfd' ? 'vfd' : o.palette, o.gear, o.rpm, o.bar, o.lights, o.gt3, o.dim, o.lightStyle, o.clearLabels, f.redline, f.max, c.shift || c.limiter, c.limiter,
+    return [o.style, o.roApart ? 'ro' : '', o.style === 'vfd' ? 'vfd' : o.palette, o.gear, o.rpm, o.bar, o.lights, o.gt3, o.dim, o.lightStyle, o.clearLabels, f.redline, f.max, c.shift || c.limiter, c.limiter,
         // the power meter's bar: its wideness and range (where the zero tick is) are static too
         f.chip ? 'chip' : (f.readouts || []).map((r) => r.label + (r.bar ? '~' + (r.wide ? 'w' : '') + r.bar.lo + '~' + r.bar.hi : '')).join(','),
         // the meter under the bar shows with a grade too
@@ -529,4 +530,20 @@ function scaled(r, k, ox, oy) {
     };
 }
 
-module.exports = { scaled, lightCol, gearFont, drawHud, drawLayer, drawDown, gearText, PALETTES, IW, IH, TEMP_X };
+/*
+ * The readouts on their own (setting "hudRoApart", #325: their own size and place on the glass): the row the
+ * layouts with one (RO_STYLES) draw under the bar, or the shift grade in its place, in an RW x RH picture.
+ * RO_AT: where the row sits in the tach's picture, by layout (the readouts start there before they're moved).
+ */
+// (ramp, #325: its first readout under the gear and the list on the right go to that box as one row; the gear stays)
+const RO_STYLES = ['standard', 'vector', 'digital', 'vfd', 'ramp'];
+const RW = IW - TEMP_X, RH = 68;
+const RO_AT = { standard: [TEMP_X, 66], vector: [TEMP_X, 66], digital: [166, 62], vfd: [166, 62], ramp: [TEMP_X, 66] };
+function drawReadoutsBox(cv, f) {
+    const o = f.opts, P0 = palette(o.style === 'vfd' ? 'vfd' : o.palette);
+    // Ramp's readouts keep its cream text (its colours are the G80's, not a palette's)
+    const P = o.style === 'ramp' ? Object.assign({}, P0, { text: M.RAMP_TEXT }) : P0;
+    if (f.chip) drawChip(cv, 0, RW, 0, f.chip, P); else drawReadouts(cv, 0, RW, 0, f.readouts || [], P, null, o.clearLabels);
+}
+
+module.exports = { RO_STYLES, RW, RH, RO_AT, drawReadoutsBox, scaled, lightCol, gearFont, drawHud, drawLayer, drawDown, gearText, PALETTES, IW, IH, TEMP_X };

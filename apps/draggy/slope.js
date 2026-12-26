@@ -116,4 +116,19 @@ class Slope {
 
 const round1 = (x) => Math.round(x * 10) / 10;
 
-module.exports = { Slope, MIN_M };
+/**
+ * A time t (s) timed on a road of pct % (+ uphill) as it would be on a flat one: gravity along the road
+ * (g * sin(slope)) taken out of the acceleration. o.dv: a speed split's gain (m/s), the average acceleration dv / t
+ * then dv / t + that share; o.trap: a distance's end speed (m/s), the distance gained by that share over t
+ * (half of it times t squared) covered at the end speed. null without a slope or for a correction past belief.
+ */
+function flatTime(t, pct, o) {
+    if (typeof t !== 'number' || !(t > 0) || typeof pct !== 'number' || !isFinite(pct) || !o) return null;
+    const da = G0 * Math.sin(Math.atan(pct / 100));
+    let f = null;
+    if (o.dv > 0) f = t / (1 + da * t / o.dv);
+    else if (o.trap > 0) f = t - da * t * t / 2 / o.trap;
+    return f !== null && f > t * 0.5 && f < t * 2 ? f : null;
+}
+
+module.exports = { Slope, MIN_M, flatTime };

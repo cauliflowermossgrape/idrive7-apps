@@ -5,7 +5,8 @@
  *
  *   read   22 DA5F (bus 1) / 22 E3D1 (bus 2): the BDC asks its LIN modules first (7F 22 78, the reply seconds
  *          later): 26 records of 10 bytes - location, blue, green, red, brightness, white, short circuit,
- *          over-temperature, open load, internal fault; an empty record has location FF.
+ *          over-temperature, open load, internal fault; an empty record has location FF. Some body modules
+ *          give 11 bytes a record (one more after the fault bytes): recordSize() tells them apart.
  *   write  2E DA5E (bus 1) / 2E E3D1 (bus 2): NAD (the record's place, 1-based), on 1 / off 0, brightness
  *          0-100, red, green, blue, seconds 0-254. The module shows the colour for that long, then the car's own
  *          colour again; off (all 0) gives the car's colour at once. A colour byte FF means "no change", so
@@ -52,6 +53,9 @@ const PLACES = {
     0x3b: ['Sunroof rear right', 'upper', 0.70, 0.58], 0x3c: ['Sunroof rear right rear', 'upper', 0.70, 0.66],
     0x3d: ['Light blade left', 'upper', 0.12, 0.80, 0.30, 0.86], 0x3e: ['Light blade right', 'upper', 0.70, 0.86, 0.88, 0.80],
     0x4b: ['Cupholder front', 'lower', 0.50, 0.38], 0x4c: ['Cupholder rear', 'lower', 0.50, 0.70],
+    // BCP_SP21 ILH_Pada_FA / BF are hub locations. The record position still supplies the NAD.
+    0x6f: ['Roof hub driver side', 'upper', 0.30, 0.34, 0.30, 0.66],
+    0x70: ['Roof hub passenger side', 'upper', 0.70, 0.34, 0.70, 0.66],
     // the door lines' second strip (G26: each door line in two parts, its own module), next to each line
     0x62: ['Driver front door line 2', 'upper', 0.07, 0.25, 0.07, 0.45], 0x63: ['Driver rear door line 2', 'upper', 0.07, 0.55, 0.07, 0.73],
     0x64: ['Passenger front door line 2', 'upper', 0.93, 0.25, 0.93, 0.45], 0x65: ['Passenger rear door line 2', 'upper', 0.93, 0.55, 0.93, 0.73],
@@ -85,14 +89,33 @@ function place(loc, kind) {
     return { loc, name: p[0], part: p[1], x: p[2], y: p[3], x2: p[4] == null ? null : p[4], y2: p[5] == null ? null : p[5] };
 }
 
+/*
+ * The bytes a record takes. BDC_G05 as BMW describes it: 10. A G20 M340i's body module (0F2680 too) gives each record
+ * one byte more, after the internal fault (03 in every record, empty ones too), so its records are 11 long: read as
+ * 10, every location from the second record on was a colour, brightness or fault byte (40 "lights" for 20, NADs on
+ * the wrong lights: the lower colour split the dash's passenger half from its centre). The size whose locations are
+ * all lights the app knows (or empty, FF) is taken, 11 only where 10 misreads at least two records; else 10.
+ */
+const SIZES = [RECORD, 11];
+const misread = (b, size) => {
+    let n = 0;
+    for (let i = 0; i < RECORDS && 3 + (i + 1) * size <= b.length; i++) if (b[3 + i * size] !== 0xff && !PLACES[b[3 + i * size]]) n++;
+    return n;
+};
+function recordSize(uds) {
+    const b = Array.prototype.slice.call(uds || []);
+    const bad = SIZES.map((size) => misread(b, size));
+    return bad[0] >= 2 && bad[1] < bad[0] ? SIZES[1] : SIZES[0];
+}
+
 /** The modules in a status reply (62 <DID> records...): [{ bus, nad, loc, name, part, x, y, rgb, bright, fault }]. */
 function parseStatus(bus, uds, kind) {
     const b = Array.prototype.slice.call(uds || []);
     const ok = b[0] === 0x62 && b[1] === BUSES[bus].read[0] && b[2] === BUSES[bus].read[1];
     if (!ok) return null;
-    const out = [];
+    const out = [], size = recordSize(b);
     for (let i = 0; i < RECORDS; i++) {
-        const r = b.slice(3 + i * RECORD, 3 + (i + 1) * RECORD);
+        const r = b.slice(3 + i * size, 3 + (i + 1) * size);
         if (r.length < RECORD || r[0] === 0xff) continue;
         out.push(Object.assign(place(r[0], kind), { bus, nad: i + 1, rgb: [r[3], r[2], r[1]], bright: r[4], fault: !!(r[6] || r[7] || r[8] || r[9]) }));
     }
@@ -106,6 +129,15 @@ function writeFrame(bus, nad, rgb, bright, secs) {
     return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), Math.max(1, Math.min(254, Math.round(secs)))]);
 }
 
+/**
+ * The write that sets the brightness alone (colour bytes FF), for modules that show a colour of ours already. The
+ * comment above has FF as "no change", but BMW's description gives the colours 0-255 and the car has not shown it
+ * yet: an FF taken as 255 would show white, so the lights use it only when asked (keepColour).
+ */
+function brightFrame(bus, nad, bright, secs) {
+    return BUSES[bus].write.concat([nad, 1, Math.max(0, Math.min(100, Math.round(bright))), 0xff, 0xff, 0xff, Math.max(1, Math.min(254, Math.round(secs)))]);
+}
+
 /** The write that gives one module back to the car's own colour at once. */
 function releaseFrame(bus, nad) { return BUSES[bus].write.concat([nad, 0, 0, 0, 0, 0, 0]); }
 
@@ -117,4 +149,4 @@ const sample = () => {
     return G20.map(([bus, loc]) => Object.assign(place(loc), { bus, nad: ++n[bus], rgb: [120, 60, 254], bright: 100, fault: false }));
 };
 
-module.exports = { BDC, BUSES, PLACES, G11, BDC_G11, place, parseStatus, writeFrame, releaseFrame, sample };
+module.exports = { BDC, BUSES, PLACES, G11, BDC_G11, place, recordSize, parseStatus, writeFrame, brightFrame, releaseFrame, sample };

@@ -5,7 +5,8 @@ It is the Store's own preload layout (a boot guard before the HMI, a check after
 `/run/mgu-inputgate.env`), packed here because the Store's preload entry names one HMI unit and process:
 
 - `guard.sh` picks the HMI when it runs: `Hmi8` / `hmi8.service` on iDrive 8, `HmiMain3D` / `hmi.service` on iDrive 7.
-  Two starts without the HMI coming up healthy with the gate and it is left out (`/var/opt/mgu-inputgate/strikes`).
+  Two starts without the HMI coming up healthy with the gate and it is left out (`/var/opt/mgu-inputgate/strikes`). A start
+  is healthy when the HMI ran 60 s with it, or when the head unit shut down normally with that HMI still running it.
 - The units order themselves against both HMI services; the drop-in goes to both (the one for the HMI the unit
   does not have is never read).
 - Same unit and drop-in names as the Store's preload package (1.0.0), and `restart` / `recmgr` empty: an update writes
@@ -20,3 +21,7 @@ with the words `knob`, `press`, `tilt`; the parts not named stay the HMI's. An e
 words, holds all three. Renderers that only touch the file, the older gates and the apps in this repository (they
 never name parts) keep holding the whole controller, as before. The library carries `mgu-inputgate-hold:` so
 mgu-store's mgu-render can offer `controllerHold` to the apps that want it.
+
+The steering wheel (1.3.0): while `/run/mgu-renderd/wheelgate` is fresh (an app sent `X_WHEEL 1` to mgu-renderd),
+the HMI doesn't get the wheel's menu button and right roller (SteeringWheelPushButton 0x8005, 0x8007, 0x8008), so a
+menu on the HUD can use them without the car's own list opening. The library carries `mgu-inputgate-wheel:`.

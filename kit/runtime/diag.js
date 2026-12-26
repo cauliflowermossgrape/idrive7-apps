@@ -11,8 +11,15 @@
  *
  * A functional (0xDF) request gets one reply per ECU; BMW collects them until
  * nothing arrives for a while. 0x7F xx 0x78 = "response pending" (wait longer).
+ *
+ * Diagnostic requests can keep the car awake. Allow a minute to hand back control (e.g. lights) when the car
+ * reports it is parked or the head unit turns off. The screen may be off while driving, but once the head unit
+ * reports sleep or power down the last ignition reading can be stale. With neither signal, keep the link usable.
  */
 const EventEmitter = require('events');
+const { watchCondition, isParked, watchPower } = require('./condition');
+const PARKED_GRACE_MS = 60000;
+const INVALID_GRACE_MS = 3001; // the head unit's grace for an unavailable vehicle state
 
 const IFACE = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
 const INSTANCE = 'SystemFunctionsInternalTasuInst1';
@@ -44,9 +51,46 @@ class Diag extends EventEmitter {
         this.busyMs = 1000;           // pause before a retry when the transport is busy (x 1, 2, 3, 4)
         this.busyLog = true;          // log each busy verdict (false: only count them in .busy)
         this.busy = 0;
+        this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
+        this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
+        this.sleeping = false;
+        this.parkedHeld = 0;          // requests not sent for either
+        this.ignitionUntil = 0;       // the ignition counts as on until then (Infinity: on; an unavailable state: 3 s)
+        this.stateSeen = false;       // the car's state logged once
+    }
+
+    /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
+    parked() {
+        const now = Date.now();
+        if (this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS) return true;
+        return !!this.offSince && now - this.offSince >= PARKED_GRACE_MS && (this.sleeping || now >= this.ignitionUntil);
+    }
+
+    _held() {
+        if (!this.parkedHeld++) this.log.info('diagnostics: ' + (this.offSince ? 'the head unit is off' : 'the car is locked and left') + ', nothing sent so the car can sleep');
+        return true;
+    }
+
+    _awake(why) {
+        if (this.parkedHeld) this.log.info('diagnostics: ' + why + ' (' + this.parkedHeld + ' requests held meanwhile)');
+        this.parkedHeld = 0;
     }
 
     async init() {
+        watchCondition(this.signals, this.log, (n) => {
+            if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
+            if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }
+            this.ignitionUntil = n >= 7 ? Infinity : 0;
+            const p = isParked(n);
+            if (p && !this.parkedSince) this.parkedSince = Date.now();
+            else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
+        }, { strict: true });
+        watchPower(this.signals, this.log, (on, raw, sleeping) => {
+            this.sleeping = sleeping;
+            this.log.info('diagnostics: sleep guard: the head unit ' + raw);
+            if (!on && !this.offSince) this.offSince = Date.now();
+            else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
+        }, { distinguishSleep: true });
         try {
             this.p = await this.signals.proxy(IFACE, INSTANCE);
             await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
@@ -92,6 +136,7 @@ class Diag extends EventEmitter {
             this.busy++;
             if (this.busyLog) this.log.info('transport busy (' + verdict + '), retrying');
             await new Promise((res) => setTimeout(res, retryBaseMs * (attempt + 1)));
+            if (this.parked()) return verdict;
         }
     }
 
@@ -104,6 +149,7 @@ class Diag extends EventEmitter {
      * once no reply arrived for idleMs (BMW waits up to 10 s per reply).
      */
     async functional(sid, data, opts) {
+        if (this.parked() && this._held()) return new Map();
         const idleMs = (opts && opts.idleMs) || 4000, maxMs = (opts && opts.maxMs) || 25000;
         const replies = new Map();
         let idle, hard, onFrame, onErr, finish, kick;
@@ -139,6 +185,7 @@ class Diag extends EventEmitter {
      * talking to the same ECU at the same time.
      */
     async physical(target, sid, data, timeoutMs, accept, opts) {
+        if (this.parked() && this._held()) return null;
         let t, hardTimer, onFrame, finish, done = false;
         const got = new Promise((resolve) => {
             finish = (v) => {

@@ -89,8 +89,8 @@ function changedPage(cv, t, s) {
     cv.text('changes a second, last minute', 1552, 142, 14, t.dim, { align: 'right' });
 
     const p = G.panel(cv, t, 24, 162, 1552, 350, H.markAt ? 'Before and now' : 'Changed since the app started');
-    const cols = [['VALUE', 48], ['BEFORE', 690], ['NOW', 900], ['TIMES', 1110], ['TRACE', 1200], ['LAST', 1552]];
-    cols.forEach((c) => cv.text(c[0], c[1], 226, 14, t.dim, { font: 'bold', spacing: 1.5, align: c[0] === 'LAST' ? 'right' : 'left' }));
+    const cols = [['Value', 48], ['Before', 690], ['Now', 900], ['Times', 1110], ['Trace', 1200], ['Last', 1552]];
+    cols.forEach((c) => cv.text(c[0], c[1], 226, 14, t.dim, { font: 'bold', spacing: 0.3, align: c[0] === 'Last' ? 'right' : 'left' }));
     if (!list.length) {
         cv.text(H.markAt ? 'Nothing has changed yet. Do it now: open a door, press a button.' : 'Waiting for the car to send something.', 48, 290, 22, t.dim);
         return;
@@ -105,7 +105,7 @@ function changedPage(cv, t, s) {
         const lab = s.found[r.key];
         const nameW = lab ? 500 : 610;
         cv.text(fitName(cv, r.name, 19, nameW), 70, y + 25, 19, t.text);
-        if (lab) G.pill(cv, t, 580, y + 6, 96, 24, lab.label.toUpperCase(), { color: GO, size: 13, spacing: 1 });
+        if (lab) G.pill(cv, t, 580, y + 6, 96, 24, lab.label, { color: GO, size: 13, spacing: 0.3 });
         cv.text(fit(cv, val(r.old), 19, 196), 690, y + 25, 19, t.dim);
         cv.text(fit(cv, val(r.val) + (r.back ? '  (back)' : ''), 19, 196), 900, y + 25, 19, r.back ? t.dim : t.text, { font: 'bold' });
         cv.text(String(r.n), 1110, y + 25, 19, r.n > 10 ? t.warn : t.text);
@@ -173,7 +173,7 @@ function foundPage(cv, t, s) {
     items.slice(first, first + per).forEach((x, k) => {
         const i = first + k, y = 96 + k * 50;
         if (i === sel) cv.roundRect(612, y, 952, 44, 8, withAlpha(t.accent, 0.18));
-        G.pill(cv, t, 624, y + 10, 104, 26, x.label.toUpperCase(), { color: GO, size: 14, spacing: 1 });
+        G.pill(cv, t, 624, y + 10, 104, 26, x.label, { color: GO, size: 14, spacing: 0.3 });
         cv.text(fitName(cv, shortName(x.key), 19, 520), 744, y + 30, 19, t.text);
         cv.text(fit(cv, val(x.old) + ' > ' + val(x.val), 17, 190), 1290, y + 30, 17, t.dim);
         cv.text(clock(x.at), 1552, y + 30, 16, t.dim, { align: 'right' });
@@ -206,14 +206,14 @@ function playbackPage(cv, t, s) {
     // the timeline: a tick per change in its interface's colour, the moment it was saved for, the cursor
     cv.roundRect(484, 100, 1068, 40, 8, withAlpha('#ffffff', 0.05));
     w.changes.forEach((c, i) => cv.fillRect(Math.round(X(c[0])), 104, 2, 32, withAlpha(ifaceColor(t, c[1]), i < step ? 1 : 0.35)));
-    if (mark >= w.from && mark <= w.to) { cv.fillRect(Math.round(X(mark)) - 1, 94, 3, 52, t.crit); cv.text('SAVED HERE', X(mark) + 6, 158, 13, t.crit, { font: 'bold', spacing: 1 }); }
+    if (mark >= w.from && mark <= w.to) { cv.fillRect(Math.round(X(mark)) - 1, 94, 3, 52, t.crit); cv.text('Saved here', X(mark) + 6, 158, 13, t.crit, { font: 'bold', spacing: 0.3 }); }
     const cur = s.cursor;
     cv.fillRect(Math.round(X(cur)) - 1, 90, 3, 60, t.text);
     cv.text((cur - mark >= 0 ? '+' : '') + ((cur - mark) / 1000).toFixed(1) + ' s', 484, 178, 26, t.text, { font: 'num' });
     G.pill(cv, t, 640, 154, 190, 30, s.playing ? 'PLAYING ' + s.speed + 'x' : 'PAUSED', { color: s.playing ? GO : t.dim, size: 15 });
     cv.text('step ' + step + ' of ' + n, 1552, 178, 20, t.dim, { align: 'right' });
     // the steps around the current one
-    cv.text('CHANGES', 484, 214, 14, t.dim, { font: 'bold', spacing: 1.5 });
+    cv.text('Changes', 484, 214, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const from = Math.max(0, Math.min(step - 3, n - 5));
     w.changes.slice(from, from + 5).forEach((c, k) => {
         const i = from + k, y = 222 + k * 36, on = i === step - 1;
@@ -224,7 +224,7 @@ function playbackPage(cv, t, s) {
         cv.text(((c[0] - mark) / 1000).toFixed(1), 1028, y + 22, 15, t.dim, { align: 'right' });
     });
     // the state then: the members that move in this window, as they were at this step
-    cv.text('AT THIS MOMENT', 1060, 214, 14, t.dim, { font: 'bold', spacing: 1.5 });
+    cv.text('At this moment', 1060, 214, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const st = stateAtStep(w, step), moving = [];
     w.changes.forEach((c) => { if (moving.indexOf(c[1]) < 0) moving.push(c[1]); });
     moving.slice(0, 7).forEach((k, i) => {

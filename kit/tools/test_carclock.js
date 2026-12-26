@@ -63,6 +63,12 @@ try {
     '120 0', '--:--: the kept offset stays, the watch goes on');
     // the car's zone changed (now UTC-5): taken and kept
     assert.strictEqual(run(dir, {}, `c.init(${JSON.stringify(dir)}); ${watching(-5)} console.log(c.offset() + ' ' + down); })`), '-300 1', 'a changed zone');
+    // the app watches the cluster itself: the clock's watch stays (its values ignored); the clock's alone: let go
+    for (const [n, down] of [[2, 0], [1, 1]]) {
+        assert.strictEqual(run(dir, {}, `c.init(${JSON.stringify(dir)}); ${watching(2).replace('c.start({', 'c.start({ watching: () => ' + n + ',')}
+            setImmediate(() => { h.statusShowTimeDate({ statusDisplayClockTimeDate: 1, displayHour: 3, displayMinute: 0 }); console.log(c.offset() + ' ' + down); }); })`),
+        '120 ' + down, n + ' watches on the cluster');
+    }
     // a zone set on purpose (TZ in the environment) is left alone
     assert.strictEqual(run(dir, { TZ: 'UTC' }, `c.init(${JSON.stringify(dir)}); console.log(new Date(${at}).getHours() + ' ' + c.offset())`), '15 null',
         'TZ set on purpose: kept');

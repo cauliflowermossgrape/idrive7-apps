@@ -43,14 +43,14 @@ function trip(r, trace) {
 /** The view switch at the top: a segment on the full-screen layout (tap), else the view's name and the button. */
 function viewRow(cv, t, s) {
     if (s.own && G.segment(cv, t, 24, 52, 760, 42, VIEWS.map((v, i) => ({ label: v, on: i === s.view, key: 'dview' + i, run: () => s.onView(i) })))) return;
-    cv.text(VIEWS[s.view].toUpperCase(), 32, 82, 20, t.text, { font: 'bold', spacing: 2 });
+    cv.text(VIEWS[s.view], 32, 82, 20, t.text, { font: 'bold', spacing: 0.3 });
     cv.text('Drives view: ' + VIEWS.map((v, i) => (i === s.view ? '[' + v + ']' : v)).join('  '), 300, 82, 17, t.dim);
 }
 
 /** A tile: a small panel with a label, a big number and a line under it. */
 function tile(cv, t, x, y, w, h, label, value, unit, sub, opt) {
     G.panel(cv, t, x, y, w, h, null);
-    cv.text(label, x + 16, y + 26, 14, t.dim, { font: 'bold', spacing: 2 });
+    cv.text(label, x + 16, y + 26, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const str = typeof value === 'string' ? value : isNum(value) ? value.toFixed((opt && opt.d) || 0) : '--';
     const vw = cv.textWidth(str, 40, { font: 'num' });
     cv.text(str, x + 16, y + 68, 40, (opt && opt.color) || (str === '--' ? t.dim : t.text), { font: 'num' });
@@ -75,7 +75,7 @@ function gShape(cv, t, cx, cy, r, d) {
 
 /** The lowest to highest of a temperature on a 0 to 150 deg C bar, hot ends red. */
 function range(cv, t, s, x, y, w, label, lo, hi, col, hotAt) {
-    cv.text(label, x, y, 15, t.dim, { font: 'bold', spacing: 1 });
+    cv.text(label, x, y, 15, t.dim, { font: 'bold', spacing: 0.3 });
     const bx = x + 118, bw = w - 118, X = (v) => bx + bw * G.clamp(v / 150, 0, 1);
     cv.roundRect(bx, y - 9, bw, 8, 4, t.track);
     if (isNum(lo) && isNum(hi)) {
@@ -104,27 +104,29 @@ function drive(cv, t, s) {
         cv.text('Each drive shows up here with its numbers, its speed over time and its temperatures.', 48, Y0 + 96, 19, t.dim);
         return;
     }
-    cv.text((d.live ? 'NOW: ' : '') + day(d.start) + '  ' + hm(d.start) + ' to ' + (d.live ? 'now' : hm(d.end)), 1576, 82, 20, d.live ? GO : t.text, { align: 'right', font: 'bold' });
+    // on the full-screen layout beside the views (the page's buttons at the right), else at the right
+    cv.text((d.live ? 'Now: ' : '') + day(d.start) + '  ' + hm(d.start) + ' to ' + (d.live ? 'now' : hm(d.end)), s.own ? 812 : 1576, 82, 20,
+        d.live ? GO : t.text, { align: s.own ? 'left' : 'right', font: 'bold' });
     const tw = 250, gap = 10.4, moving = isNum(d.moving) && d.secs ? Math.round(100 * d.moving / d.secs) : null;
     [
-        ['DISTANCE', d.km, 'km', 'odometer; short drives: speed added up', 1],
-        ['TIME', dur(d.secs), 'min', isNum(moving) ? moving + ' % of it moving' : ''],
-        ['AVERAGE', d.vAvg, 'km/h', 'while moving'],
-        ['TOP SPEED', d.vMax, 'km/h', ''],
-        ['MOST POWER', d.kwMax, 'kW', isNum(d.kwMax) ? Math.round(d.kwMax * 1.36) + ' hp' : ''],
-        ['HARD BRAKES', d.brakes, '', 'stronger than 0.5 g', 0, d.brakes ? t.warn : GO],
+        ['Distance', d.km, 'km', 'odometer; short drives: speed added up', 1],
+        ['Time', dur(d.secs), 'min', isNum(moving) ? moving + ' % of it moving' : ''],
+        ['Average', d.vAvg, 'km/h', 'while moving'],
+        ['Top speed', d.vMax, 'km/h', ''],
+        ['Most power', d.kwMax, 'kW', isNum(d.kwMax) ? Math.round(d.kwMax * 1.36) + ' hp' : ''],
+        ['Hard brakes', d.brakes, '', 'stronger than 0.5 g', 0, d.brakes ? t.warn : GO],
     ].forEach((x, i) => tile(cv, t, 24 + i * (tw + gap), Y0, tw, 100, x[0], x[1], x[2], x[3], { d: x[4], color: x[5] }));
     const sp = G.panel(cv, t, 24, Y0 + 110, 880, 298, 'Speed over the drive');
     speedChart(cv, t, 40, Y0 + 176, 848, 222, d);
     if (isNum(d.vAvg)) cv.text('green line: average while moving, ' + Math.round(d.vAvg) + ' km/h', sp.x + sp.w - 24, Y0 + 140, 14, GO, { align: 'right' });
     G.panel(cv, t, 920, Y0 + 110, 656, 298, 'Most g, and temperatures');
     const g = gShape(cv, t, 1030, Y0 + 268, 74, d);
-    cv.text('ACCEL ' + g.f.toFixed(2) + ' g', 1030, Y0 + 182, 13, t.dim, { align: 'center', font: 'bold' });
-    cv.text('BRAKE ' + g.b.toFixed(2) + ' g', 1030, Y0 + 364, 13, t.dim, { align: 'center', font: 'bold' });
-    cv.text('SIDEWAYS ' + g.s.toFixed(2) + ' g', 1030, Y0 + 388, 13, t.dim, { align: 'center', font: 'bold' });
-    range(cv, t, s, 1140, Y0 + 200, 412, 'OIL', d.oilMin, d.oilMax, t.oil || t.accent, 125);
-    range(cv, t, s, 1140, Y0 + 260, 412, 'COOLANT', d.coolMin, d.coolMax, t.cold || t.accent, 118);
-    range(cv, t, s, 1140, Y0 + 320, 412, 'GEARBOX OIL', d.gbMin, d.gbMax, '#b98cff', GEAR_HOT);
+    cv.text('Accel ' + g.f.toFixed(2) + ' g', 1030, Y0 + 182, 13, t.dim, { align: 'center', font: 'bold' });
+    cv.text('Brake ' + g.b.toFixed(2) + ' g', 1030, Y0 + 364, 13, t.dim, { align: 'center', font: 'bold' });
+    cv.text('Sideways ' + g.s.toFixed(2) + ' g', 1030, Y0 + 388, 13, t.dim, { align: 'center', font: 'bold' });
+    range(cv, t, s, 1140, Y0 + 200, 412, 'Oil', d.oilMin, d.oilMax, t.oil || t.accent, 125);
+    range(cv, t, s, 1140, Y0 + 260, 412, 'Coolant', d.coolMin, d.coolMax, t.cold || t.accent, 118);
+    range(cv, t, s, 1140, Y0 + 320, 412, 'Gearbox oil', d.gbMin, d.gbMax, '#b98cff', GEAR_HOT);
     cv.text(isNum(d.warm) ? 'Oil warm after ' + Math.round(d.warm / 60) + ' min (a cold start)' : 'lowest and highest of this drive', 1140, Y0 + 380, 15, t.dim);
 }
 
@@ -133,8 +135,8 @@ function list(cv, t, s) {
     const l = s.list;
     const p = G.panel(cv, t, 24, Y0, 1552, 408, null);
     if (!l.length) { cv.text(s.empty || 'Recorded from the next engine start', 48, Y0 + 60, 24, t.dim); return; }
-    const cols = [[48, 'START'], [250, 'LENGTH'], [380, 'KM'], [480, 'AVERAGE'], [640, 'OIL'], [870, 'COOLANT'], [1100, 'GEARBOX OIL']];
-    cols.forEach(([x, lab]) => cv.text(lab, x, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 1.5 }));
+    const cols = [[48, 'Start'], [250, 'Length'], [380, 'km'], [480, 'Average'], [640, 'Oil'], [870, 'Coolant'], [1100, 'Gearbox oil']];
+    cols.forEach(([x, lab]) => cv.text(lab, x, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 0.3 }));
     const rg = (lo, hi) => (isNum(lo) ? Math.round(s.T(lo)) + ' - ' + Math.round(s.T(hi)) + s.tU() : '--');
     const per = 7, first = Math.max(0, Math.min(s.sel - per + 1, l.length - per));
     l.slice(first, first + per).forEach((d, k) => {
@@ -150,7 +152,7 @@ function list(cv, t, s) {
     });
     // km of each drive (newest on the right)
     const shown = l.slice(0, 12).reverse(), bx = 1384, bw = 176, top = Math.max(1, ...shown.map((d) => d.km || 0));
-    cv.text('KM PER DRIVE', bx, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 1.5 });
+    cv.text('Km per drive', bx, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 0.3 });
     shown.forEach((d, i) => {
         const h = Math.max(2, (d.km || 0) / top * 240), x = bx + i * (bw / shown.length);
         cv.roundRect(x, Y0 + 300 - h, bw / shown.length - 4, h, 3, d === l[s.sel] ? t.accent : withAlpha(t.accent, 0.4));
@@ -260,8 +262,8 @@ function beforeAfter(cv, t, s) {
     const scale = Math.max(20, Math.ceil(Math.max.apply(null, real.concat([0])) / 10) * 10);
     const X = (pct) => cx + G.clamp(pct / scale, -1, 1) * half;
     const few = Math.min(sd.before.length, sd.after.length) < 3;
-    [['WHAT', 48, 'left'], ['BEFORE', 470, 'right'], ['AFTER', 570, 'right'], ['CHANGE, % OF BEFORE (GREY: NORMAL VARIATION)', cx, 'center']]
-        .forEach((h) => cv.text(h[0], h[1], Y0 + 118, 13, t.dim, { align: h[2], font: 'bold', spacing: 1.5 }));
+    [['What', 48, 'left'], ['Before', 470, 'right'], ['After', 570, 'right'], ['Change, % of before (grey: normal variation)', cx, 'center']]
+        .forEach((h) => cv.text(h[0], h[1], Y0 + 118, 13, t.dim, { align: h[2], font: 'bold', spacing: 0.3 }));
     cv.text(sd.before.length + ' before, ' + sd.after.length + ' after (' + KIND_WORDS[sd.kind] + ')' + (few ? ': few, clearer with more' : ''), 1552, Y0 + 118, 13, few ? t.warn : t.dim, { align: 'right' });
     for (let p = -scale; p <= scale + 1e-9; p += scale / 2) {
         cv.fillRect(Math.round(X(p)), y0 - 8, 1, rs.length * rowH, withAlpha(t.tick, p === 0 ? 0.8 : 0.25));

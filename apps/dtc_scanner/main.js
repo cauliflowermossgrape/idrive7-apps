@@ -678,14 +678,14 @@ mgu.run({
                 const ty = Math.max(y - 4, from || y - 4), th = Math.min(y + 40, to || y + 40) - ty;
                 if (cv.own && th >= 20) cv.target(36, ty, 1528, th, () => openDetail(d), 'fault' + d.addr + d.code + d.mem, 6);
                 cv.roundRect(48, y, 170, 34, 6, withAlpha(col, 0.22));
-                cv.text(s.label, 133, y + 25, 20, col, { align: 'center', font: 'bold', spacing: 0.5 });
-                cv.text(d.code, 246, y + 28, 32, t.text, { font: 'bold', spacing: 1 });
+                cv.text(s.label, 133, y + 25, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
+                cv.text(d.code, 246, y + 28, 32, t.text, { font: 'bold', spacing: 0.3 });
                 cv.text(fit(cv, ecuName(d.addr), 26, 680 - 420 - 16), 420, y + 27, 26, t.text);
                 // the fault's text when known (cut to fit)
                 const desc = describe(d.addr, d.code);
                 const other = desc && desc.startsWith(OTHER);   // the marker is UI text, the rest is the fault's
-                const txt = desc ? (d.mem === 'info' ? translateUI('INFO: ') : '') + (other ? translateUI(OTHER) : '')
-                    + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('INFO MEMORY') : '';
+                const txt = desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '')
+                    + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '';
                 // Resolve diagnosis before layout; never reapply UI word substitution.
                 const diagnosticOptions = { literal: true };
                 if (txt) cv.text(fit(cv, txt, 22, 1552 - 680, diagnosticOptions), 680, y + 27, 22, t.dim, diagnosticOptions);
@@ -775,8 +775,8 @@ mgu.run({
             // the fault: code, its unit, its text, and Back / Read again where the kit runs the screen
             G.panel(cv, t, 24, 44, 1552, 120, null);
             cv.roundRect(48, 62, 170, 34, 6, withAlpha(col, 0.22));
-            cv.text(s.label, 133, 87, 20, col, { align: 'center', font: 'bold', spacing: 0.5 });
-            cv.text(d.code, 240, 92, 38, t.text, { font: 'bold', spacing: 1 });
+            cv.text(s.label, 133, 87, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
+            cv.text(d.code, 240, 92, 38, t.text, { font: 'bold', spacing: 0.3 });
             cv.text(fit(cv, ecuName(d.addr) + '  (0x' + hex(d.addr) + ')', 24, 560), 420, 90, 24, t.text);
             const desc = describe(d.addr, d.code);
             const txt = desc ? (desc.startsWith(OTHER) ? translateUI(OTHER) + diagnosticText(desc.slice(OTHER.length)) : diagnosticText(desc)) : 'No text for this code in the database';
@@ -784,7 +784,7 @@ mgu.run({
             let bx = 1552;
             [{ label: 'Back', run: () => { detail = null; changed(); }, key: 'dback' },
                 { label: d.reading ? 'Reading...' : 'Read again', run: () => readDetail(d, true), key: 'dagain', busy: d.reading || (scan && scan.demo) }]
-                .forEach((b) => { const w = cv.own ? Math.max(40 * 2.4, cv.textWidth(b.label.toUpperCase(), 40 * 0.36, { font: 'bold', spacing: 1.5 }) + 40 * 0.9) : 0; bx -= w; G.button(cv, t, bx, 60, w, 40, b.label, b.run, b); bx -= 12; });
+                .forEach((b) => { const w = cv.own ? Math.max(40 * 2.4, cv.textWidth(b.label, 40 * 0.36, { font: 'bold', spacing: 0.3 }) + 40 * 0.9) : 0; bx -= w; G.button(cv, t, bx, 60, w, 40, b.label, b.run, b); bx -= 12; });
             if (!cv.own) cv.text('Fault details: the next fault.  Next page: back', 1552, 92, 18, t.dim, { align: 'right' });
 
             // the status byte, bit by bit (standard, so it can be said in words)
@@ -849,9 +849,9 @@ mgu.run({
                     .forEach((x, i) => cv.text(x, 48, 130 + i * 32, 21, i ? t.dim : t.text, { font: i ? 'label' : 'bold' }));
             } else {
                 const top = l.slice(0, 9), mx = Math.max.apply(null, top.map((u) => u.max)) || 1, x0 = 330, bw = 520;
-                cv.text('AVERAGE', x0, 114, 14, t.dim, { font: 'bold', spacing: 1.5 });
+                cv.text('Average', x0, 114, 14, t.dim, { font: 'bold', spacing: 0.3 });
                 cv.text('slowest', x0 + bw, 114, 14, t.dim, { align: 'right' });
-                cv.text('LAST', 990, 114, 14, t.dim, { align: 'right', font: 'bold', spacing: 1.5 });
+                cv.text('Last', 990, 114, 14, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
                 top.forEach((u, i) => {
                     const y = 148 + i * 38, col = u.avg > 1000 ? t.crit : u.avg > 250 ? t.warn : GO;
                     const nm = fit(cv, ecuName(u.addr), 19, u.pending ? 190 : 270);
@@ -905,9 +905,10 @@ mgu.run({
 
         ui.onClick('BTN_SCAN', () => { doScan(); });
         ui.onClick('BTN_CLEAR', () => { doClear(); });
-        // on the Faults page where the kit runs the screen
+        // on the Faults page where the kit runs the screen (a fault tapped opens its details)
         ctx.hideButton('BTN_SCAN');
         ctx.hideButton('BTN_CLEAR');
+        ctx.hideButton('BTN_DETAIL');
         ctx.onLayout(changed);           // (it draws only on changes: a new layout is one)
         ui.onClick('BTN_PAGE', () => { detail = null; page = (page + 1) % pageCount(); changed(); });
         // tabs: Faults (opened again: its next page of faults), Check Control, Control units, Bus, Plausibility

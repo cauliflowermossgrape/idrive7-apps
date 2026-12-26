@@ -21,6 +21,8 @@
 
 > **免责声明。** 这是一个非官方爱好项目，与 BMW AG 无关联，未获其认可或支持。修改主机的风险由使用者自行承担。请在停车或封闭赛道环境使用应用，驾驶时注意道路。故障检测能够清除全车控制单元的故障存储器，请先读取故障码。
 
+**安装**：三种方式，从 [帮您安装 iDrive 7 应用](https://idriveapps.com/)（iDriveApps）到自行构建。见 [安装：A、B 或 C](#2-installation-a-b-or-c)。
+
 ---
 
 <a id="not-a-png-slideshow-a-custom-render-engine"></a>
@@ -106,8 +108,8 @@ BMW 应用平台提供的自定义图形显示方式，是用 JavaScript 画图�
 
 - [自定义渲染引擎](#not-a-png-slideshow-a-custom-render-engine) · [画廊](#gallery)
 1. [应用](#1-the-apps)
-2. [所需条件](#2-what-you-need)
-3. [快速开始](#3-quick-start)
+2. [安装：A、B 或 C](#2-installation-a-b-or-c)
+3. [方案 C 分步说明](#3-option-c-step-by-step)
 4. [主机工作原理](#4-how-the-head-unit-works)
 5. [应用如何安装到主机](#5-how-the-apps-get-onto-the-unit)
 6. [编写自己的应用](#6-writing-your-own-app)
@@ -144,8 +146,31 @@ VM 或无车辆数据的台架上，所有应用在 5 秒后进入内置演示�
 
 ---
 
+<a id="2-installation-a-b-or-c"></a>
 <a id="2-what-you-need"></a>
-## 2. 所需条件
+## 2. 安装：A、B 或 C
+
+把应用装到车上有三种方式，选择适合您的一种：
+
+| | 适合谁 | 更新 | 需要 E-Sys 编码 |
+|---|---|---|---|
+| **A. [帮您安装 iDrive 7 应用](https://idriveapps.com/)**（iDriveApps.com） | 所有人：无需编程 | 自动（通过 MGU Store） | 不需要 |
+| **B. [MGU Store](https://github.com/robertnisipeanu/mgu-store)**（推荐） | 有 root SSH 权限的进阶用户 | 自动 | 在获取 root 的过程中 |
+| **C. 自行构建与部署** | 开发者 | 手动：重新构建并推送 | 在获取 root 的过程中 |
+
+### A. iDriveApps.com：帮您安装 iDrive 7 应用
+
+不熟悉 root 权限、SSH 和构建？**[帮您安装 iDrive 7 应用](https://idriveapps.com/)**：BMW iDrive 7 自定义应用，由 iDriveApps 提供。无需任何编程或电脑经验。iDriveApps 会在您 BMW 的主机上安装 MGU Store，之后您可以直接在车机屏幕上安装、更新和移除应用，更新自动完成。
+
+### B. MGU Store：适合进阶用户（推荐）
+
+**[MGU Store](https://github.com/robertnisipeanu/mgu-store)** 是主机上的应用商店：在车机屏幕上浏览、安装、更新和移除应用。本仓库是它的内置来源之一，因此这里的每个应用都在其中，并且**它会自动保持应用为最新版本**，所以推荐使用这种方式。
+
+您需要主机的 root SSH 权限和 root 私钥（可用 [idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) 等工具获取），以及一台连接到车辆的电脑（车辆 Wi-Fi 热点或 ENET 线）。然后一条命令即可安装商店；[MGU Store 的 README](https://github.com/robertnisipeanu/mgu-store#install) 提供 Windows、macOS 和 Linux 的命令，以及如何再次移除。商店图标出现在车辆应用中后，打开它并安装您想要的应用。
+
+### C. 自行构建与部署：适合开发者
+
+在电脑上从本仓库构建应用，并通过 SSH 推送到车辆。您能获得最新代码，也可以修改应用或编写自己的应用，但更新需要重新构建并推送。下面是所需条件，[第 3 节](#3-option-c-step-by-step) 是具体步骤。
 
 **车辆端**
 
@@ -179,8 +204,9 @@ node --version
 
 ---
 
+<a id="3-option-c-step-by-step"></a>
 <a id="3-quick-start"></a>
-## 3. 快速开始
+## 3. 方案 C 分步说明
 
 <a id="31-get-the-sdk-from-your-unit"></a>
 ### 3.1 从本机提取 SDK
@@ -212,7 +238,9 @@ python3 kit/tools/build.py --language zh-CN   # 简体中文 -> dist/<id>@<ver>-
 node kit/tools/preview.js dist/redline preview wait=10   # 在电脑上预览 -> preview/*.png
 ```
 
-Windows 将 `python3` 换成 `python`。默认构建英文；`--language zh-CN` 将所有应用构建为简体中文，语言在构建时固定，不受车机语言设置影响。安装另一语言包相当于更新同一应用，不会另装一套。
+Windows 将 `python3` 换成 `python`。默认构建跟随主机显示语言，包含英文和简体中文，可通过 MGU Store 安装一次后随主机显示语言切换。构建时会校验词库所需字形。繁体中文、西班牙语、韩语和俄语仍可通过各自的固定语言包使用。停车时分别检查所测语言下的启动显示，再在应用运行期间切换主机语言，返回查看主页面、设置和操作文案。应用日志会记录收到的 `HMIContext.currentDisplayLanguage` 与选中的语言。固件缺少这一接口，或包内没有对应语言目录时，使用英文。
+
+`--language zh-CN` 仍会构建固定的简体中文包。安装另一语言包相当于更新同一应用。
 
 Translation by：小白151（[JackieZ123430](https://github.com/JackieZ123430)，[idrive7-apps-cn](https://github.com/JackieZ123430/idrive7-apps-cn)）。本中文指南即 [README.zh-CN.md](README.zh-CN.md)。示例中的版本后缀会随应用版本和语言修订变化。
 
@@ -480,6 +508,7 @@ MainApp 只显示 BMW 签名服务配置启用的应用，其中不会包含自�
 
 | 键 | 含义 |
 |---|---|
+| `texts` | 可选的 MGU Store 多语言名称和简介。`texts.zh-CN` 提供简体中文的 `title` 和 `description`。缺少译文时，商店使用顶层字段。 |
 | `loggingId` | 4 字符日志标识，每个应用唯一。BMW 使用 `OA1x`，本项目使用 `OA93`–`OA9F`。 |
 | `iconGlyph` | 无 `icon.png` 时由 `make_icon.js` 绘制磁贴图标，可用 `gauge`、`flag`、`engine`、`rpm`、`dyno`、`brake`、`temp`、`gforce`、`battery`、`wrench`、`doom` 或最多约 3 个字母。应用目录内 140 × 140 透明 `icon.png` 优先。随附图标源于 `kit/icons/<app>.svg`，用 `python3 kit/tools/render_icons.py` 渲染为透明背景，需 Pillow 和 Chromium/Chrome；`--sheet out.png` 生成预览，`--tile` 放到玻璃磁贴上。 |
 | `signals` | `接口 → {字段: 标志}`。`r` 启动时读取一次，需 getter；`s` 订阅变更，需 notifier；`w` 通过 setter 与 `ctx.signals.set` 写入。可选 `_instances`、`_methods`、`_broadcasts`。`"_optional": "缺失时失去的功能"` 使缺少该接口的固件仍可安装，安装器和日志说明缺项；未设可选时拒绝安装，`deploy-car.sh` 跳过该应用。 |

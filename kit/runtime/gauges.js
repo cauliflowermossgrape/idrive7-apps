@@ -37,7 +37,47 @@
 const { mix, ramp, withAlpha } = require('./canvas');
 const { makeLayer, dropLayer } = require('./record');
 const { getLanguage, t: localizeLabel } = require('./i18n');
-const upperText = (value) => localizeLabel(String(value)).toUpperCase();
+/** Tabs, buttons, choices and picks show their labels as written, a size up from the capitals they replace. */
+const labelText = (value) => localizeLabel(String(value));
+const LABEL = { font: 'bold', spacing: 0.3 };
+// abbreviations that stay in capitals besides those of up to three letters without a vowel (RPM, DSC)
+const KEEP = new Set('AC ABS ACC AFR AGM ASD ATF AUX AWD BDC BEV BMS CBS DA DCT DDE DID DME DPF DSC DTC ECU EFB EGS EGT EPS EUR EV GPS HUD HV HVAC IAT IBS ID ISTA LED LIN LPG MHEV MSD NVLD OAT OBD OEM OK PDC PHEV RDC RON SAE SIM SOC SOH TPMS UDS UI USB VANOS VIN VIP ZF'.split(' '));
+/** A label written in capitals as a name: the first letter capital, the rest small but abbreviations (RPM, DSC, 12V,
+ * N63) and units (km/h, mph); a label with small letters is kept as written. */
+const hasLetter = (s) => s.toLowerCase() !== s.toUpperCase();      // (Node 8: no \p{L})
+function nameCase(value) {
+    const s = String(value == null ? '' : value);
+    if (s !== s.toLocaleUpperCase() || s === s.toLocaleLowerCase()) return s;
+    let first = true;
+    return s.replace(/[^\s!-&(-\-:-@[-`{-~\u00a0-\u00bf\u00d7\u00f7\u2000-\u2bff]+/g, (w) => {
+        const bare = w.replace(/[.']+$/, ''), up = bare.toUpperCase();
+        let out;
+        if (up === 'KM/H' || up === 'MPH' || up === 'KM' || up === 'KWH' || up === 'KW') { first = false; return w.toLowerCase().replace('kwh', 'kWh').replace(/^kw$/, 'kW'); }
+        else if (/\d/.test(w) || KEEP.has(up) || (bare.length <= 3 && !/[AEIOUY]/.test(up) && Array.from(bare).every(hasLetter))) out = w;
+        else if (bare.length === 1 && up !== 'A') out = w;
+        else out = w.toLocaleLowerCase();
+        if (first && hasLetter(out)) { out = out.charAt(0).toLocaleUpperCase() + out.slice(1); first = false; }
+        else if (first) first = false;
+        return out;
+    });
+}
+const labelName = (value) => nameCase(localizeLabel(String(value)));
+/** A soft glow of colour c around a rounded box, fading out over `spread` px. */
+function halo(cv, x, y, w, h, r, c, a, spread) {
+    const n = Math.max(3, Math.round(spread / 2));
+    for (let i = n; i >= 1; i--) {
+        const d = spread * i / n, f = 1 - i / (n + 1);
+        cv.roundRect(x - d, y - d, w + 2 * d, h + 2 * d, r + d, withAlpha(c, a * f * f / n * 2.2));
+    }
+}
+/** A rounded box lit from below: colour c rising from alpha a0 at the top to a1 at the bottom. */
+function litUp(cv, x, y, w, h, r, c, a0, a1) { cv.card(x, y, w, h, r, [[0, withAlpha(c, a0)], [1, withAlpha(c, a1)]]); }
+/** The selected tab: lit from below, its line under the name glowing. */
+function tabLit(cv, S, x, y, w, h, lw, lh, ly) {
+    litUp(cv, x + 1, y + 6, w - 2, h - 8, 6, S, 0, 0.3);
+    halo(cv, x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S, 0.5, 8);
+    cv.roundRect(x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S);
+}
 
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const fmt = (v, d) => (isNum(v) ? v.toFixed(d || 0) : '--');
@@ -187,7 +227,7 @@ function radialStatic(cv, t, cx, cy, r, g, min, max, thick) {
         }
     }
     if (g.unit) cv.text(g.unit, cx, cy + Math.round(r * 0.62) * 0.32 + 36, 28, t.dim, { align: 'center', font: 'label' });
-    if (g.label) cv.text(upperText(g.label), cx, cy + r * 0.82, 26, t.text, { align: 'center', font: 'bold', spacing: 1.5 });
+    if (g.label) cv.text(labelName(g.label), cx, cy + r * 0.82, 26, t.text, Object.assign({ align: 'center' }, LABEL));
 }
 function radialLive(cv, t, cx, cy, r, g, min, max, thick, v, sv, f) {
     const a0 = -135, a1 = 135;
@@ -211,7 +251,7 @@ function radialLive(cv, t, cx, cy, r, g, min, max, thick, v, sv, f) {
     }
     const big = Math.round(r * 0.62);
     cv.text(fmt(v, g.decimals), cx, cy + big * 0.32, big, isNum(v) ? t.text : t.dim, { align: 'center', font: 'num' });
-    if (isNum(g.peak) && g.showPeak !== false) cv.text('PEAK ' + fmt(g.peak, g.decimals), cx, cy + r * 0.82 + 32, 22, t.accent2, { align: 'center', font: 'label', spacing: 1 });
+    if (isNum(g.peak) && g.showPeak !== false) cv.text('Peak ' + fmt(g.peak, g.decimals), cx, cy + r * 0.82 + 32, 22, t.accent2, { align: 'center', font: 'label' });
 }
 
 /* ---------------- needle dial ---------------- */
@@ -239,7 +279,7 @@ function needle(cv, t, cx, cy, r, g) {
                     isNum(g.redFrom) && val >= g.redFrom ? t.crit : t.text, { align: 'center', font: 'bold' });
             }
         }
-        if (g.label) c.text(upperText(g.label), x, y + r * 0.42, 20, t.dim, { align: 'center', font: 'bold', spacing: 2 });
+        if (g.label) c.text(labelName(g.label), x, y + r * 0.42, 20, t.dim, Object.assign({ align: 'center' }, LABEL));
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
     const f = isNum(sv) ? clamp((sv - min) / (max - min), 0, 1.02) : 0;
     const a = (A0 + f * SPAN) * Math.PI / 180, sx = Math.sin(a), cy_ = -Math.cos(a);
@@ -261,7 +301,7 @@ function ring(cv, t, cx, cy, r, g) {
     const big = g.size || Math.round(r * 0.55);
     const tw = cv.text(g.text != null ? g.text : fmt(v, g.decimals), cx, cy + big * 0.34, big, isNum(v) || g.text != null ? t.text : t.dim, { align: 'center', font: 'num' });
     if (g.unit) cv.text(g.unit, cx + tw / 2 + 4, cy + big * 0.34, 22, t.dim);
-    if (g.label) cv.text(upperText(g.label), cx, cy + r + 30, 18, t.dim, { align: 'center', font: 'bold', spacing: 2 });
+    if (g.label) cv.text(labelName(g.label), cx, cy + r + 30, 18, t.dim, Object.assign({ align: 'center' }, LABEL));
 }
 
 /* ---------------- bars ---------------- */
@@ -296,7 +336,7 @@ function rampSlab(cv, x0, x1, y, h, sl, stops, spanX, spanW) {
  * on it; below it in g.negColor. g.head: false leaves out the label / value row (the bar at y).
  * g.track: the empty track's colour. g.ticks: the values marked on the scale line; g.labels:
  * [{ value, text, color, align }] in place of its numbers. g.text / g.valueColor: the value row's text and colour
- * in place of the formatted value. g.peakText: the peak as a number too ("PEAK 312"), small, after the label
+ * in place of the formatted value. g.peakText: the peak as a number too ("Peak 312"), small, after the label
  * (left out where the label and the value leave no room for it).
  */
 function bar(cv, t, x, y, w, h, g) {
@@ -306,14 +346,14 @@ function bar(cv, t, x, y, w, h, g) {
     if (g.niceMax) max = min + Math.ceil((max - min) / step - 1e-9) * step;
     const sv = sm(g, 'bar|' + x + '|' + y, v), head = g.head !== false;
     if (head) {
-        const label = upperText(g.label || '');
-        cv.text(label, x, y + 26, 22, t.dim, { font: 'bold', spacing: 2 });
+        const label = labelName(g.label || '');
+        cv.text(label, x, y + 26, 22, t.dim, LABEL);
         const uw = g.unit ? cv.textWidth(' ' + g.unit, 26) : 0, vs = g.text != null ? g.text : fmt(v, g.decimals);
         cv.text(vs, x + w - uw, y + 30, 44, g.valueColor ? t[g.valueColor] || g.valueColor : isNum(v) ? t.text : t.dim, { align: 'right', font: 'num' });
         if (g.unit) cv.text(' ' + g.unit, x + w, y + 30, 26, t.dim, { align: 'right' });
         if (g.peakText && isNum(g.peak)) {
-            const ps = localizeLabel('PEAK') + ' ' + fmt(g.peak, g.decimals), po = { font: 'label', spacing: 1, literal: true };
-            const px = x + cv.textWidth(label, 22, { font: 'bold', spacing: 2 }) + 22;
+            const ps = localizeLabel('Peak') + ' ' + fmt(g.peak, g.decimals), po = { font: 'label', literal: true };
+            const px = x + cv.textWidth(label, 22, LABEL) + 22;
             if (px + cv.textWidth(ps, 20, po) <= x + w - uw - cv.textWidth(vs, 44, { font: 'num' }) - 18) cv.text(ps, px, y + 26, 20, t.hang || t.accent2 || t.dim, po);
         }
     }
@@ -450,7 +490,7 @@ function stat(cv, t, x, y, w, h, g) {
 function readout(cv, t, x, y, g) {
     const al = g.align || 'left', size = g.size || 64, ls = g.labelSize || 18;
     let yy = y;
-    if (g.label) { cv.text(upperText(g.label), x, y + ls, ls, t.dim, { align: al, font: 'bold', spacing: 2 }); yy += ls + 10; }
+    if (g.label) { cv.text(labelName(g.label), x, y + ls, ls, t.dim, Object.assign({ align: al }, LABEL)); yy += ls + 10; }
     const v = g.value, s = g.text != null ? String(g.text) : fmt(v, g.decimals);
     const has = g.text != null || isNum(v), c = has ? zoneColor(t, g, v, col(t, g.color, t.text)) : t.dim;
     const us = g.unit ? ' ' + g.unit : '', uz = Math.max(18, Math.round(size * 0.36));
@@ -496,7 +536,7 @@ function gear(cv, t, cx, baseY, g) {
     const s = st === 'P' || st === 'R' || st === 'N' ? st : gr === -1 ? 'R' : isNum(gr) && gr > 0 ? String(gr) : st === 'D' ? 'D' : gr === 0 ? 'N' : '-';
     const size = g.size || 200;
     cv.text(s, cx, baseY, size, col(t, g.color, t.text), { align: 'center', font: 'gear' });
-    if (g.guessed && isNum(gr) && gr > 0) cv.text('EST.', cx + size * 0.45, baseY - size * 0.74, 16, t.dim, { font: 'bold', spacing: 1.5 });
+    if (g.guessed && isNum(gr) && gr > 0) cv.text('est.', cx + size * 0.45, baseY - size * 0.74, 16, t.dim, LABEL);
     return s;
 }
 
@@ -556,7 +596,7 @@ function table(cv, t, x, y, w, cols, rows, g) {
     const xs = cols.map((c) => { const at = cx; cx += c.w; return at; });
     cols.forEach((c, i) => {
         const al = c.align || 'left', tx = al === 'right' ? xs[i] + c.w - 8 : al === 'center' ? xs[i] + c.w / 2 : xs[i];
-        cv.text(upperText(c.label || ''), tx, y + hs, hs, t.dim, { align: al, font: 'bold', spacing: 1.5 });
+        cv.text(labelName(c.label || ''), tx, y + hs, hs, t.dim, Object.assign({ align: al }, LABEL));
     });
     const top = y + hs + 14;
     if (!rows.length && g.empty) { cv.text(g.empty, x, top + rh * 0.8, 24, t.dim); return; }
@@ -577,8 +617,8 @@ function table(cv, t, x, y, w, cols, rows, g) {
 function pill(cv, t, x, y, w, h, text, g) {
     g = g || {};
     const c = col(t, g.color, t.accent);
-    cv.roundRect(x, y, w, h, Math.min(10, h / 2), withAlpha(c, g.filled == null ? 0.22 : g.filled));
-    cv.text(String(text), x + w / 2, y + h / 2 + (g.size || 20) * 0.36, g.size || 20, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 2 : g.spacing });
+    cv.roundRect(x, y, w, h, Math.min(6, h / 2), withAlpha(c, g.filled == null ? 0.22 : g.filled));
+    cv.text(nameCase(text), x + w / 2, y + h / 2 + (g.size || 20) * 0.36, g.size || 20, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 0.3 : g.spacing });
     return w;
 }
 
@@ -635,8 +675,8 @@ function gmeter(cv, t, cx, cy, r, g) {
         }
         c.line(x - r, y, x + r, y, 2, withAlpha(t.tick, 0.6));
         c.line(x, y - r, x, y + r, 2, withAlpha(t.tick, 0.6));
-        c.text(flip ? 'ACCEL' : 'BRAKE', x, y + r - 14, 22, t.dim, { align: 'center', font: 'bold', spacing: 1.5 });
-        c.text(flip ? 'BRAKE' : 'ACCEL', x, y - r + 32, 22, t.dim, { align: 'center', font: 'bold', spacing: 1.5 });
+        c.text(flip ? 'Accel' : 'Brake', x, y + r - 14, 22, t.dim, Object.assign({ align: 'center' }, LABEL));
+        c.text(flip ? 'Brake' : 'Accel', x, y - r + 32, 22, t.dim, Object.assign({ align: 'center' }, LABEL));
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
     const P = (lat, lon) => [cx + clamp(lat / max, -1.1, 1.1) * r, cy + (flip ? 1 : -1) * clamp(lon / max, -1.1, 1.1) * r];
     const tr = g.trail || [];
@@ -679,36 +719,37 @@ function tabWidths(cv, names, size, opt, min, pad, room, pad0) {
     return tw.map((w) => w + p);
 }
 function frame(cv, t, tabs, sel, badges) {
-    if (cv.chrome) { cv.chrome.tabs = { tabs: tabs || [], sel, badges: (badges || []).filter(Boolean) }; return; }
+    badges = (badges || []).filter(Boolean).map((b) => Object.assign({}, b, { text: nameCase(b.text) }));
+    if (cv.chrome) { cv.chrome.tabs = { tabs: tabs || [], sel, badges }; return; }
     const W = cv.w, S = t.sel || t.accent;
     cv.fillRect(0, 0, W, BAR_H, t.bg);
     cv.fillRect(0, 0, W, BAR_H, withAlpha('#ffffff', 0.07));
     cv.fillRect(0, BAR_H - 1, W, 1, withAlpha('#ffffff', 0.18));
-    const opt = { align: 'center', font: 'bold', spacing: 1.5 };
-    const live = (badges || []).filter(Boolean);
-    const labels = (tabs || []).map((n) => upperText(n));
+    const opt = Object.assign({ align: 'center' }, LABEL);
+    const live = badges;
+    const labels = (tabs || []).map((n) => labelText(n));
     const badgesW = live.reduce((a, b) => a + Math.max(24 * 3.5, cv.textWidth(b.text, 18, opt) + 24) + 24 * 0.4, 0);
-    const widths = tabWidths(cv, labels, 20, opt, 150, 48, W - 32 - badgesW, 20);
+    const widths = tabWidths(cv, labels, 22, opt, 150, 48, W - 32 - badgesW, 20);
     let x = 16;
     cv.tabRects = [];
     labels.forEach((label, i) => {
         const tw = widths[i], on = i === sel;
         cv.tabRects.push({ i, x, y: 0, w: tw, h: BAR_H });
-        if (on) cv.roundRect(x + tw / 2 - 16, BAR_H - 7, 32, 3, 1.5, S);
-        cv.text(label, x + tw / 2, 24, 20, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, x, 0, tw, BAR_H, 32, 3, BAR_H - 7);
+        cv.text(label, x + tw / 2, 25, 22, on ? t.text : t.dim, opt);
         if (i < tabs.length - 1) cv.fillRect(x + tw, 9, 1, BAR_H - 18, withAlpha('#ffffff', 0.12));
         x += tw;
     });
-    badgeRow(cv, t, W - 16, 6, 24, 18, (badges || []).filter(Boolean));
+    badgeRow(cv, t, W - 16, 6, 24, 18, badges);
 }
 
 /** Badges right-aligned at xr (right edge), top y, height h, text size. Returns the left edge. */
 function badgeRow(cv, t, xr, y, h, size, badges) {
-    const opt = { align: 'center', font: 'bold', spacing: 1.5 };
+    const opt = Object.assign({ align: 'center' }, LABEL);
     let bx = xr;
     badges.forEach((b) => {
         const bw = Math.max(h * 3.5, cv.textWidth(b.text, size, opt) + h), c = t[b.color] || b.color || t.warn;
-        cv.roundRect(bx - bw, y, bw, h, h * 0.2, withAlpha(c, 0.2));
+        cv.roundRect(bx - bw, y, bw, h, Math.min(6, h * 0.2), withAlpha(c, 0.2));
         cv.text(b.text, bx - bw / 2, y + h / 2 + size * 0.36, size, c, opt);
         bx -= bw + h * 0.4;
     });
@@ -725,14 +766,14 @@ function badgeRow(cv, t, xr, y, h, size, badges) {
  */
 function header(cv, t, x, y, w, h, title, tabs, sel, badges, flat, compact) {
     if (compact) return headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges);
-    const S = t.sel || t.accent, opt = { align: 'center', font: 'bold', spacing: 2 };
+    const S = t.sel || t.accent, opt = Object.assign({ align: 'center' }, LABEL);
     cv.fillRect(x, y, w, h, t.bg);
     // flat: plain, to match the HMI's own black strip next to it
     if (!flat) cv.gradientRect(x, y, w, h, [[0, withAlpha('#ffffff', 0.02)], [1, withAlpha('#ffffff', 0.08)]]);
     cv.fillRect(x, y + h - 2, w, 2, withAlpha('#ffffff', 0.22));
     const right = badgeRow(cv, t, x + w - 16, y + (h - 30) / 2, 30, 18, badges || []);
-    const names = (tabs || []).map((n) => upperText(n));
-    const tw = tabWidths(cv, names, 20, opt, 170, 64, right - x - 20, 24);
+    const names = (tabs || []).map((n) => labelText(n));
+    const tw = tabWidths(cv, names, 23, opt, 170, 64, right - x - 20, 24);
     const tabsW = tw.reduce((a, b) => a + b, 0);
     let tx = x + 20;
     const tsize = 38, titleW = title ? cv.textWidth(title, tsize) : 0;
@@ -745,23 +786,23 @@ function header(cv, t, x, y, w, h, title, tabs, sel, badges, flat, compact) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > right) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) cv.roundRect(tx + bw / 2 - 18, y + h - 10, 36, 4, 2, S);
-        cv.text(n, tx + bw / 2, y + h / 2 + 7, 20, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, tx, y, bw, h, 36, 4, y + h - 10);
+        cv.text(n, tx + bw / 2, y + h / 2 + 8, 23, on ? t.text : t.dim, opt);
         if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.28, 1, h * 0.44, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
 }
 
 function headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges) {
-    const S = t.sel || t.accent, opt = { align: 'center', font: 'bold', spacing: 1.6 };
-    const bopt = { align: 'center', font: 'bold', spacing: 1.5 };
-    const names = (tabs || []).map((n) => upperText(n));
+    const S = t.sel || t.accent, opt = Object.assign({ align: 'center' }, LABEL);
+    const bopt = opt;
+    const names = (tabs || []).map((n) => labelText(n));
     const bh = 30, bsize = 17;
     const bws = (badges || []).map((b) => Math.max(bh * 3.5, cv.textWidth(b.text, bsize, bopt) + bh));
     const badgesW = bws.reduce((a, b) => a + b + bh * 0.4, 0);
     const tsize = 32, titleW = title ? cv.textWidth(title, tsize) : 0;
     const room = w - 20 - (badgesW ? badgesW + 12 : 0);
-    const tw = tabWidths(cv, names, 18, opt, 132, 44, room - 20, 20);
+    const tw = tabWidths(cv, names, 21, opt, 132, 44, room - 20, 20);
     const tabsW = tw.reduce((a, b) => a + b, 0);
     // the tabs start 20 px in: the name shows only where every tab still fits after it (else the last tab, Settings, drops)
     const showTitle = title && 20 + titleW + 32 + tabsW <= room;
@@ -781,8 +822,8 @@ function headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > x + room) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) cv.roundRect(tx + bw / 2 - 16, y + h - 9, 32, 3, 1.5, S);
-        cv.text(n, tx + bw / 2, y + h / 2 + 6, 18, on ? t.text : t.dim, opt);
+        if (on) tabLit(cv, S, tx, y, bw, h, 32, 3, y + h - 9);
+        cv.text(n, tx + bw / 2, y + h / 2 + 7, 21, on ? t.text : t.dim, opt);
         if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.3, 1, h * 0.4, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
@@ -801,16 +842,16 @@ function menuBar(cv, t, x, y, w, h, buttons, focus, variant, flash) {
     cv.fillRect(x, y, w, h, t.bg);
     cv.gradientRect(x, y, w, h, [[0, withAlpha('#ffffff', 0.09)], [1, withAlpha('#ffffff', 0.03)]]);
     cv.fillRect(x, y, w, Math.max(1, 2 * u), withAlpha('#ffffff', 0.2));
-    const size = (std ? 30 : 19) * u;
+    const size = (std ? 30 : 22) * u;
     buttons.forEach((b, i) => {
         const on = i === focus, hit = i === flash;
         if (on || hit) {
             cv.gradientRect(b.x, y, b.w, h, [[0, withAlpha(sel, hit ? 0.5 : 0.08)], [1, withAlpha(sel, hit ? 0.7 : 0.4)]]);
             cv.fillRect(b.x, y + h - 4 * u, b.w, 4 * u, sel);
         }
-        const label = std ? String(b.label) : upperText(b.label);
+        const label = std ? String(b.label) : labelText(b.label);
         cv.text(label, b.x + b.w / 2, y + h / 2 + size * 0.36, size, on || hit ? t.selText || '#ffffff' : std ? t.text : t.dim,
-            { align: 'center', font: std ? 'label' : 'bold', spacing: std ? 0 : 2 * u });
+            { align: 'center', font: std ? 'label' : 'bold', spacing: std ? 0 : 0.3 * u });
         if (i < buttons.length - 1) cv.fillRect(b.x + b.w, y + h * 0.25, Math.max(1, u), h * 0.5, withAlpha('#ffffff', 0.13));
     });
 }
@@ -818,7 +859,7 @@ function menuBar(cv, t, x, y, w, h, buttons, focus, variant, flash) {
 /**
  * A button on the page: a rounded box with its label, pressed by a tap or the controller (cv.target). Drawn
  * only where the kit runs the screen (display.js: the app's bar button then leaves the bar, hideButton).
- * opts: { key (default: the label), color (a warning colour, for resets), primary (filled in the theme's
+ * opts: { key (default: the label), color (a warning colour, for resets), primary (lit from below in the theme's
  * colour), busy (drawn dimmed, nothing to press), confirm (a reset: the first press asks, Confirm pressed
  * within 5 s runs it), round (a pill), glyph ('minus', 'plus', 'up', 'down', 'left', 'right', 'centre':
  * drawn in place of the label) }.
@@ -861,18 +902,23 @@ function button(cv, t, x, y, w, h, label, run, opts) {
     }
     // a one-character label of a sign or an arrow is drawn as its glyph
     if (!o.glyph && SIGNS[label]) o = Object.assign({}, o, { glyph: SIGNS[label] });
-    const S = t.sel || t.accent, c = o.color || S, r = o.round ? h / 2 : Math.min(10, h / 2);
-    const text = upperText(label), opt = { align: 'center', font: 'bold', spacing: 1.5 };
-    if (!w) w = Math.max(h * 2.4, cv.textWidth(text, h * 0.36, opt) + h * 0.9);
-    if (o.primary) cv.roundRect(x, y, w, h, r, o.busy ? withAlpha(c, 0.35) : c);
-    else {
+    const S = t.sel || t.accent, c = o.color || S, r = o.round ? h / 2 : Math.min(6, h / 2);
+    const text = labelText(label), opt = Object.assign({ align: 'center' }, LABEL), size = h * 0.42;
+    if (!w) w = Math.max(h * 2.4, cv.textWidth(text, size, opt) + h * 0.9);
+    // primary: lit from below in its colour, with a glow and an edge
+    if (o.primary) {
+        if (!o.busy) halo(cv, x, y, w, h, r, c, 0.35, 12);
+        cv.roundRect(x, y, w, h, r, t.bg);
+        litUp(cv, x, y, w, h, r, c, o.busy ? 0.08 : 0.2, o.busy ? 0.25 : 0.6);
+        cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(c, o.busy ? 0.4 : 0.9));
+    } else {
         cv.roundRect(x, y, w, h, r, BTN_FILL);
-        cv.strokeRoundRect(x, y, w, h, r, 1.5, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
+        cv.strokeRoundRect(x, y, w, h, r, 1, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
     }
     if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.22));
-    const fg = o.primary ? (o.busy ? withAlpha(onColour(c), 0.6) : onColour(c)) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
+    const fg = o.primary ? (o.busy ? withAlpha(t.text, 0.6) : t.text) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
     if (o.glyph) glyph(cv, o.glyph, x + w / 2, y + h / 2, h * 0.2, fg);
-    else cv.text(text, x + w / 2, y + h / 2 + h * 0.13, h * 0.36, fg, opt);
+    else cv.text(text, x + w / 2, y + h / 2 + size * 0.36, size, fg, opt);
     if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
     return w;
 }
@@ -892,48 +938,65 @@ function glyph(cv, g, cx, cy, s, c) {
 }
 
 /**
- * A row of choices in one box, the chosen one filled: items = [{ label, run, on, busy, key }]. Drawn where
+ * A row of choices in one box, the chosen one lit from below with a line under it: items = [{ label, run, on, busy, key }]. Drawn where
  * G.button is. Returns the width.
  */
 function segment(cv, t, x, y, w, h, items) {
     if (!cv.own) return 0;
     const S = t.sel || t.accent, p = 4, iw = (w - 2 * p) / Math.max(1, items.length);
-    cv.roundRect(x, y, w, h, 12, '#00000073');
-    cv.strokeRoundRect(x, y, w, h, 12, 1, '#ffffff1a');
-    const opt = { align: 'center', font: 'bold', spacing: 2 }, size = Math.min(17, Math.max(15, h * 0.4));
+    cv.roundRect(x, y, w, h, 6, '#00000073');
+    cv.strokeRoundRect(x, y, w, h, 6, 1, '#ffffff2e');
+    const opt = Object.assign({ align: 'center' }, LABEL), size = Math.min(20, Math.max(17, h * 0.46));
     items.forEach((it, i) => {
         const ix = x + p + i * iw, iy = y + p, ih = h - 2 * p;
-        if (it.on && !it.busy) cv.roundRect(ix - 3, iy - 3, iw + 6, ih + 6, 12, withAlpha(S, 0.18));
-        if (it.on) cv.roundRect(ix, iy, iw, ih, 9, it.busy ? withAlpha(S, 0.4) : S);
-        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 9, withAlpha('#ffffff', 0.18));
-        cv.text(fit(cv, upperText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
-            it.on ? onColour(S) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
-        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 9);
+        // the chosen one lit from below, a glowing line under it
+        if (it.on) {
+            litUp(cv, ix, iy, iw, ih, 4, S, 0.04, it.busy ? 0.2 : 0.42);
+            if (!it.busy) halo(cv, ix + 8, iy + ih - 3, iw - 16, 2, 1, S, 0.5, 8);
+            cv.fillRect(ix + 8, iy + ih - 3, iw - 16, 2, it.busy ? withAlpha(S, 0.5) : S);
+        }
+        if (i && !it.on && !items[i - 1].on) cv.fillRect(ix, iy + 6, 1, ih - 12, withAlpha('#ffffff', 0.12));
+        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 4, withAlpha('#ffffff', 0.18));
+        cv.text(fit(cv, labelText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
+            it.on ? (it.busy ? withAlpha(t.text, 0.6) : t.text) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
+        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 4);
     });
     return w;
 }
 
 /**
- * One of a list to pick: label on the left, on the right a ring, or while picked the box in the theme's
- * colour and the ring filled with its place n (a number, or true for a dot). Drawn where G.button is.
+ * One of a list to pick: label on the left, on the right a ring, or while picked a sweep of the theme's
+ * colour with a mark at its left and the ring filled with its place n (a number, or true for a dot).
+ * Drawn where G.button is. opts: { key, busy, maxSize (the label's largest size, 19 unless given) }.
  */
 function chip(cv, t, x, y, w, h, label, n, run, opts) {
     const o = opts || {};
     if (!cv.own) return 0;
-    const S = t.sel || t.accent, on = !!n, a = o.busy ? 0.45 : 1;
-    if (on && !o.busy) cv.roundRect(x - 3, y - 3, w + 6, h + 6, 13, withAlpha(S, 0.14));
-    cv.roundRect(x, y, w, h, 10, BTN_FILL);
-    if (on) cv.roundRect(x, y, w, h, 10, withAlpha(S, 0.22 * a));
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, 10, withAlpha('#ffffff', 0.18));
-    cv.strokeRoundRect(x, y, w, h, 10, 1.5, on ? withAlpha(S, 0.75 * a) : withAlpha('#ffffff', 0.2 * a));
-    const opt = { font: 'bold', spacing: 1.2 }, size = Math.min(15, h * 0.37), cr = h * 0.27, cx = x + w - cr - 12, cy = y + h / 2;
-    cv.text(fit(cv, upperText(label), size, w - 2 * cr - 40, opt), x + 16, cy + size * 0.36, size, withAlpha(t.text, a), opt);
+    const S = t.sel || t.accent, on = !!n, a = o.busy ? 0.45 : 1, r = Math.min(8, h / 2);
+    cv.roundRect(x, y, w, h, r, '#ffffff0d');
+    if (on) picked(cv, t, x, y, w, h, r, o.busy);
+    else cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha('#ffffff', 0.12 * a));
+    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.18));
+    const opt = LABEL, cr = h * 0.22, cx = x + w - cr - 14, cy = y + h / 2, room = w - 2 * cr - 52, txt = labelText(label);
+    // a long name a little smaller before it is cut
+    let size = Math.min(o.maxSize || 19, h * 0.4);
+    while (size > 14 && cv.textWidth(txt, size, opt) > room) size -= 0.5;
+    cv.text(fit(cv, txt, size, room, opt), x + 24, cy + size * 0.36, size, withAlpha(t.text, on ? a : 0.85 * a), opt);
     if (on) {
+        if (!o.busy) for (let i = 3; i >= 1; i--) cv.circle(cx, cy, cr + i * 2.5, withAlpha(S, 0.08 * (4 - i)));
         cv.circle(cx, cy, cr, withAlpha(S, a));
         if (n !== true) cv.text(String(n), cx, cy + cr * 0.45, cr * 1.15, onColour(S), { align: 'center', font: 'bold' });
     } else cv.arc(cx, cy, cr - 1.5, cr, 0, 360, withAlpha('#ffffff', 0.3 * a));
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, 10);
+    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
     return w;
+}
+/** A picked row of a list: a sweep of the theme's colour from the left, an edge, a glowing mark at its left (dimmed: busy). */
+function picked(cv, t, x, y, w, h, r, busy) {
+    const S = t.sel || t.accent, a = busy ? 0.45 : 1, mh = Math.max(8, h - 20);
+    cv.rampRect(x, y, w, h, r, [withAlpha(S, 0.34 * a), withAlpha(S, 0.02)]);
+    cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(S, 0.45 * a));
+    if (!busy) halo(cv, x + 8, y + (h - mh) / 2, 4, mh, 2, S, 0.6, 10);
+    cv.roundRect(x + 8, y + (h - mh) / 2, 4, mh, 2, withAlpha(S, a));
 }
 /** s cut to w px at size (with an ellipsis). */
 function fit(cv, s, size, w, opt) {
@@ -952,6 +1015,6 @@ function stripes(cv, t, x, y, w) {
 
 module.exports = {
     BAR_H, TOP, BOTTOM, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, stat, readout,
-    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, glyph, onColour, onConfirm, smooth, hold, niceStep,
+    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

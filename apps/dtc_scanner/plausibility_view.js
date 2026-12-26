@@ -63,8 +63,8 @@ function checksPage(cv, t, s, o) {
     IDS.forEach((id) => { const st = s.checks[id].state; if (n[st] !== undefined) n[st]++; });
     const bad = n.ODD + n.LATE;
     G.panel(cv, t, 24, 44, 1552, 56, null);
-    cv.text(bad ? (n.ODD ? n.ODD + ' ODD' : '') + (n.ODD && n.LATE ? ', ' : '') + (n.LATE ? n.LATE + ' LATE' : '') : n['NO DATA'] === IDS.length ? 'WAITING' : 'ALL IN AGREEMENT',
-        48, 82, 26, bad ? (n.LATE ? t.crit : t.warn) : n['NO DATA'] === IDS.length ? t.dim : GO, { font: 'bold', spacing: 2 });
+    cv.text(bad ? (n.ODD ? n.ODD + ' odd' : '') + (n.ODD && n.LATE ? ', ' : '') + (n.LATE ? n.LATE + ' late' : '') : n['NO DATA'] === IDS.length ? 'Waiting' : 'All in agreement',
+        48, 82, 26, bad ? (n.LATE ? t.crit : t.warn) : n['NO DATA'] === IDS.length ? t.dim : GO, { font: 'bold', spacing: 0.3 });
     cv.text(bad ? 'Two values disagree or one went quiet: look at the card for what and why.'
         : 'Every pair of values that has to agree does.' + (n['NO DATA'] ? ' ' + n['NO DATA'] + ' not checked yet.' : ''), 380, 80, 19, t.dim);
     cv.text(s.events.length + ' found so far: History (Plausibility again)', 1552, 80, 17, t.dim, { align: 'right' });
@@ -103,7 +103,7 @@ function checksPage(cv, t, s, o) {
     // signals on time: how long each fast one has been quiet against 5x its usual gap
     card(cv, t, 24 + w2 + 8, row2, w2, h, 'late', s.checks.late, (x, y, w, hh) => {
         const ages = s.ages(now), bw = w - 190, rowH = 24;
-        cv.text('QUIET FOR', x + w, y + 8, 13, t.dim, { align: 'right', font: 'bold', spacing: 1.5 });
+        cv.text('Quiet for', x + w, y + 8, 13, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
         ages.forEach((a, i) => {
             const yy = y + 12 + i * rowH, lim = isNum(a.gap) ? Math.max(2000, 5 * a.gap) : null, f = lim && isNum(a.age) ? a.age / lim : null;
             cv.text(a.name, x + 8, yy + 15, 16, t.text);

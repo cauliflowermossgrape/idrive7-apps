@@ -8,7 +8,9 @@
  * unit's Node 8 at the app's start only): the offset is kept in the app's data folder and in SHARED (any app that
  * read it), and set from there as the kit loads; an offset that changes applies at once on a newer Node, else at the
  * next start. The cluster is read once a start: the watch ends with the first time it shows, or after WATCH_MS
- * without one. Without a time from the cluster nothing changes: the app stays on the head unit's clock, as before.
+ * without one. An app that watches the cluster itself keeps the clock's watch open, its values ignored: on the car,
+ * letting go of one watch may end the app's others on that interface (#289; seen in Live Data, the cause not
+ * confirmed). Without a time from the cluster nothing changes: the app stays on the head unit's clock, as before.
  *
  *   carclock.init(dataDir, log)       as the kit loads: the offset kept
  *   carclock.start(signals, log)      the cluster's time read once
@@ -75,11 +77,13 @@ function start(signals, log) {
     if (!signals || !signals.watch) return;
     if (process.env.TZ && process.env.TZ.indexOf('CAR') !== 0) return;
     let sub = null, done = false, timer = null;
+    // (the clock's own watch is one of them)
+    const letGo = () => { if (sub && sub.shutdown && !(signals.watching && signals.watching(KOMBI) > 1)) sub.shutdown(); };
     const end = () => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        if (sub && sub.shutdown) sub.shutdown();
+        letGo();
     };
     timer = setTimeout(end, WATCH_MS);
     if (timer.unref) timer.unref();
@@ -96,7 +100,7 @@ function start(signals, log) {
             }
             end();
         },
-    }, log)).then((s) => { sub = s; if (done && s && s.shutdown) s.shutdown(); }, (e) => { if (log) log.warn('clock: ' + (e && e.message || e)); end(); });
+    }, log)).then((s) => { sub = s; if (done) letGo(); }, (e) => { if (log) log.warn('clock: ' + (e && e.message || e)); end(); });
 }
 
 module.exports = { init, start, offset: () => inUse, offsetOf, tzOf };

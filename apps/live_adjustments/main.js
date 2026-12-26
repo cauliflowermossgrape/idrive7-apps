@@ -1,10 +1,12 @@
 'use strict';
 /**
  * Live Adjustments - native live tweaks for the BMW MGU (iDrive 7), one tab each:
- *   Exhaust Flap - BMW's own 0x60FD on the DME (controller.js + adapters), always there;
+ *   Exhaust Flap - BMW's own 0x60FD on the DME, or MHD's flap setting with MHD picked (controller.js + adapters), always there;
  *   Engine Map / Max Cooling / Burbles / Active Sound - the tune picked in Settings
  *   ("Tuning software": Off, BM3, MHD) gets its own tabs (tune.js). Off sends nothing;
  *   xDrive - EXPERIMENTAL, xDrive off until the ignition cycle (xdrive.js), only with its setting on;
+ *   xDrive by the steering wheel - EXPERIMENTAL, hold the cruise Cancel key 4 s: off / back on (cancel_hold.js),
+ *     its own setting, only with xDrive on; the BDC's key status is read, nothing else is sent;
  *   xDrive live - read only: front / rear split, wheel slip, steering, yaw and g (xdrive_live.js), with that setting
  *   or once the car showed it has xDrive.
  *
@@ -29,6 +31,7 @@ const { Controller, REFRESH_KEYS } = require('./controller');
 const { TuneControl } = require('./tune');
 const { XDriveControl } = require('./xdrive');
 const { XDriveLive } = require('./xdrive_live');
+const { CancelHold } = require('./cancel_hold');
 const { rescan, EVERY_MS: RESCAN_MS } = require('./rescan');
 const Car = require('./kit/car');
 const { AutoFlap } = require('./auto');
@@ -36,6 +39,7 @@ const { PinLock } = require('./pin');
 
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const PIN_PAGES = ['Engine Map', 'Burbles'];   // behind the PIN when its setting is on (pin.js)
+const MHD_READ_MS = 2000;           // MHD: the shown tab's setting read again
 const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed older than this is none
 
 /** The tabs this car gets: Exhaust Flap always, the picked tune's pages, xDrive when switched on, xDrive live with
@@ -67,6 +71,7 @@ mgu.run({
         let angle = 0.18;
         let page = 'Exhaust Flap';          // by name: the tune's tabs come and go with the setting
         let loop = null;
+        let nextRead = 0;
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
         // the Close rpm guard's engine speed: live and fresh only, never the demo drive
         const rpm = () => {
@@ -75,7 +80,11 @@ mgu.run({
             return d.rpm;
         };
         // what the flap should do (the buttons, Drive mode, hold, the rpm guard): every command goes through the controller
-        const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint() });
+        const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint(),
+            ignitionOn: () => { const d = car.data(); return !d.demo && d.condition >= 7; } });
+
+        const repick = controller.repick.bind(controller);
+        controller.repick = async () => { const state = await repick(); await auto.dmeRead(state.confirmed); return state; };
 
         // the four mode presses, each kicks a repaint (used by both the HMI bar and
         // the on-canvas buttons the kit draws when the app owns the screen)
@@ -93,6 +102,18 @@ mgu.run({
                 repaint();
             });
         }
+        // the cruise Cancel key held 4 s: xDrive off / back on (its setting, xDrive on, never under Stop all);
+        // the BDC is read only with the ignition on and the car stationary. Or the exhaust flap (#342): Open and back,
+        // read with the ignition on, driving too
+        const hold = new CancelHold(ctx, {
+            fire: () => (panicked ? null : xdrive.triggerToggle().then(repaint)),
+            fireFlap: () => (panicked ? null : auto.toggle().then(repaint)),
+            armed: () => xdrive.enabled,
+            window: () => xdrive.wheelWindow(),
+            flapWindow: () => { const d = car.data(); return !d.demo && d.condition >= 7; },
+            quiet: () => xdrive.reading || xdrive.busy,     // one request at a time with the xDrive reads / write (#318)
+        });
+        xdrive.linkBusy = () => hold.polling;
         const press = (mode) => () => { if (panicked && mode !== 'OEM') return null; const p = auto.press(mode); repaint(); return p.then(repaint).catch((e) => log.error('action', e)); };
         // a tune action: repaint at once (shows "Sending…"), then again with the DME's answer
         const tuneAct = (fn) => () => { if (panicked) return null; const p = fn(); repaint(); return p.then(repaint).catch((e) => log.error('tune', e)); };
@@ -112,28 +133,41 @@ mgu.run({
         const pin = new PinLock({ get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) });
         acts.pinDigit = (n) => () => { pin.digit(n); repaint(); };
         acts.pinBack = () => { pin.back(); repaint(); };
-        if (ui.onVisible) ui.onVisible((name, on) => { if (name === 'MAIN' && !on) pin.lock(); });
+        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; if (on) tune.opened(); else pin.lock(); });
         const pages = () => pagesFor(tune.features(), xdrive.enabled, xlive.seen);
 
         const render = async () => {
             const v = controller.view();
-            const tgt = targetAngle(v);
+            const tgt = auto.desired === null ? 0.5 : targetAngle(v);       // null: not known (MHD)
             angle += (tgt - angle) * 0.25;            // simple ease per frame
             if (Math.abs(tgt - angle) < 0.003) angle = tgt;
             v.angle = angle;
             v.requested = auto.desired;          // the word when there is no read-back
             v.selected = auto.selected();        // the button lit: DRIVE MODE, or the mode pressed (Close stays lit while paused)
             v.note = auto.note();
+            // the steering wheel's flap shortcut (#342): its state on this tab (learning too, when xDrive is off)
+            const wv = hold.view();
+            v.wheel = wv.mode === 'flap' || (wv.mode === 'learn' && !xdrive.enabled) ? wv : null;
             const list = pages();
             if (list.indexOf(page) < 0) page = list[0];   // a tab that went away (disarmed / not detected)
             v.pages = list;
             v.page = page;
+            // MHD: its own menu in the cluster changes the flap and the map too, so the tab shown keeps reading its one,
+            // with the ignition on
+            const live = car.data();
+            if (!panicked && !live.demo && live.condition >= 7 && Date.now() >= nextRead) {
+                nextRead = Date.now() + MHD_READ_MS;
+                const r = page === 'Exhaust Flap' ? controller.readMhd().then((mode) => mode && auto.observe(mode))
+                    : page === 'Engine Map' ? tune.readMap().then((changed) => changed && repaint()) : null;
+                if (r) r.catch((e) => log.error('mhd', e));
+            }
             v.tune = tune.view();
             v.pin = pin.locked() && PIN_PAGES.indexOf(page) >= 0 ? pin.view(page) : null;
             if (page === 'xDrive' || page === 'xDrive live') {
                 const r = xdrive.tick();             // DBE1 read now and then, only on this tab
                 if (r) r.then(repaint).catch((e) => log.error('xdrive', e));
                 v.xdrive = xdrive.view();
+                v.xdrive.wheel = hold.view();
                 if (page === 'xDrive live') v.xlive = xlive.view();
             }
             const t = ctx.theme();
@@ -157,7 +191,7 @@ mgu.run({
         // yet: it may have been asleep at start-up. A theme change with the DME found sends nothing.
         const lost = () => controller.armedSetting && !(controller.ident && controller.ident.present);
         settings.onChange((key, value) => { pin.settingChanged(key, value); repaint(); });
-        settings.onChange((key) => Promise.resolve((REFRESH_KEYS.indexOf(key) >= 0 || lost()) && controller.refresh())
+        settings.onChange((key) => Promise.resolve(REFRESH_KEYS.indexOf(key) >= 0 || lost() ? controller.refresh() : controller.ident.platform !== controller.platform && controller.repick())
             .then(() => key === 'tuner' && tune.refresh())
             .then(() => key === 'xdrive' && xdrive.refresh())
             .then(() => auto.settingsChanged(key))
@@ -171,7 +205,7 @@ mgu.run({
             },
         }, log).then((s) => log.info('drive mode ' + (s && s.error ? 'error: ' + s.error : 'subscribed')));
         // the Close rpm guard, also while the app is not on screen
-        setInterval(() => { auto.tick().catch((e) => log.error('rpm', e)); }, 250);
+        setInterval(() => { auto.tick().catch((e) => log.error('rpm', e)); xdrive.watchIgnition(); }, 250);
 
         await controller.start();        // read-only: detect DME + read state, no actuation
         await tune.start(controller.link);   // nothing at all while "Tuning software" is Off
@@ -184,6 +218,8 @@ mgu.run({
         // the engine unit (armed) or the DSC (xDrive on) not found at start-up: looked for again, ignition on (rescan.js)
         setInterval(rescan({ car, dmeLost: lost, xdrive, controller, log, repaint }), RESCAN_MS);
         await render();
+        // the BDC is read for the Cancel key only now: the page is up and the units identified (one diagnostic link)
+        setTimeout(() => hold.start(), 3000);
         log.info('exhaust_control ready (source=' + controller.source + ', adapter=' + controller.adapter.name + ')');
     },
 });

@@ -106,6 +106,8 @@ ok(lit(draw(Object.assign({}, C.SAMPLES.left, { dist: null, unit: null, road: ''
 // text
 ok(N.foldText('Example Straße') === 'Example Strasse' && N.foldText('Café Élysée') === 'Cafe Elysee' && N.foldText('Øster­gade') === 'Ostergade', 'street names folded to the HUD\'s fonts (' + N.foldText('Øster­gade') + ')');
 // another script in it: no fragments ("ul. Lenina 5" came out ". 5"), no name; control characters and odd spaces cleaned
+ok(N.foldText('테헤란로 152', { hangul: true }) === '테헤란로 152' && N.foldText('강남대로 → 2', { hangul: true }) === '강남대로 2', 'a Hangul name kept where the Korean atlas is there (#287)');
+ok(N.foldText('테헤란로 152', { hangul: false }) === '' && N.foldText('테헤란로 東京', { hangul: true }) === '', 'without the Korean atlas, or mixed with another script: left out');
 ok(N.foldText('ул. Ленина 5') === '' && N.foldText('国道1号 Route 1') === '' && N.foldText('רחוב 12') === '', 'a name in another script: left out, not fragments');
 ok(N.foldText('King\u0007 St\u001b[31m') === 'King St[31m' && N.foldText('King St') === 'King St' && N.foldText('King​St') === 'KingSt', 'control characters out, odd spaces plain (' + N.foldText('King St') + ')');
 // 2026-11-11 (photos): a long street line wraps onto a second line, a size smaller, instead of being cut with ...
@@ -323,8 +325,9 @@ ok(lit(draw(C.SAMPLES.left, 'amber'), 0, N.NW).white === 0 && lit(draw(C.SAMPLES
     const settings = { get: (k) => v[k], set: (k, x) => { v[k] = x; fns.forEach((f) => f(k, x)); }, onChange: (f) => fns.push(f) };
     let view = { show: null, giveWay: false }, modes = [];
     const nav = { view: (mode) => { modes.push(mode); return view; } };
+    let drive = 'sport';
     const src = { data: () => ({ rpm: 2500, gear: 3, stage: 'D', speed: 50, oil: 95, coolant: 92 }), shiftPoint: () => ({ rpm: 6200, cold: false }), redline: () => 6550,
-        maxRpm: () => 8000, driveMode: () => 'sport', nav: nav };
+        maxRpm: () => 8000, driveMode: () => drive, nav: nav };
     const lines = [];
     const log = { info: (m) => lines.push(m), warn: (m) => lines.push(m), error: (m) => lines.push(m) };
     const h = Hud.start({ settings: settings, log: log, dataDir: TMP }, src);
@@ -355,6 +358,30 @@ ok(lit(draw(C.SAMPLES.left, 'amber'), 0, N.NW).white === 0 && lit(draw(C.SAMPLES
     settings.set('hudNavY', -20); settings.set('hudNavX', -40); await sleep(100);
     ok(cr.layers[imgs[1]].y === 260 && cr.layers[imgs[1]].x === 432, 'Directions left / right and up / down move them');
     settings.set('hudSize', 100); settings.set('hudX', 0); settings.set('hudNavY', 0); settings.set('hudNavX', 0); await sleep(100);
+    // #325 (Combi's 2.1.34 drive): in Comfort, Comfort's own corner moves them as it is changed (it is saved in
+    // hudComfortSetup, not hudNavX / hudNavY), and back in Sport, with the gauge in the same place, Sport's corner again
+    {
+        const at = () => cr.layers[imgs[1]].x + ',' + cr.layers[imgs[1]].y;
+        drive = 'comfort'; settings.set('hudComfortMode', 'own'); settings.set('hudComfortSetup', {}); await sleep(100);
+        const sp = at();
+        settings.set('hudComfortSetup', { hudNavX: -40, hudNavY: -20 }); await sleep(100);
+        ok(at() === '432,260', 'Comfort: its own Directions left / up move them while in Comfort (' + sp + ' -> ' + at() + ')');
+        settings.set('hudComfortSetup', { hudNavX: -80, hudNavY: -20 }); await sleep(100);
+        ok(at() === '392,260', 'Comfort: a further step moves them again (' + at() + ')');
+        drive = 'sport'; await sleep(100);
+        ok(at() === sp, 'back in Sport (the gauge where it was): Sport\'s corner again (' + at() + ')');
+        drive = 'comfort'; await sleep(100);
+        ok(at() === '392,260', 'Comfort again: Comfort\'s corner (' + at() + ')');
+        drive = 'sport'; settings.set('hudComfortMode', 'same'); settings.set('hudComfortSetup', {}); await sleep(100);
+    }
+    // #307 (a Z4's smaller glass: the corner out of sight): Up moves them however far, also where that reaches the tach
+    // (it used to snap back under the tach, so the setting seemed to do nothing)
+    const ys = [0, -20, -40, -80, -120].map((dy) => { settings.set('hudNavY', dy); return Hud.navPlaceOf(settings).y; });
+    ok(ys.every((y, i) => i === 0 || y === ys[0] + [0, -20, -40, -80, -120][i]), 'Directions up / down at the tach\'s default place: every step moves them (' + ys + ')');
+    settings.set('hudNavX', -300); settings.set('hudNavY', -100);
+    const zr = Hud.navPlaceOf(settings);
+    ok(zr.x === 172 && zr.y === 180, 'far left and up: where asked (' + zr.x + ',' + zr.y + ')');
+    settings.set('hudNavY', 0); settings.set('hudNavX', 0); await sleep(100);
 
     // never over or under the tach (rev bar, gear, readouts, grade, arrows: all in its picture) or BMW's speed
     const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));

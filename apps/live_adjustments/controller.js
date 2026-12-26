@@ -42,6 +42,8 @@ class Controller {
             asd: null, asdAccepted: null, busy: false, error: null };
         this._oemQueued = false;    // OEM pressed while a command was in flight: sent right after it
         this._flight = null;        // the flap command in flight (with the OEM queued behind it)
+        this._sends = 0;            // flap commands so far
+        this.noMhdFlap = false;     // MHD picked, but this DME doesn't have its flap command: BMW's job drives the flap
     }
 
     /** The "Car control" setting is the arm switch: Armed = talk to the car DME;
@@ -67,8 +69,10 @@ class Controller {
         await this.refresh();
     }
 
-    /** Platform setting: 'auto' (the unlock check decides), 'bm3' or 'mhd'. */
-    get platform() { return this.ctx.settings.get('platform') || 'auto'; }
+    /** 'mhd' with MHD picked as the tuning software: its own flap command and state. BM3 keeps BMW's flap job. */
+    get platform() { return this.ctx.settings.get('tuner') === 'mhd' ? 'mhd' : 'auto'; }
+    /** The flap is MHD's own setting: the DME keeps it, and its menu in the cluster changes it too. */
+    get mhdFlap() { return this.armedSetting && this.platform === 'mhd' && !this.noMhdFlap; }
     /** MHD controls: the unlock check answered "MHD...", or the platform is set to MHD. */
     get mhd() { return !!(this.ident && this.ident.mhd && this.ident.mhd.flashed) || this.platform === 'mhd'; }
     /** BM3 controls without a ROM layout (flap, ASD): the marker was found, or the platform is set to Bootmod3. */
@@ -84,15 +88,27 @@ class Controller {
         if (!this.armedSetting && this.state.busy && this._flight) await this._flight;
         adapters.armReal(this.armedSetting);        // arm/disarm from the setting before picking
         if (this.link && this.link.available && this.source === 'car') {
-            try { this.ident = await this.link.identifyDme(this.platform); } catch (e) { this.ident = { present: false, platform: this.platform }; }
+            try { this.ident = await this.link.identifyDme(); } catch (e) { this.ident = { present: false }; }
         } else {
-            this.ident = { present: false, platform: this.platform };
+            this.ident = { present: false };
         }
         if (this.bm3Rom) await this._readBm3();
-        const p = adapters.pick(this.source, this.ident);
-        this.adapter = p.adapter; this.real = p.real; this.blocked = !!p.blocked; this.pickReason = p.reason;
+        return this.repick();
+    }
+
+    /** Pick the adapter for the DME as identified and read the state: enough when the tuning software changed. */
+    async repick() {
+        this.ident.platform = this.platform;
+        if (this.platform !== 'mhd') this.noMhdFlap = false;         // MHD picked again: asked again
+        this.ident.noMhdFlap = this.noMhdFlap;
+        this._pick();
         await this._readBack();
         return this.state;
+    }
+
+    _pick() {
+        const p = adapters.pick(this.source, this.ident);
+        this.adapter = p.adapter; this.real = p.real; this.blocked = !!p.blocked; this.pickReason = p.reason;
     }
 
     /** BM3's map slot and burbles as the DME has them (memory reads). */
@@ -104,9 +120,21 @@ class Controller {
         } catch (e) { this.log.warn('BM3 burbles read: ' + e.message); }
     }
 
+    /** MHD: the flap's setting as the DME has it now, or null (not read, or a command went out meanwhile). */
+    async readMhd() {
+        const sends = this._sends, adapter = this.adapter;
+        if (!this.mhdFlap || !this.real || this.blocked || this.state.busy) return null;
+        const r = await adapter.read(this.link);
+        if (this.state.busy || this._sends !== sends || this.adapter !== adapter || r.confirmed === 'UNKNOWN') return null;
+        this.state.confirmed = r.confirmed;
+        return r.confirmed;
+    }
+
     async _readBack() {
+        const sends = this._sends;
         try {
             const r = await this.adapter.read(this.link);
+            if (this.mhdFlap && this._sends !== sends) return;       // a command went out meanwhile
             this.state.confirmed = (r && r.confirmed) || 'UNKNOWN';
             if (this.real && this.link) this.state.comm = this.link.available ? 'OK' : 'NONE';
         } catch (e) {
@@ -139,6 +167,7 @@ class Controller {
         this.state.accepted = null;
         this.state.error = null;
         this.state.busy = true;
+        this._sends++;
         this.state.confirmed = this.real ? 'UNKNOWN' : this.state.confirmed;  // real: unknown until read back
         try {
             const action = mode === 'OEM' ? 'oem' : (mode === 'CLOSED' ? 'closed' : 'open');
@@ -147,6 +176,13 @@ class Controller {
             this.state.accepted = !!(r && r.accepted);
             this.state.confirmed = (r && r.confirmed) || 'UNKNOWN';
             if (!this.state.accepted) this.state.error = (r && r.detail) || null;   // no generic nag on screen
+            // MHD's command is not in this DME (a tune without it) and the DME has BMW's flap job: that one from now on
+            // (auto.js sends the mode again, by BMW's rules)
+            if (r && r.unknown && this.mhdFlap && this.ident.elAgk && this.ident.elAgk.supported) {
+                this.noMhdFlap = this.ident.noMhdFlap = true;
+                this._pick();
+                this.log.info('MHD flap command not in this DME (' + r.detail + '): BMW\'s flap job from now on');
+            }
             this.log.info('mode ' + mode + ' -> accepted=' + this.state.accepted + ' confirmed=' + this.state.confirmed + ' (' + ((r && r.detail) || '') + ')');
         } catch (e) {
             this.state.accepted = false;

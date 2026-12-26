@@ -43,7 +43,9 @@ const AUX_KW = [[-10, 3.0], [0, 2.2], [10, 1.0], [18, 0.5], [24, 0.5], [30, 1.2]
 /** Typical on-board draw (kW) with climate control off: control units, screens, pumps, fans. */
 const BASE_KW = 0.3;
 /** Typical extra draw (kW) of the A/C compressor by outside temperature: [°C, kW] (cold: dehumidifying). */
-const AC_KW = [[0, 0.5], [10, 0.8], [18, 1.0], [25, 1.5], [35, 2.5]];
+// (#274: at 21 C the former 1.2 kW took a G08 iX3's range from 257 to 190 km with the A/C on, where the car's own
+// estimate said 217; a cabin already cooled in mild weather takes well under 1 kW)
+const AC_KW = [[0, 0.3], [10, 0.4], [18, 0.5], [25, 0.9], [35, 2.0]];
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));

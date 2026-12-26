@@ -20,7 +20,7 @@ const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
 
 const GO = '#2fd27a';
-const KIND = { brake: 'HARD STOP', power: 'FULL POWER', sport: 'SPORT STRETCH', mark: 'SAVED BY HAND' };
+const KIND = { brake: 'Hard stop', power: 'Full power', sport: 'Sport stretch', mark: 'Saved by hand' };
 const MPH = 1.609344;
 const isMph = (s) => !!(s && s.mph);
 const spd = (s, kmh) => (typeof kmh === 'number' && isFinite(kmh) && isMph(s) ? kmh / MPH : kmh);
@@ -92,7 +92,7 @@ function charts(cv, t, x, y, w, h, rows, o) {
         ].filter(Boolean) });
     if (o.marker !== undefined && o.marker >= x0 && o.marker <= x1) {
         [a, b].forEach((c) => { const mx = Math.round(c.X(o.marker)); cv.fillRect(mx - 1, c.py, 3, c.ph, withAlpha(t.crit, 0.85)); });
-        cv.text('SAVED FOR THIS', a.X(o.marker) + 8, a.py + 18, 15, t.crit, { font: 'bold', spacing: 1.5 });
+        cv.text('Saved for this', a.X(o.marker) + 8, a.py + 18, 15, t.crit, { font: 'bold', spacing: 0.3 });
     }
     if (isNum(o.cursor) && o.cursor >= x0 && o.cursor <= x1) {
         [a, b].forEach((c) => { const cx = Math.round(c.X(o.cursor)); cv.fillRect(cx - 1, c.py - 4, 3, c.ph + 8, t.text); cv.circle(cx, c.py - 4, 6, t.text); });
@@ -142,7 +142,7 @@ function live(cv, t, s) {
     row(3, 'You press the button', on, 'Save last 60 s: any time, for anything', null);
     if (s.busy) {
         cv.roundRect(1056, 470, 504, 34, 8, withAlpha(t.crit, 0.2));
-        cv.text('SAVING NOW: ' + (KIND[s.busy] || s.busy), 1308, 494, 19, t.crit, { align: 'center', font: 'bold', spacing: 1.5 });
+        cv.text('Saving now: ' + (KIND[s.busy] || s.busy), 1308, 494, 19, t.crit, { align: 'center', font: 'bold', spacing: 0.3 });
     } else cv.text('Saved: the 60 s before, and 15 s after', 1064, 494, 17, t.dim);
 }
 
@@ -160,7 +160,7 @@ function recordings(cv, t, s) {
         const i = Math.max(0, first) + k, y = 96 + k * 50;
         if (i === s.sel) { cv.roundRect(36, y, 536, 44, 8, withAlpha(t.accent, 0.2)); cv.roundRect(36, y, 5, 44, 2, t.accent); }
         cv.text(when(e.at), 52, y + 29, 19, t.text);
-        cv.text(KIND[e.kind] || e.kind, 230, y + 29, 18, kindColor(t, e.kind), { font: 'bold', spacing: 1 });
+        cv.text(KIND[e.kind] || e.kind, 230, y + 29, 18, kindColor(t, e.kind), { font: 'bold', spacing: 0.3 });
         cv.text(Math.round(e.ms / 1000) + ' s', 560, y + 29, 18, t.dim, { align: 'right' });
     });
     cv.text(l.length > per ? (s.sel + 1) + ' of ' + l.length + ': Next recording (menu) picks another. Replay plays it back.' : l.length ? 'Replay tab: the chosen one in slow motion' : '', 48, 500, 16, t.dim);
@@ -173,8 +173,8 @@ function recordings(cv, t, s) {
     cv.text(WHY[e.kind] ? WHY[e.kind](s) : '', 624, 104, 18, t.dim);
     const sm = d ? d.sum : summary([], e.at);
     const tiles = [
-        ['TOP SPEED', spd(s, sm.vmax), unit(s), 0], ['HARDEST BRAKING', isNum(sm.brake) ? -sm.brake : null, 'g', 2],
-        ['MOST G', sm.gMax, 'g', 2], ['MOST POWER', sm.kwMax, 'kW', 0], ['LENGTH', sm.secs || e.ms / 1000, 's', 0],
+        ['Top speed', spd(s, sm.vmax), unit(s), 0], ['Hardest braking', isNum(sm.brake) ? -sm.brake : null, 'g', 2],
+        ['Most G', sm.gMax, 'g', 2], ['Most power', sm.kwMax, 'kW', 0], ['Length', sm.secs || e.ms / 1000, 's', 0],
     ];
     tiles.forEach((x, i) => G.readout(cv, t, 624 + i * 188, 118, { label: x[0], value: x[1], unit: x[2], decimals: x[3], size: 38, labelSize: 14 }));
     const x0 = rows.length ? Math.floor((rows[0].t - e.at) / 1000) : -60, x1 = rows.length ? Math.ceil((rows[rows.length - 1].t - e.at) / 1000) : 15;
@@ -221,9 +221,9 @@ function replay(cv, t, s) {
     G.gmeter(cv, t, 1308, 196, 92, { lat: now.gLat, long: now.gLong, trail, max: 1.5, smooth: false });
     const kw = isNum(now.torque) && isNum(now.rpm) ? now.torque * now.rpm / 9549 : null;
     const items = [
-        ['SPEED', spd(s, now.speed), unit(s), 0], ['ENGINE', now.rpm, 'rpm', 0], ['POWER', isNum(kw) ? Math.max(0, kw) : null, 'kW', 0],
-        ['TORQUE', now.torque, 'Nm', 0], [isNum(now.gLong) && now.gLong < 0 ? 'BRAKING' : 'ACCELERATING', isNum(now.gLong) ? Math.abs(now.gLong) : null, 'g', 2],
-        ['SIDEWAYS', isNum(now.gLat) ? Math.abs(now.gLat) : null, 'g', 2],
+        ['Speed', spd(s, now.speed), unit(s), 0], ['Engine', now.rpm, 'rpm', 0], ['Power', isNum(kw) ? Math.max(0, kw) : null, 'kW', 0],
+        ['Torque', now.torque, 'Nm', 0], [isNum(now.gLong) && now.gLong < 0 ? 'Braking' : 'Accelerating', isNum(now.gLong) ? Math.abs(now.gLong) : null, 'g', 2],
+        ['Sideways', isNum(now.gLat) ? Math.abs(now.gLat) : null, 'g', 2],
     ];
     items.forEach((x, i) => G.readout(cv, t, 1064 + (i % 3) * 172, 364 + Math.floor(i / 3) * 72,
         { label: x[0], value: x[1], unit: x[2], decimals: x[3], size: 32, labelSize: 13, color: i === 4 && isNum(now.gLong) && now.gLong < 0 ? t.crit : undefined }));

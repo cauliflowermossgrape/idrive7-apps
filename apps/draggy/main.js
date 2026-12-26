@@ -13,6 +13,8 @@
  *   Slope:     every result carries the road's slope under it (slope.js, from the car's acceleration sensor and
  *              speed); one that went downhill steeper than the limit (2 % by default) is marked DOWNHILL and sets
  *              no best time.
+ *              With "Times corrected to a flat road" every time is shown as on a flat road (slope.js flatTime), with
+ *              best times of its own; one without its slope shows as measured, "No slope".
  *   Valid:     as Dragy's: a run whose slope stays within the limit either way, without rollout, is VALID (tab bar,
  *              History); else INVALID with the reason (SLOPE, NO SLOPE, ROLLOUT). No limit set: not judged.
  *   Air:       the outside temperature (EnvironmentalInformation) and pressure (OBD PID 0x33 from the engine unit, at
@@ -35,7 +37,7 @@ const { RunTimer } = require('./kit/run_timer');
 const Demo = require('./demo');
 const { Wheelspin } = require('./wheelspin');
 const { RollTimer } = require('./roll_timer');
-const { Slope } = require('./slope');
+const { Slope, flatTime } = require('./slope');
 const Weather = require('./weather');
 const { ShiftLog } = require('./shifts');
 const Car = require('./kit/car');
@@ -105,12 +107,21 @@ mgu.run({
         const airMode = () => (['show', 'sae', 'off'].indexOf(settings.get('air')) >= 0 ? settings.get('air') : 'show');
         const saeOn = () => airMode() === 'sae';
         const isDist = (k) => !!(D[k] || (standSplits().find((x) => x.key === k) || {}).dist);
+        // times corrected to a flat road (setting): each with the slope it was timed on (slope.js flatTime)
+        const flatOn = () => settings.get('flat') === true;
+        const gainOf = (k) => { const m = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(mph)?$/.exec(k); return m ? (m[2] - m[1]) * (m[3] ? MPH : 1) / 3.6 : null; };
+        /** a split's time on a flat road; trap: its end speed in km/h (distances) */
+        const flatOf = (k, t, pct, trap) => (isDist(k) ? flatTime(t, pct, { trap: G.isNum(trap) ? trap / 3.6 : null }) : flatTime(t, pct, { dv: gainOf(k) }));
+        // the best times and new-best marks of the way times are shown: as measured, standard air, flat, flat and standard air
+        const modeKey = () => (flatOn() ? (saeOn() ? 'fstd' : 'flat') : (saeOn() ? 'std' : 'raw'));
+        const STORE_OF = { raw: 'best', std: 'bestStd', flat: 'bestFlat', fstd: 'bestFlatStd' };
+        const noBest = () => ({ raw: {}, std: {}, flat: {}, fstd: {} });
 
         /* ---------- saved runs ---------- */
         const FILE = path.join(ctx.dataDir, 'draggy_runs.json');
-        let saved = { best: {}, bestStd: {}, runs: [] };
+        let saved = { best: {}, bestStd: {}, bestFlat: {}, bestFlatStd: {}, runs: [] };
         try { saved = Object.assign(saved, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) { /* first start */ }
-        if (!saved.bestStd || typeof saved.bestStd !== 'object') saved.bestStd = {};
+        ['bestStd', 'bestFlat', 'bestFlatStd'].forEach((n) => { if (!saved[n] || typeof saved[n] !== 'object') saved[n] = {}; });
         // A split from speed (100-200, 60-130 mph, a custom one from above 0) times the same with or without rollout (its
         // clock starts at its own start speed), standing or rolling: one best time, '<key>'. 2.6.0 kept a standing one
         // with rollout on as '<key>@ro': moved to '<key>' (where it is the faster one).
@@ -121,37 +132,41 @@ mgu.run({
             if (!bs[base] || bs[k].s < bs[base].s) bs[base] = bs[k];
             delete bs[k];
         }));
-        const demoStore = { best: {}, bestStd: {}, runs: [] };          // demo runs are shown but never saved
+        const demoStore = { best: {}, bestStd: {}, bestFlat: {}, bestFlatStd: {}, runs: [] };          // demo runs are shown but never saved
         let store = saved;
         const save = () => { if (store !== saved) return; try { fs.writeFileSync(FILE, JSON.stringify(saved)); } catch (e) { log.warn('save runs: ' + e); } };
         // rollout counts only for splits from a standstill (0-x, distances); rolling windows start at speed anyway
         const bestKey = (k, roll, ro) => k + (!roll && !fromSpeed(k) && (ro === undefined ? settings.get('rollout') : ro) ? '@ro' : '');
 
         /**
-         * A finished run's results into the best times: as measured (best) and, where the run has its air, corrected to
-         * standard air (bestStd). Returns { raw: { key: true }, std: { key: true } } for the new ones.
+         * A finished run's results into the best times: as measured (best), where the run has its air corrected to
+         * standard air (bestStd), where it has its slope on a flat road (bestFlat) and both (bestFlatStd). Returns
+         * { raw, std, flat, fstd: { key: true } } for the new ones.
          */
         function keepBest(run, roll) {
-            const nb = { raw: {}, std: {} }, cf = run.air && run.air.cf;
+            const nb = noBest(), cf = run.air && run.air.cf;
             Object.keys(run.result).forEach((k) => {
                 if (downhill(run.slope[k])) return;
-                const bk = bestKey(k, roll, run.rollout), b = store.best[bk], trap = run.trap && run.trap[k];
+                const bk = bestKey(k, roll, run.rollout), trap = run.trap && run.trap[k], raw = run.result[k];
+                const fl = flatOf(k, raw, run.slope[k], trap), stTrap = Weather.correctTrap(trap, cf);
                 // (the same pull timed twice: a launch's 100-200 is a standing split and a rolling window. The one
                 // counted second, the same time a moment later, is that new best too)
                 const same = (x, v) => x && Math.abs(v - x.s) < 1e-6 && Math.abs(run.at - x.at) < 60000;
-                if (!b || run.result[k] < b.s) {
-                    store.best[bk] = { s: run.result[k], at: run.at, trap, slope: run.slope[k] };
-                    nb.raw[k] = true;
-                } else if (same(b, run.result[k])) nb.raw[k] = true;
-                const st = Weather.correctTime(run.result[k], cf, isDist(k)), bs = store.bestStd[bk];
-                if (st !== null && (!bs || st < bs.s)) {
-                    store.bestStd[bk] = { s: st, at: run.at, trap: Weather.correctTrap(trap, cf), slope: run.slope[k], cf };
-                    nb.std[k] = true;
-                } else if (st !== null && same(bs, st)) nb.std[k] = true;
+                const keep = (mode, v, extra) => {
+                    if (v === null || v === undefined) return;
+                    const bs = store[STORE_OF[mode]], b = bs[bk];
+                    if (!b || v < b.s) { bs[bk] = Object.assign({ s: v, at: run.at, trap, slope: run.slope[k] }, extra); nb[mode][k] = true; } else if (same(b, v)) nb[mode][k] = true;
+                };
+                keep('raw', raw, {});
+                keep('std', Weather.correctTime(raw, cf, isDist(k)), { trap: stTrap, cf });
+                keep('flat', fl, {});
+                keep('fstd', fl === null ? null : Weather.correctTime(fl, cf, isDist(k)), { trap: stTrap, cf });
             });
             return nb;
         }
-        const bests = () => (saeOn() ? store.bestStd : store.best);
+        const bests = () => store[STORE_OF[modeKey()]];
+        /** how times are shown, for panel titles */
+        const modeTag = () => (flatOn() && saeOn() ? ' (flat, SAE)' : flatOn() ? ' (flat)' : saeOn() ? ' (SAE)' : '');
         function keepRun(run) {
             store.runs.unshift(Object.assign({ unit: unit() }, run));
             store.runs = store.runs.slice(0, 40);
@@ -162,7 +177,7 @@ mgu.run({
         const slope = new Slope();
         const spin = new Wheelspin();
         const shifts = new ShiftLog();
-        let lastNewBest = { raw: {}, std: {} }, rollNewBest = { raw: {}, std: {} }, standSlope = {}, rollSlope = {};
+        let lastNewBest = noBest(), rollNewBest = noBest(), standSlope = {}, rollSlope = {};
         // the last finished run of each kind (its verdict, air, details), and the air of each rolling window's time
         let standRec = null, rollRec = null, rollAir = {}, rollInLaunch = false;
         const shiftsOut = (list, t0) => list.map((x) => ({ t: Math.round((x.t - t0) / 10) / 100, from: x.from, to: x.to, rpm: x.rpm, kmh: x.kmh }));
@@ -217,9 +232,9 @@ mgu.run({
             store = feedDemo ? demoStore : saved;
             // a new launch: its own peak, and its splits compared with the best (not run 1's NEW BEST)
             timer = new RunTimer(standSplits(), { rollout: settings.get('rollout'), onDone,
-                onLaunch: () => { peakG = 0; lastNewBest = { raw: {}, std: {} }; standSlope = {}; standRec = null; spin.launch(Date.now()); } });
+                onLaunch: () => { peakG = 0; lastNewBest = noBest(); standSlope = {}; standRec = null; spin.launch(Date.now()); } });
             roll = new RollTimer(rollWindows(), { onDone: onRoll, onStart: () => { rollPeak = 0; rollInLaunch = timer.state === 'run'; } });
-            lastNewBest = { raw: {}, std: {} }; rollNewBest = { raw: {}, std: {} }; standSlope = {}; rollSlope = {};
+            lastNewBest = noBest(); rollNewBest = noBest(); standSlope = {}; rollSlope = {};
             standRec = null; rollRec = null; rollAir = {};
         };
 
@@ -284,14 +299,16 @@ mgu.run({
             const a = Weather.air(air.cT > 0 ? air.c : null, fresh(air.pT, 60 * 60000) ? air.kPa : null);
             return a.c === null && a.kPa === null ? null : a;
         };
-        // the pressure from the engine unit (OBD PID 0x33, as Car Vitals): a while after the start, then every 5 min (15 after
-        // 3 failures in a row); never during a run or while the car speeds up (a pull may be about to start a run), and not at
-        // all with the setting off. The link opens on the first read.
+        // the pressure from the engine unit (OBD PID 0x33, as Car Vitals): only while the page is shown (it changes slowly, and
+        // apps ask control units only while seen), at most every 5 min (15 after 3 failures in a row), so opening the page
+        // reads it within seconds when the last answer is older; never during a run or while the car speeds up (a pull may be
+        // about to start a run), and not at all with the setting off. The link opens on the first read.
         const baroCfg = (ctx.spec.config && ctx.spec.config.baro) || [];
         const baroEcu = (ctx.spec.config && ctx.spec.config.baroEcu) || 18;
         let link = null, rd = null, baroBusy = false, baroFails = 0, baroNext = Date.now() + 15000;
         async function readBaro() {
             if (airMode() === 'off' || feedDemo || baroBusy || Date.now() < baroNext || !baroCfg.length) return;
+            if (ui.isVisible && !ui.isVisible('MAIN')) return;
             if (timer.state === 'run' || roll.state === 'run' || (G.isNum(live.g) && live.g > 0.15)) return;
             baroBusy = true;
             try {
@@ -346,17 +363,17 @@ mgu.run({
         const airPieces = (a) => (!a ? [] : [].concat(G.isNum(a.c) ? [[null, Math.round(a.c) + ' °C']] : [], G.isNum(a.kPa) ? [[null, Math.round(a.kPa * 10) + ' hPa']] : [],
             G.isNum(a.da) ? [['DA', daU(a.da)]] : []));
         /** a run's details as [label, value] pieces: top speed, height, shifts (count) */
-        const detailPieces = (top, height, nShifts) => [].concat(G.isNum(top) && top > 0 ? [['TOP SPEED', Math.round(V(top)) + ' ' + vU()]] : [],
-            G.isNum(height) ? [['ELEVATION', hU(height)]] : [], G.isNum(nShifts) ? [['SHIFTS', String(nShifts)]] : []);
+        const detailPieces = (top, height, nShifts) => [].concat(G.isNum(top) && top > 0 ? [['Top speed', Math.round(V(top)) + ' ' + vU()]] : [],
+            G.isNum(height) ? [['Elevation', hU(height)]] : [], G.isNum(nShifts) ? [['Shifts', String(nShifts)]] : []);
         /**
          * One line of [label, value] pieces from x (align 'left') or to x ('right'), sized down to fit w: labels dim,
          * values in the text colour. Each label and value is drawn (and translated) on its own.
          */
         function pieces(cv, t, list, x, y, w, size, align) {
             if (!list.length) return;
-            // labels in capitals in every language (a catalog's "Top speed" keeps its own case otherwise); drawn as they are
-            list = list.map(([l, v]) => [l ? tr(l).toUpperCase() : l, v]);
-            const lo = { font: 'bold', spacing: 1, literal: true }, vo = { font: 'label' }, gap = 8, sep = 22;
+            // labels translated here and drawn as they are (a reason code such as NO SLOPE as a name)
+            list = list.map(([l, v]) => [l ? G.nameCase(tr(l)) : l, v]);
+            const lo = { font: 'bold', spacing: 0.3, literal: true }, vo = { font: 'label' }, gap = 8, sep = 22;
             const width = (k) => list.reduce((a, [l, v]) => a + (l ? cv.textWidth(l, k, lo) + gap : 0) + cv.textWidth(v, k, vo) + sep, -sep);
             let k = size;
             while (k > 12 && width(k) > w) k--;
@@ -367,13 +384,13 @@ mgu.run({
             });
         }
         /** a verdict's text and colour */
-        const verdictOf = (vd, t) => (!vd ? null : vd.ok ? ['VALID RUN', GO] : ['INVALID RUN · ' + vd.why, t.warn]);
+        const verdictOf = (vd, t) => (!vd ? null : vd.ok ? ['Valid run', GO] : ['Invalid run · ' + G.nameCase(vd.why).toLowerCase(), t.warn]);
         /**
          * A badge as the tab bar's (gauges.js badgeRow), right-aligned at xr, height h from y; returns its left edge.
          * (Not in the tab bar itself: in the standard layout its right end holds the translation credit.)
          */
         function pill(cv, xr, y, h, size, text, color) {
-            const o = { align: 'center', font: 'bold', spacing: 1.5 }, w = Math.max(h * 3.5, cv.textWidth(text, size, o) + h);
+            const o = { align: 'center', font: 'bold', spacing: 0.3 }, w = Math.max(h * 3.5, cv.textWidth(text, size, o) + h);
             cv.roundRect(xr - w, y, w, h, h * 0.2, withAlpha(color, 0.2));
             cv.text(text, xr - w / 2, y + h / 2 + size * 0.36, size, color, o);
             return xr - w;
@@ -384,7 +401,7 @@ mgu.run({
         const PAGES = ['Standing launch', 'Rolling start', 'Best times', 'History'];
         let page = 0, liveShifts = null;
         const STATE = {
-            wait: ['STOP TO ARM', 'dim'], ready: ['READY - LAUNCH', 'go'], run: ['TIMING', 'accent'], done: ['FINISHED', 'text'],
+            wait: ['Stop to arm', 'dim'], ready: ['Ready - launch', 'go'], run: ['Timing', 'accent'], done: ['Finished', 'text'],
         };
 
         /** G20-style frame: tab bar with the page names along the top. */
@@ -407,7 +424,7 @@ mgu.run({
             if (rolling) {
                 running = roll.state === 'run';
                 const nx = roll.next(live.speed);
-                stTxt = running ? 'TIMING' : nx !== null ? 'ACCELERATE PAST ' + Math.round(V(nx)) : 'SLOW DOWN TO ARM';
+                stTxt = running ? 'Timing' : nx !== null ? 'Accelerate past ' + Math.round(V(nx)) : 'Slow down to arm';
                 col = running ? t.accent : nx !== null ? GO : t.dim;
                 el = roll.elapsed(now); endAt = roll.endAt;
             } else {
@@ -419,7 +436,7 @@ mgu.run({
             // --- speed + clock ---
             // ex: how much lower the panels reach where the screen has room below the page (else 0)
             const sh = G.panel(cv, t, 24, 44, 400, 468, 'Speed'), ex = sh.y + sh.h - G.BOTTOM, mid = Math.round(ex / 2);
-            if (G.isNum(live.rpm)) cv.text(Math.round(live.rpm) + ' rpm', 404, 80, 20, t.dim, { align: 'right', font: 'bold', spacing: 1 });
+            if (G.isNum(live.rpm)) cv.text(Math.round(live.rpm) + ' rpm', 404, 80, 20, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
             // the air of the run shown (or now): clear of the speed's digits below it
             const rec = rolling ? rollRec : standRec, recShown = rec && !running ? rec : null;
             if (airMode() !== 'off') pieces(cv, t, airPieces(recShown ? recShown.air : airNow()), 404, 108, 340, 18, 'right');
@@ -434,10 +451,10 @@ mgu.run({
             cv.text('s', 328, 384 + es, 32, t.dim);
             cv.roundRect(44, 412 + es, 360, 44, 8, withAlpha(col, 0.18));
             if (!rolling && timer.state === 'ready') cv.roundRect(44, 412 + es, 360, 44, 8, withAlpha(GO, 0.35 + 0.25 * Math.sin(now / 160)));
-            const so = { align: 'center', font: 'bold', spacing: 3 };
+            const so = { align: 'center', font: 'bold', spacing: 0.3 };
             cv.text(stTxt, 224, 446 + es, fit(cv, stTxt, 340, 26, so), col, so);
             const pk = rolling ? rollPeak : peakG;
-            cv.text('PEAK ' + (pk > 0 ? pk.toFixed(2) : '-.--') + ' g', 44, 493 + eb, 22, t.dim, { font: 'bold', spacing: 1 });
+            cv.text('Peak ' + (pk > 0 ? pk.toFixed(2) : '-.--') + ' g', 44, 493 + eb, 22, t.dim, { font: 'bold', spacing: 0.3 });
             G.button(cv, t, 264, 466 + eb, 140, 38, 'Reset run', act, { key: 'reset', confirm: true });
 
             // --- speed trace ---
@@ -445,12 +462,12 @@ mgu.run({
             // slope (where the car stands, or under the run), and the launch's wheelspin (an estimate)
             const ws = !rolling && (timer.state === 'run' || endAt !== undefined) ? (feedDemo ? null : spin.result()) : null;
             const sn = slopeNow(rolling, now), tags = [];
-            if (G.isNum(sn)) tags.push(['SLOPE ' + pctS(sn), downhill(sn) ? t.warn : t.dim]);
-            const to = { align: 'right', font: 'bold', spacing: 1 }, wide = () => tags.reduce((a, x) => a + cv.textWidth(x[0], 20, to) + 24, -24);
+            if (G.isNum(sn)) tags.push(['Slope ' + pctS(sn), downhill(sn) ? t.warn : t.dim]);
+            const to = { align: 'right', font: 'bold', spacing: 0.3 }, wide = () => tags.reduce((a, x) => a + cv.textWidth(x[0], 20, to) + 24, -24);
             // clear of the panel's title (it ends near x 605): shorter words where both don't fit
-            for (const word of ['WHEELSPIN', 'SPIN', 'SPIN ']) {
+            for (const word of ['Wheelspin', 'Spin', 'Spin ']) {
                 if (!ws) break;
-                tags[G.isNum(sn) ? 1 : 0] = [word.trim() + ' ~' + ws.peak + ' %' + (ws.secs && word !== 'SPIN ' ? ', ' + ws.secs.toFixed(1) + ' s' : ''), ws.peak >= 10 ? t.warn : t.dim];
+                tags[G.isNum(sn) ? 1 : 0] = [word.trim() + ' ~' + ws.peak + ' %' + (ws.secs && word !== 'Spin ' ? ', ' + ws.secs.toFixed(1) + ' s' : ''), ws.peak >= 10 ? t.warn : t.dim];
                 if (936 - wide() >= 620) break;
             }
             let tx = 936;
@@ -510,7 +527,7 @@ mgu.run({
 
             // --- results ---
             const rows = rolling ? rollWindows() : standSplits();
-            const res = rolling ? roll.result : timer.result, nb = (rolling ? rollNewBest : lastNewBest)[saeOn() ? 'std' : 'raw'];
+            const res = rolling ? roll.result : timer.result, nb = (rolling ? rollNewBest : lastNewBest)[modeKey()];
             // corrected to standard air: each result with the air of its time (a rolling window: when it was timed)
             const sae = saeOn(), cfOf = (k) => {
                 const a = rolling ? (roll.state === 'run' && roll.pull[k] ? airNow() : rollAir[k]) : standRec ? standRec.air : airNow();
@@ -523,31 +540,33 @@ mgu.run({
                 const kept = rolling && roll.state === 'run' && roll.pull[s.key] ? undefined : (rolling ? rollSlope : standSlope)[s.key];
                 sl[s.key] = kept !== undefined ? kept : rolling ? rollSlopeOf(s.key) : standSlopeOf(s);
             });
-            G.panel(cv, t, 984, 44, 592, 468, (rolling ? 'Rolling windows' : 'Splits') + (sae ? ' (SAE)' : ''));
+            G.panel(cv, t, 984, 44, 592, 468, (rolling ? 'Rolling windows' : 'Splits') + modeTag());
             // the shown run's verdict (Dragy's VALID), right on the title line; a custom window set the wrong way round
             // is left out: said left of it
             let titleR = 1556;
             const vt = recShown && verdictOf(recShown.valid, t);
             if (vt) titleR = pill(cv, 1556, 64, 28, 17, vt[0], vt[1]) - 12;
             if (settings.get('custom') && !custom()) {
-                const msg = 'CUSTOM: "TO" MUST BE ABOVE "FROM"', mo = { align: 'right', font: 'bold', spacing: 1 };
+                const msg = 'Custom: "To" must be above "From"', mo = { align: 'right', font: 'bold', spacing: 0.3 };
                 cv.text(msg, titleR, 80, fit(cv, msg, titleR - 1226, 18, mo), t.warn, mo);
             }
-            const cols = rolling ? [['TIME', 1250], ['SLOPE', 1380], ['VS BEST', 1556]] : [['TIME', 1215], ['TRAP', 1315], ['SLOPE', 1405], ['VS BEST', 1556]];
+            const cols = rolling ? [['Time', 1250], ['Slope', 1380], ['Vs best', 1556]] : [['Time', 1215], ['Trap', 1315], ['Slope', 1405], ['Vs best', 1556]];
             // each column's room: from the one before it (12 px apart); headers and cells sized down to it (translations)
             const room = cols.map((c, i) => c[1] - (i ? cols[i - 1][1] : 1140) - 12);
-            const ho = { align: 'right', font: 'bold', spacing: 1 }, lo = { align: 'right', font: 'label' };
+            const ho = { align: 'right', font: 'bold', spacing: 0.3 }, lo = { align: 'right', font: 'label' };
             cols.forEach(([h, x], i) => cv.text(h, x, 112, fit(cv, h, room[i], 18, ho), t.dim, ho));
             const top = 124, rh = Math.min(62, (G.toMargin(ex, 0) + 512 - 14 - top) / rows.length);
             rows.forEach((s, i) => {
                 const y = Math.round(top + i * rh), base = Math.round(y + rh / 2 + 11);
                 const raw = res[s.key], cf = sae ? cfOf(s.key) : null, noAir = sae && G.isNum(raw) && cf === null;
-                const r = sae ? (noAir ? raw : Weather.correctTime(raw, cf, !!s.dist)) : raw;
+                // on a flat road (that setting): a split without its slope shows as measured, "No slope"
+                const fl = flatOn() && G.isNum(raw) ? flatOf(s.key, raw, sl[s.key], rolling ? null : timer.trapSpeed[s.key]) : raw, noSlope = fl === null;
+                const t0 = noSlope ? raw : fl, r = sae ? (noAir ? t0 : Weather.correctTime(t0, cf, !!s.dist)) : t0;
                 const b = bests()[bestKey(s.key, rolling)], dh = G.isNum(r) && downhill(sl[s.key]);
                 const outside = G.isNum(r) && limit() !== null && G.isNum(sl[s.key]) && Math.abs(sl[s.key]) > limit();
-                cv.text(s.label, 1004, base, 24, s.custom ? t.accent2 : t.dim, { font: 'bold', spacing: 0.5 });
+                cv.text(s.label, 1004, base, 24, s.custom ? t.accent2 : t.dim, { font: 'bold', spacing: 0.3 });
                 const ti = cols[0][1];
-                cv.text(secs(r), ti, base + 3, 34, G.isNum(r) ? (dh ? t.warn : noAir ? t.dim : t.text) : withAlpha(t.dim, 0.6), { align: 'right', font: 'num' });
+                cv.text(secs(r), ti, base + 3, 34, G.isNum(r) ? (dh ? t.warn : noAir || noSlope ? t.dim : t.text) : withAlpha(t.dim, 0.6), { align: 'right', font: 'num' });
                 cv.text('s', ti + 6, base + 3, 18, t.dim);
                 if (!rolling) {
                     const tv = sae && !noAir ? Weather.correctTrap(timer.trapSpeed[s.key], cf) : timer.trapSpeed[s.key];
@@ -558,11 +577,11 @@ mgu.run({
                 // (a slope outside the limit either way: the run isn't VALID; downhill: no best either)
                 if (G.isNum(r)) cv.text(ps, cols[n - 2][1], base, fit(cv, ps, room[n - 2], 20, lo), dh || outside ? t.warn : t.dim, lo);
                 let sub = b ? 'best ' + secs(b.s) : '--', subCol = t.dim;
-                if (dh) { sub = 'DOWNHILL'; subCol = t.warn; } else if (noAir) { sub = 'NO AIR DATA'; subCol = t.dim; } else if (G.isNum(r) && nb[s.key]) { sub = 'NEW BEST'; subCol = GO; } else if (G.isNum(r) && b) {
+                if (dh) { sub = 'Downhill'; subCol = t.warn; } else if (noSlope) { sub = 'No slope'; subCol = t.dim; } else if (noAir) { sub = 'No air data'; subCol = t.dim; } else if (G.isNum(r) && nb[s.key]) { sub = 'New best'; subCol = GO; } else if (G.isNum(r) && b) {
                     const d = r - b.s;
-                    if (Math.abs(d) < 0.005) { sub = 'BEST'; subCol = GO; } else { sub = (d > 0 ? '+' : '') + d.toFixed(2); subCol = d < 0 ? GO : t.dim; }
+                    if (Math.abs(d) < 0.005) { sub = 'Best'; subCol = GO; } else { sub = (d > 0 ? '+' : '') + d.toFixed(2); subCol = d < 0 ? GO : t.dim; }
                 }
-                const so = { align: 'right', font: G.isNum(r) ? 'bold' : 'label', spacing: G.isNum(r) ? 1 : 0 };
+                const so = { align: 'right', font: G.isNum(r) ? 'bold' : 'label', spacing: G.isNum(r) ? 0.3 : 0 };
                 cv.text(sub, 1556, base, fit(cv, sub, room[n - 1], 20, so), subCol, so);
                 if (i < rows.length - 1) cv.fillRect(1004, Math.round(y + rh), 552, 1, withAlpha(t.tick, 0.3));
             });
@@ -586,7 +605,7 @@ mgu.run({
 
         function drawBest(cv, t) {
             const ex = Math.max(0, (cv.extra || 0));
-            const sae = saeOn() ? ' (SAE)' : '';
+            const sae = modeTag();
             bestList(cv, t, 24, 764, (settings.get('rollout') ? 'Standing launch (rollout)' : 'Standing launch') + sae, standSplits(), false, ex);
             bestList(cv, t, 812, 764, 'Rolling start' + sae, rollWindows(), true, ex);
             G.button(cv, t, 1576 - 20 - 200, 54, 200, 40, clearArmed ? 'Yes, clear' : 'Reset best', act, { key: 'clear', color: clearArmed ? t.crit : null });
@@ -594,12 +613,12 @@ mgu.run({
 
         function drawHistory(cv, t) {
             const sh = G.panel(cv, t, 24, 44, 1552, 468, 'Recent runs'), ex = sh.y + sh.h - G.BOTTOM;
-            const ho = { font: 'bold', spacing: 1 };
-            cv.text('WHEN', 48, 112, 18, t.dim, ho);
-            cv.text('RUN', 230, 112, 18, t.dim, ho);
-            cv.text('SLOPE', 470, 112, 18, t.dim, Object.assign({ align: 'right' }, ho));
+            const ho = { font: 'bold', spacing: 0.3 };
+            cv.text('When', 48, 112, 18, t.dim, ho);
+            cv.text('Run', 230, 112, 18, t.dim, ho);
+            cv.text('Slope', 470, 112, 18, t.dim, Object.assign({ align: 'right' }, ho));
             const sae = saeOn();
-            cv.text(sae ? 'SPLITS (SAE)' : 'SPLITS', 640, 112, 18, t.dim, ho);
+            cv.text('Splits' + modeTag(), 640, 112, 18, t.dim, ho);
             const names = {}, order = [];
             standSplits().concat(Object.keys(D).map((k) => D[k]), rollWindows()).forEach((s) => { if (!names[s.key]) { names[s.key] = s.label; order.push(s.key); } });
             // two lines a run: the splits, then its details and air (older runs have none of these)
@@ -615,19 +634,22 @@ mgu.run({
                 // the run's own slope (newer runs), else its steepest descent
                 const worst = G.isNum(r.slopeAll) ? r.slopeAll : pcts.length ? Math.min.apply(null, pcts) : null;
                 cv.text(when(r.at), 48, y, 22, t.text);
-                const kind = roll2 ? 'ROLLING START' : r.rollout ? 'STANDING LAUNCH (rollout)' : 'STANDING LAUNCH';
+                const kind = roll2 ? 'Rolling start' : r.rollout ? 'Standing launch (rollout)' : 'Standing launch';
                 cv.text(kind, 230, y, fit(cv, kind, 165, 18, ho), roll2 ? t.accent2 : t.dim, ho);
                 const vd = r.valid === undefined ? null : r.valid;
                 cv.text(pctS(worst), 470, y, 20, downhill(worst) || (vd && vd.why === 'SLOPE') ? t.warn : t.dim, { align: 'right', font: 'label' });
                 // (the reason why not opens the second line: too long for this column in some languages)
-                if (vd) { const vt = vd.ok ? 'VALID RUN' : 'INVALID RUN'; cv.text(vt, 490, y, fit(cv, vt, 136, 18, ho), vd.ok ? GO : t.warn, ho); }
+                if (vd) { const vt = vd.ok ? 'Valid run' : 'Invalid run'; cv.text(vt, 490, y, fit(cv, vt, 136, 18, ho), vd.ok ? GO : t.warn, ho); }
                 // corrected to standard air (that mode): a run with its air; one without shows as measured, marked *
-                const tm = (k) => (sae && cf !== null ? Weather.correctTime(r.result[k], cf, isDist(k)) : r.result[k]);
+                // on a flat road (that setting): a split without its slope as measured, marked * too
+                const fl = (k) => (flatOn() ? flatOf(k, r.result[k], sl[k], r.trap && r.trap[k]) : r.result[k]);
+                const noFlat = flatOn() && keys.some((k) => fl(k) === null);
+                const tm = (k) => { const x = fl(k) === null ? r.result[k] : fl(k); return sae && cf !== null ? Weather.correctTime(x, cf, isDist(k)) : x; };
                 const tp = (k) => (sae && cf !== null ? Weather.correctTrap(r.trap[k], cf) : r.trap[k]);
-                const txt = keys.map((k) => names[k] + ' ' + secs(tm(k)) + (r.trap && G.isNum(r.trap[k]) && k !== 'ft60' ? ' @' + Math.round(V(tp(k))) : '')).join('   ') + (sae && cf === null ? '  *' : '');
-                cv.text(txt, 640, y, fit(cv, txt, 912, 22, {}), sae && cf === null ? t.dim : t.text);
+                const txt = keys.map((k) => names[k] + ' ' + secs(tm(k)) + (r.trap && G.isNum(r.trap[k]) && k !== 'ft60' ? ' @' + Math.round(V(tp(k))) : '')).join('   ') + ((sae && cf === null) || noFlat ? '  *' : '');
+                cv.text(txt, 640, y, fit(cv, txt, 912, 22, {}), (sae && cf === null) || noFlat ? t.dim : t.text);
                 const shiftTxt = (r.shifts || []).map((x) => (G.isNum(x.from) && G.isNum(x.to) ? x.from + '-' + x.to + ' ' : '') + (G.isNum(x.kmh) ? Math.round(V(x.kmh)) + ' ' + vU() : '')).filter(Boolean).join(', ');
-                const d2 = (vd && !vd.ok ? [[vd.why, '']] : []).concat(detailPieces(r.top, r.height, null), shiftTxt ? [['SHIFTS', shiftTxt]] : [], airPieces(r.air));
+                const d2 = (vd && !vd.ok ? [[vd.why, '']] : []).concat(detailPieces(r.top, r.height, null), shiftTxt ? [['Shifts', shiftTxt]] : [], airPieces(r.air));
                 pieces(cv, t, d2, 230, y + 26, 1322, 17, 'left');
                 if (i < runs.length - 1) cv.fillRect(48, y + 38, 1504, 1, withAlpha(t.tick, 0.25));
             });
@@ -653,7 +675,7 @@ mgu.run({
             // Reset run: the timers, and with them the last runs' verdict, air and details (and new-best marks: { raw, std })
             if (page < 2) {
                 timer.reset(); roll.reset(); peakG = 0; rollPeak = 0;
-                lastNewBest = { raw: {}, std: {} }; rollNewBest = { raw: {}, std: {} }; standSlope = {}; rollSlope = {};
+                lastNewBest = noBest(); rollNewBest = noBest(); standSlope = {}; rollSlope = {};
                 standRec = null; rollRec = null; rollAir = {}; liveShifts = null;
                 return render();
             }
@@ -662,7 +684,7 @@ mgu.run({
                 return actionLabel();
             }
             clearTimeout(clearArmed); clearArmed = null;
-            store.best = {}; store.bestStd = {}; store.runs = []; save();
+            store.best = {}; store.bestStd = {}; store.bestFlat = {}; store.bestFlatStd = {}; store.runs = []; save();
             log.info('best times cleared');
             actionLabel();
             return render();

@@ -52,6 +52,7 @@ Module._load = load;
         canvas: (w, h) => { const cv = new Recorder(w, h), text = cv.text.bind(cv); cv.text = (s, ...a) => { texts.push(String(s)); return text(s, ...a); }; return cv; },
         onTab() {}, hideButton() {}, loop(n, fps, fn) { render = fn; },
     });
+    let s0 = null;
     const screen = async () => { texts.length = 0; await render(); return texts.slice(); };
 
     // 1 g from 110 km/h: speed every 100 ms, accel every 20 ms (offset 10 ms); each one fires onSample
@@ -108,23 +109,62 @@ Module._load = load;
         });
     }
 
+    // flat road: a 1 g stop from 110 km/h on a 5 % uphill (the sensor reads 0.05 g standing), then 2 s standing
+    async function slopeStop(base, standG, moveAt) {
+        reset();
+        for (let t = 0; t < 1000; t += 100) { live.speed = 110; live.gLong = 0; sample(Object.assign({}, live), base + t); }
+        for (const [t, k] of ev) {
+            if (k === 's') live.speed = Math.max(0, 110 - A * t / 1000);
+            else live.gLong = live.speed > 0 ? -1 : standG;
+            sample(Object.assign({}, live), base + 1000 + t);
+        }
+        for (let t = 4020; t <= 6000; t += 20) {
+            if (moveAt && t >= moveAt) live.speed = 3;
+            live.gLong = standG; sample(Object.assign({}, live), base + 1000 + t);
+        }
+        return JSON.parse(fs.readFileSync(path.join(dataDir, 'brake_runs.json'), 'utf8'));
+    }
+    let saved = await slopeStop(60000, 0.05);
+    const up = saved.runs[0], ga = 9.80665 * Math.sin(Math.atan(0.05));
+    await check('flat road: the slope is read standing after the stop', () => assert.strictEqual(up.slope, 5));
+    await check('flat road: an uphill stop is longer on the flat', () => {
+        const f = up.flat['100-0'], w = (100 / 3.6) ** 2 / (2 * (9.80665 - ga));
+        assert(Math.abs(f.m - w) < 0.1, f.m.toFixed(2) + ' m (want ' + w.toFixed(2) + ' m)');
+        assert(f.s > up.result['100-0'].s);
+        assert.strictEqual(saved.bestFlat['100-0'].m, f.m);
+    });
+    vals.flat = true;
+    s0 = await screen();
+    await check('flat road: shown with its slope', () => {
+        assert(s0.includes('Flat road (slope +5.0 %)'), 'got ' + s0.filter((x) => /slope/i.test(x)).join(' | '));
+        assert(s0.includes(up.flat['100-0'].m.toFixed(1)), 'no flat distance on screen');
+    });
+    saved = await slopeStop(70000, 0, 4300);
+    await check('flat road: moving off before the reading: no slope', () => {
+        assert.strictEqual(saved.runs[0].slope, undefined);
+        assert.strictEqual(saved.bestFlat['100-0'].m, up.flat['100-0'].m);
+    });
+    s0 = await screen();
+    await check('flat road: no slope shown as measured', () => assert(s0.includes('No slope: shown as measured'), 'got ' + s0.filter((x) => /slope/i.test(x)).join(' | ')));
+    vals.flat = false;
+
     // arming: the screen asks for the speed the code arms at (60-0 mph: 60 mph + 3 km/h = 61.9 mph)
     vals.speedUnit = 'mph';
     reset();
     live.speed = 0; live.gLong = 0;
     sample(Object.assign({}, live), 10000);
     let s = await screen();
-    await check('mph: GET ABOVE shows the arming speed', () => assert(s.includes('GET ABOVE 62 MPH'), 'got ' + s.filter((x) => /ABOVE/.test(x)).join(' | ')));
+    await check('mph: GET ABOVE shows the arming speed', () => assert(s.includes('Get above 62 mph'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
     live.speed = 62 * MPH;
     sample(Object.assign({}, live), 10100);
     s = await screen();
-    await check('mph: 62 mph arms', () => assert(s.includes('BRAKE HARD'), 'got ' + s.filter((x) => /ABOVE|BRAKE/.test(x)).join(' | ')));
+    await check('mph: 62 mph arms', () => assert(s.includes('Brake hard'), 'got ' + s.filter((x) => /above|brake/i.test(x)).join(' | ')));
     vals.speedUnit = 'kmh';
     reset();
     live.speed = 0;
     sample(Object.assign({}, live), 20000);
     s = await screen();
-    await check('km/h: GET ABOVE 103 KM/H', () => assert(s.includes('GET ABOVE 103 KM/H'), 'got ' + s.filter((x) => /ABOVE/.test(x)).join(' | ')));
+    await check('km/h: GET ABOVE 103 KM/H', () => assert(s.includes('Get above 103 km/h'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
     console.log(failed ? failed + ' failed' : 'brake_test: all ok');
     process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

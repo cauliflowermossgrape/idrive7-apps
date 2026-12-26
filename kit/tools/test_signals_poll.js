@@ -35,6 +35,16 @@ const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } };
     await sleep(20); const at = gets;
     await sleep(150);
     ok(gets === at && shut === 1, 'shut down: no more reads (' + at + ' -> ' + gets + '), the proxy shut down (' + shut + ')');
+    // watching(): the app's watches on an interface, from the call until shut down (once) or failed
+    const n = () => signals.watching('de.test.Poll');
+    ok(n() === 0, 'none left after the shutdown (' + n() + ')');
+    const a = signals.watch('de.test.Poll', '1', {}), b = await signals.watch('de.test.Poll', '1', {});
+    ok(n() === 2, 'two watches, one counted while being set up (' + n() + ')');
+    await b.shutdown(); await b.shutdown();
+    ok(n() === 1, 'shut down twice: counted off once (' + n() + ')');
+    await (await a).shutdown();
+    await signals.watch('de.test.None', '1', {});
+    ok(n() === 0 && signals.watching('de.test.None') === 0, 'none left, a failed watch not counted');
     console.log('signals poll: ' + (fails ? fails + ' FAILED' : 'ok'));
     process.exit(fails ? 1 : 0);
 })().catch((e) => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });

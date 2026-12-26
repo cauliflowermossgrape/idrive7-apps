@@ -9,6 +9,8 @@
  *   0x22 F1 50      the same to all units at once (functional 0xDF): which units are there,
  *                   and their SGBD index (what BMW's diagnostic tools identify a unit by)
  *   0x01 / 0x09     OBD-II current data / vehicle information, one PID, to one unit
+ *   0x06            OBD-II on-board monitoring test results, one monitor id, to one unit (the engine unit's own
+ *                   misfire counts of this driving cycle, as M Vitals reads them: Live Data, #344)
  *   0x23 14 <a a a a> <n>   ReadMemoryByAddress: ONLY inside the memory the app listed when it made the link
  *                   (opts.memory, frozen then: at most MAX_MEMORY entries, each to one unit, either an exact read
  *                   { target, address, size } of 1 to MAX_MEMORY_BYTES bytes, or a range { target, from, length,
@@ -34,11 +36,13 @@
  *                                                // it didn't answer, undefined when cancelled before sending
  *   link.readMany(0x12, [0x4402, 0x586F])        // several identifiers in one request: 62 44 02 <data> 58 6F <data>
  *   new DidReader(link, { ecu: 0x12 })           // kit/dids.js works on top of it (physical())
+ *   link.via = (target, bytes, ms) => ...        // another way to the same units, asked first with what passed check():
+ *                                                // the reply, null (none), or undefined: not this one, the usual link
  *   link.cancel()                                // drop what is still queued (page left)
  */
 const { Diag, hex, NRC, ALL } = require('./diag');
 
-const READ = Object.freeze({ 0x22: 'ReadDataByIdentifier', 0x01: 'OBD current data', 0x09: 'OBD vehicle information' });
+const READ = Object.freeze({ 0x22: 'ReadDataByIdentifier', 0x01: 'OBD current data', 0x06: 'OBD monitoring test results', 0x09: 'OBD vehicle information' });
 const MAX_DIDS = 8;                   // identifiers in one 22 request
 const MAX_MEMORY = 12, MAX_MEMORY_BYTES = 8;  // the memory an app may list, and an exact read's size
 const MAX_RANGE = 0x1000, MAX_PIECE = 0x40;   // a listed range's size, and the most one read of it takes
@@ -112,6 +116,7 @@ class ReadOnlyDiag {
         this.stats = { sent: 0, replies: 0, missed: 0, silent: 0, blocked: 0, ms: 0, timed: 0 };
         this.chain = Promise.resolve();
         this.next = 0;                // the earliest time the next request may go
+        this.via = null;              // another way to the units (see the top)
         this.gen = 0;                 // cancel() counts it up: older queued requests are dropped
     }
 
@@ -121,6 +126,9 @@ class ReadOnlyDiag {
     get error() { return LINKS.get(this).error; }
     /** how often the transport said busy so far */
     get busy() { return LINKS.get(this).busy; }
+
+    /** the car locked and left, or the head unit off: nothing is sent (diag.js) */
+    get parked() { return LINKS.get(this).parked(); }
 
     /** Has this unit stopped answering? (skipped until wake()) */
     silent(target) { return (this.misses[target] || 0) >= this.silentAfter; }
@@ -137,7 +145,12 @@ class ReadOnlyDiag {
         return this.queue(async () => {
             this.stats.sent++;
             const t0 = Date.now();
-            const uds = await LINKS.get(this).physical(target, sid, d, timeoutMs || 1500, accept);
+            let uds;
+            if (this.via && !this.parked) {
+                uds = await this.via(target, [sid].concat(d), timeoutMs || 1500);
+                if (uds && accept && !accept(uds)) uds = undefined;
+            }
+            if (uds === undefined) uds = await LINKS.get(this).physical(target, sid, d, timeoutMs || 1500, accept);
             if (uds) { this.stats.ms += Date.now() - t0; this.stats.timed++; }
             if (!uds) {
                 this.stats.missed++;

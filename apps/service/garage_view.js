@@ -37,7 +37,7 @@ function fuel(cv, t, s) {
     if (p) {
         cv.roundRect(44, 200, 520, 186, 12, withAlpha(GO, 0.12));
         cv.strokeRoundRect(44, 200, 520, 186, 12, 2, withAlpha(GO, 0.8));
-        cv.text('REFUEL SEEN', 64, 230, 15, GO, { font: 'bold', spacing: 2 });
+        cv.text('Refuel seen', 64, 230, 15, GO, { font: 'bold', spacing: 0.3 });
         cv.text('+' + p.litres + ' l', 64, 284, 48, t.text, { font: 'num' });
         cv.text(p.before + ' l > ' + p.after + ' l, ' + ago(p.at, now) + (isNum(p.km) ? ', at ' + sp(p.km) + ' km' : ''), 220, 274, 17, t.dim);
         cv.text('Saved as ' + [s.brand && s.brand !== 'none' ? brandName(s.spec, s.brand) : '', s.octane > 0 ? s.octane + ' octane' : ''].filter(Boolean).concat(['refuel']).join(' ')
@@ -65,7 +65,7 @@ function fuel(cv, t, s) {
     });
     cv.fillRect(c.px, Math.round(c.Y(mean)), c.pw, 2, withAlpha(t.text, 0.6));
     cv.text('white line: average ' + mean.toFixed(1) + ' l/100 km', c.px + c.pw, 92, 15, t.text, { align: 'right' });
-    cv.text('PER STATION', 1240, 112, 14, t.dim, { font: 'bold', spacing: 1.5 });
+    cv.text('Per station', 1240, 112, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const bmax = Math.max.apply(null, brands.map((b) => b.avg));
     brands.slice(0, 6).forEach((b, i) => {
         const y = 128 + i * 52, w = Math.max(8, 200 * b.avg / bmax);
@@ -118,7 +118,7 @@ function milestones(cv, t, s) {
     G.readout(cv, t, 48, 96, { label: 'odometer', value: odo, text: isNum(odo) ? sp(odo) : null, unit: 'km', size: 44, labelSize: 14 });
     G.readout(cv, t, 420, 96, { label: 'pace', value: r.perDay, decimals: 0, unit: 'km a day', size: 44, labelSize: 14 });
     cv.text(r.nextAt ? sp(r.nextKm) + ' km around ' + date(r.nextAt) : isNum(r.nextKm) ? sp(r.nextKm) + ' km next' : 'waiting for the odometer', 800, 140, 22, t.text, { font: 'bold' });
-    cv.text('NEXT MILESTONE', 800, 112, 14, t.dim, { font: 'bold', spacing: 1.5 });
+    cv.text('Next milestone', 800, 112, 14, t.dim, { font: 'bold', spacing: 0.3 });
     const all = ms.map((m) => m.km).concat(isNum(r.nextKm) ? [r.nextKm] : []);
     if (all.length) {
         const lo = Math.min.apply(null, all) - STEP_KM / 2, hi = Math.max.apply(null, all) + STEP_KM / 2, x0 = 64, x1 = 1536, X = (k) => x0 + (x1 - x0) * (k - lo) / (hi - lo), y = 250;

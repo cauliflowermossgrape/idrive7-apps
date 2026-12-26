@@ -48,8 +48,16 @@ function field(data, f, enums) {
         if (f.t === 'str' || (f.t === 'txt' && printable)) return { value: String.fromCharCode.apply(null, b.filter((c) => c >= 0x20 && c < 0x7F)).trim(), raw: b };
         return { value: b.map(hexByte).join(' '), raw: b };
     }
-    if (data.length < f.at + n) return { why: 'reply too short' };
-    const b = data.slice(f.at, f.at + n);
+    // an OBD monitor's test results (service 06 / 22 F6xx): records of f.rec bytes, each starting with its test id; the
+    // value (2 bytes) of the record with test id f.tid, wherever it is in the reply
+    let at = f.at;
+    if (f.tid != null) {
+        at = -1;
+        for (let i = 0; i + 4 <= data.length; i += f.rec || 8) if (data[i] === f.tid) { at = i + 2; break; }
+        if (at < 0) return { why: 'no test result ' + hexByte(f.tid) };
+    }
+    if (data.length < at + n) return { why: 'reply too short' };
+    const b = data.slice(at, at + n);
     if (f.le) b.reverse();
     if (f.t === 'f32') {
         const v = Buffer.from(b).readFloatBE(0);
@@ -66,7 +74,7 @@ function field(data, f, enums) {
 }
 
 // the reply's header before the data: 62 <DID hi> <DID lo>, OBD 41 <PID> / 49 <PID>
-const HEAD = { 0x62: 3, 0x41: 2, 0x49: 2 };
+const HEAD = { 0x62: 3, 0x41: 2, 0x49: 2, 0x46: 2 };
 
 /** every field of an identifier from the unit's positive reply; null when it isn't one */
 function decode(entry, reply, enums) {
