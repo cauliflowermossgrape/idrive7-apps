@@ -56,6 +56,7 @@ const GO = '#2fd27a';
 // diagnostic addresses -> control unit (unknown ones show as "ECU 0x..")
 const { ECU } = require('./kit/ecus');
 const { qrLogSheet } = require('./kit/qrlog');
+const isIgnored = require('./ignored');      // faults BMW says to ignore (#362): marked, not hidden
 // Fault texts, first match wins:
 //  1. dtc_texts.js   this car's own coding tool export (kit/tools/dtc_texts.py; not in git)
 //  2. known_texts.js a few hand-written ones (in git)
@@ -484,7 +485,7 @@ mgu.run({
                 out.push('', ecuName(e.addr) + ' (0x' + hex(e.addr) + ')');
                 e.dtcs.forEach((f) => {
                     const desc = describe(e.addr, f.code);
-                    out.push(f.code + ' ' + statusInfo(f.status).label + (f.mem === 'info' ? ' INFO' : '') + (isNew(Object.assign({ addr: e.addr }, f)) ? ' NEW' : '') + (desc ? ' ' + desc : ''));
+                    out.push(f.code + ' ' + statusInfo(f.status).label + (f.mem === 'info' ? ' INFO' : '') + (isNew(Object.assign({ addr: e.addr }, f)) ? ' NEW' : '') + (isIgnored(f.code) ? ' (BMW: can be ignored)' : '') + (desc ? ' ' + desc : ''));
                 });
             });
             const c = diff();
@@ -684,8 +685,8 @@ mgu.run({
                 // the fault's text when known (cut to fit)
                 const desc = describe(d.addr, d.code);
                 const other = desc && desc.startsWith(OTHER);   // the marker is UI text, the rest is the fault's
-                const txt = desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '')
-                    + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '';
+                const txt = (isIgnored(d.code) ? translateUI('BMW: can be ignored. ') : '') + (desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '')
+                    + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '');
                 // Resolve diagnosis before layout; never reapply UI word substitution.
                 const diagnosticOptions = { literal: true };
                 if (txt) cv.text(fit(cv, txt, 22, 1552 - 680, diagnosticOptions), 680, y + 27, 22, t.dim, diagnosticOptions);
@@ -779,7 +780,8 @@ mgu.run({
             cv.text(d.code, 240, 92, 38, t.text, { font: 'bold', spacing: 0.3 });
             cv.text(fit(cv, ecuName(d.addr) + '  (0x' + hex(d.addr) + ')', 24, 560), 420, 90, 24, t.text);
             const desc = describe(d.addr, d.code);
-            const txt = desc ? (desc.startsWith(OTHER) ? translateUI(OTHER) + diagnosticText(desc.slice(OTHER.length)) : diagnosticText(desc)) : 'No text for this code in the database';
+            const txt = (isIgnored(d.code) ? translateUI('BMW: can be ignored. ') : '')
+                + (desc ? (desc.startsWith(OTHER) ? translateUI(OTHER) + diagnosticText(desc.slice(OTHER.length)) : diagnosticText(desc)) : 'No text for this code in the database');
             cv.text(fit(cv, txt, 21, 1000, { literal: true }), 48, 140, 21, t.dim, { literal: true });
             let bx = 1552;
             [{ label: 'Back', run: () => { detail = null; changed(); }, key: 'dback' },
