@@ -45,6 +45,7 @@ What the flap should do is `auto.js`; every command still goes through `controll
 | Setting | Default | |
 |---|---|---|
 | Hold Open / Close | On | the DME lets a tester's command go after ~20 s: On sends Open / Close again every 15 s, or every 5 s (so the flap opens again sooner after the engine starts on its own strategy, issue #342) (armed only); Off lets the car take over |
+| Open after every start | Off | the flap opens by itself after every start and is held, without opening the app (issue #364; armed, with Hold on). Open, Close or OEM pressed later counts until the next start. Drive mode, when chosen, is followed instead; MHD's flap keeps its own setting. The app starts with the car for this and stays idle, sending nothing, while it is off |
 | Close: hand back above | 4,000 rpm | 2,500 – 5,500 rpm or Never: Close is paused (OEM sent, the DME opens the flap as it needs) while the live engine speed is above it, and resumed 500 rpm below it. Open and OEM are never paused |
 
 **No engine speed** (armed, a Close limit set, no live engine speed for 5 s): a manual Close

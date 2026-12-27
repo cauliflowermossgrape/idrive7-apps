@@ -20,6 +20,9 @@
  *             Disarmed (simulated) or limit "Never": no rpm check at all.
  *   hold      the DME lets a tester's command go after ~20 s, so OPEN / CLOSED is sent again every 15 s (setting
  *             "hold" on), or every 5 s ("fast", #342: open again sooner after the engine starts on its own strategy).
+ *   start     setting "openAtStart" (#364, off by default): Open once after every start, when the ignition comes on
+ *             (or the app starts with it on) and the engine unit is found; then held as a pressed Open. A button
+ *             pressed later counts until the next start. Not with DRIVE MODE (it has its own), hold off or MHD's flap.
  *   toggle    the steering wheel's shortcut (cancel_hold.js, #342): Open, and back to what was chosen before.
  *
  * Disarmed: the controller simulates (nothing reaches the car); auto only follows along, no repeats.
@@ -70,6 +73,7 @@ const FAST_HOLD_MS = 5000;
 class AutoFlap {
     /**
      * o.controller  Engine Config's Controller (setMode, armedSetting)
+     * o.ignitionOff() the car said its ignition is off (state under 7; not known: false); o.ready() false: nothing sent now
      * o.get(key)    settings; o.rpm() live engine speed or null; o.ignitionOn() the car's state 7 and up; o.log; o.holdMs (15000); o.onChange()
      */
     constructor(o) {
@@ -78,6 +82,8 @@ class AutoFlap {
         this.set = o.set || (() => {});
         this.rpm = o.rpm || (() => null);
         this.ignitionOn = o.ignitionOn || (() => false);
+        this.ignitionOff = o.ignitionOff || (() => false);
+        this.ready = o.ready || (() => true);
         this.log = o.log;
         this._holdMs = o.holdMs || 15000;
         this._before = null;          // what the steering wheel's shortcut goes back to
@@ -92,6 +98,7 @@ class AutoFlap {
         this._q = Promise.resolve();
         this._link = this.linkOn ? 'on' : 'off';
         this.rpmLost = false; // latched after manual CLOSE loses its RPM signal
+        this._startDue = true;        // a start not opened for yet (openAtStart)
         this._mhd = false;            // MHD's flap at the last dmeRead()
     }
 
@@ -111,6 +118,7 @@ class AutoFlap {
 
     /** a button: 'OPEN' | 'CLOSED' | 'OEM' (manual, stops following the driving mode) or 'DRIVE' (follow it) */
     press(mode) {
+        this._startDue = false;       // the driver chose: that counts until the next start
         if (mode === 'DRIVE') {
             if (!this.linkOn) { this._link = 'on'; this.set('driveLink', 'on'); }
             this.desired = flapFor(this.drive) || 'OEM'; this.source = 'drive';
@@ -187,8 +195,26 @@ class AutoFlap {
     /** armed, a limit set, and no live engine speed: the guard can't see, so Close is not held */
     _blind() { return !!(this.armed && this.limit && this.rpm() === null); }
 
-    /** a few times a second: the Close rpm guard and the no-rpm fail-safe */
+    get openAtStart() { return this.get('openAtStart') === 'on' && this.armed && this.holdOn && !this.linkOn; }
+
+    /** openAtStart (#364): Open once per start, as soon as the ignition is on and the engine unit is there */
+    _start() {
+        if (this.ignitionOff()) { this._startDue = true; return null; }
+        if (!this._startDue || !this.openAtStart || !this.ready()) return null;
+        const r = this.rpm();
+        if (!this.ignitionOn() && !(r !== null && r > HOLD_MIN_RPM)) return null;
+        if (!this.c.real || this.c.blocked || (this.c.state && this.c.state.busy)) return null;    // not found yet: looked for again (rescan.js)
+        this._startDue = false;
+        this.desired = 'OPEN'; this.source = 'start';
+        this.rpmLost = this.paused = false; this.why = null;
+        this.log.info('open after start: flap OPEN');
+        return this.apply(true);      // (refused or no answer: the hold asks again)
+    }
+
+    /** a few times a second: Open after a start, the Close rpm guard and the no-rpm fail-safe */
     tick() {
+        const started = this._start();
+        if (started) return started;
         // manual CLOSE without a live engine speed (armed, a limit set): OEM, latched until CLOSE is pressed again,
         // even if the engine speed returns
         if (this.source === 'press' && this.desired === 'CLOSED' && this._blind()) {

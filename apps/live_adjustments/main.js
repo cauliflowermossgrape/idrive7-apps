@@ -16,7 +16,8 @@
  * settings). On top (auto.js): Hold (Open / Close sent again every 15 s, the DME lets a tester's
  * command go after ~20 s) and "Close: hand back above" (Close paused above that engine speed, and
  * without a live engine speed). The command leaves the app only on a button press or, with Drive
- * mode chosen, on a driving mode change; opening the app sends nothing.
+ * mode chosen, on a driving mode change; opening the app sends nothing. Or, with "Open after every start" on (#364,
+ * off by default), once after every start: the app starts with the car for that, and stays idle while it is off.
  * Control goes through a per-DME adapter over the car's own diagnostic link
  * (kit/diag.js, reused). With "Control source = Simulated" (the default) or when no
  * validated+armed adapter matches the car, it runs fully simulated and touches
@@ -58,8 +59,31 @@ function targetAngle(v) {
     return 0.5;
 }
 
-mgu.run({
-    async start(ctx) {
+/**
+ * Started with the car (app.json "autostart", #364): everything runs at once with "Open after every start" on and the
+ * flap armed. Otherwise idle, nothing watched, asked or sent, until the page is first shown or the setting is switched on.
+ */
+async function lazyStart(ctx) {
+    const { ui, settings, log } = ctx;
+    const wanted = () => settings.get('arm') === 'on' && settings.get('openAtStart') === 'on';
+    const atBoot = ctx.app && String(ctx.app.startReason) === 'AUTOSTART';
+    if (!atBoot || wanted() || (ui.isVisible && ui.isVisible('MAIN'))) return runEngineConfig(ctx);
+    log.info('started with the car, Open after every start off: idle until opened');
+    let done = false;
+    const go = (why) => {
+        if (done) return;
+        done = true;
+        log.info('starting now (' + why + ')');
+        runEngineConfig(ctx).catch((e) => log.error('start: ' + (e && e.stack || e)));
+    };
+    if (ui.onVisible) ui.onVisible((name, on) => { if (name === 'MAIN' && on) go('opened'); });
+    settings.onChange(() => { if (wanted()) go('Open after every start on'); });
+}
+
+mgu.run({ start: lazyStart });
+
+async function runEngineConfig(ctx) {
+    {
         const { ui, settings, log } = ctx;
         const controller = new Controller(ctx);
         // engine speed for Max Cooling's rpm threshold: live values only, never the demo drive
@@ -72,6 +96,7 @@ mgu.run({
         let page = 'Exhaust Flap';          // by name: the tune's tabs come and go with the setting
         let loop = null;
         let nextRead = 0;
+        let panicked = false;               // Stop all is on
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
         // the Close rpm guard's engine speed: live and fresh only, never the demo drive
         const rpm = () => {
@@ -81,7 +106,9 @@ mgu.run({
         };
         // what the flap should do (the buttons, Drive mode, hold, the rpm guard): every command goes through the controller
         const auto = new AutoFlap({ controller, get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), rpm, log, onChange: () => repaint(),
-            ignitionOn: () => { const d = car.data(); return !d.demo && d.condition >= 7; } });
+            ignitionOn: () => { const d = car.data(); return !d.demo && d.condition >= 7; },
+            ignitionOff: () => { const d = car.data(); return !d.demo && d.conditionKnown !== false && d.condition < 7; },
+            ready: () => !panicked });
 
         const repick = controller.repick.bind(controller);
         controller.repick = async () => { const state = await repick(); await auto.dmeRead(state.confirmed); return state; };
@@ -90,7 +117,6 @@ mgu.run({
         // the on-canvas buttons the kit draws when the app owns the screen)
         // Stop all (kit/panic.js) from any app: the flap handed back to the DME (the OEM press, as the button), and no
         // flap, tune or xDrive request goes out until it ends (the tune and xDrive have no hand-back of their own)
-        let panicked = false;
         const setMode = controller.setMode.bind(controller);
         controller.setMode = (mode) => (panicked && mode !== 'OEM' ? Promise.resolve(controller.state) : setMode(mode));
         if (ctx.onPanic) {
@@ -221,5 +247,5 @@ mgu.run({
         // the BDC is read for the Cancel key only now: the page is up and the units identified (one diagnostic link)
         setTimeout(() => hold.start(), 3000);
         log.info('exhaust_control ready (source=' + controller.source + ', adapter=' + controller.adapter.name + ')');
-    },
-});
+    }
+}
