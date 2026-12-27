@@ -110,10 +110,15 @@ const Mg1ElAgk = {
                 if (!(r && r.ok) && u.ger) {
                     const first = r;
                     r = await to(GER[kind]); how = ' (controlled flap)'; u.viaGer = !!(r && r.ok);
-                    // both refused (#170: an S58 said "out of range" for 611E, hiding 60FD's answer): name both
-                    if (!u.viaGer && u.el && first) r = { ok: false, reason: '60FD ' + (first.reason || 'rejected') + ', 611E ' + ((r && r.reason) || 'rejected') };
+                    // both refused (#170): 60FD's answer alone when the DME doesn't have 611E (an S58: "out of range"), else both
+                    if (!u.viaGer && u.el && first) {
+                        r = r && NOT_KNOWN.indexOf(r.nrc) >= 0 ? first
+                            : { ok: false, reason: '60FD ' + (first.reason || 'rejected') + ', 611E ' + ((r && r.reason) || 'rejected') };
+                    }
                 }
             }
+            // NRC 22: the DME has the command, but not now (the hold asks again)
+            if (r && !r.ok && r.nrc === 0x22) r = { ok: false, reason: 'the engine refuses it right now (' + r.reason + ')' };
             any = any || !!(r && r.ok);
             out.push((units.length > 1 ? hex2(u.addr) + ': ' : '') + (r && r.ok ? 'accepted' + how : (r && r.reason) || 'rejected'));
         }

@@ -125,7 +125,7 @@ ok(Math.round(mr.perDay) === 50 && mr.nextKm === 30000, 'garage: pace 50 km a da
 const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.CDS';
 (async () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    ok(spec.autostart === true && spec.config.battery.v12[0].did === 'F442' && !spec.settings.some((s) => s.key === 'parkMin'), 'app.json: autostart, eDrive\'s 12 V candidates, no parking timer');
+    ok(!spec.autostart && spec.config.battery.v12[0].did === 'F442' && !spec.settings.some((s) => s.key === 'parkMin'), 'app.json: starts when opened, eDrive\'s 12 V candidates, no parking timer');
     const setting = (k) => spec.settings.find((q) => q.key === k);
     ok(setting('fuelBrand').default === 'none' && setting('fuelBrand').options.length <= 4 && !/OMV|NIS|MOL|Lukoil|Shell/.test(JSON.stringify(setting('fuelBrand'))) && setting('octane').default === 0,
         'app.json: no station brand and no octane by default, a short neutral station list');

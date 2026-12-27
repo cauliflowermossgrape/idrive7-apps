@@ -305,6 +305,20 @@ async function controllerTests() {
         const o = { vitals: true, vitalsOnlyAfterStart: true }; const x = await controller(o); o.started = true;
         await x.ctl.setMode('OPEN'); const v = x.ctl.view(); assert.strictEqual(v.accepted, true); assert.strictEqual(shown(v), 'OPEN');
     });
+    await t('flap refused: "not now" said as such, 611E named only by a DME that has it', async () => {
+        const { Mg1ElAgk } = require(path.join(APP, 'real_adapters.js'));
+        const no = (nrc, reason) => ({ ok: false, nrc: nrc, reason: reason });
+        const say = async (el, ger) => {
+            const a = Object.assign(Object.create(Mg1ElAgk), { armed: true });
+            const r = await a.closed({ dme: 0x12, flapUnits: [{ addr: 0x12, el: true, ger: true }], sendToDme: async (sid, d) => (d[0] === 0x60 ? el : ger) });
+            assert.strictEqual(r.accepted, false); return r.detail;
+        };
+        const now = no(0x22, 'conditions not correct'), range = no(0x31, 'out of range');
+        assert.strictEqual(await say(now, range), 'the engine refuses it right now (conditions not correct)');
+        assert.strictEqual(await say(range, range), 'out of range');
+        assert.strictEqual(await say(range, now), '60FD out of range, 611E conditions not correct');
+        assert.strictEqual(await say(now, no(0x33, 'locked')), '60FD conditions not correct, 611E locked');
+    });
     await t('controller: OEM pressed during an Open in flight is queued and sent after', async () => {
         const x = await controller({ slow: 150 }); const p = x.ctl.setMode('OPEN'); await sleep(20); await x.ctl.setMode('OEM'); await p; await sleep(400);
         assert.deepStrictEqual(x.f2(), ['2f 60 fd 03 03 e8', '2f 60 fd 00']); assert.strictEqual(x.ctl.view().requested, 'OEM');

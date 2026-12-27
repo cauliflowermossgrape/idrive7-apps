@@ -18,6 +18,10 @@ says it is a V8, then `0x13` is probed). BMW's SGBD takes the same `60FD` values
 (`GER_EL_AGK`): `2F 611E 03 <% x 81.92>` (open 100 %, closed 0 %), `2F 611E 00` hands it back.
 Not yet tried on a V8 (#214).
 
+A DME that answers `conditions not correct` (NRC `22`) has the command but does not take it at that
+moment: the tab says the engine refuses it right now, and *Hold* asks again. The controlled flap's
+refusal is named only by a DME that has it.
+
 The tab shows the rear silencer (`muffler_img.js`: the picture as ~16k cells on the device
 pixel grid, drawn once into a cached layer; the software renderer gets it as pixels) with the
 flap's butterfly turning in the right tailpipe, and four buttons:

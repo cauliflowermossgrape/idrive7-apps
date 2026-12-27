@@ -386,6 +386,7 @@ mgu.run({
          * 7E, 7F, 31, 33): asked again in the extended session (10 03), then back to the default one (10 01).
          * Resolves with { ok, why } (why: the refusal, for the page and the log).
          */
+        const DRIVING = 'stop the car first'; // 7F 14 88: the unit clears nothing at this speed
         const RETRY_NRC = [0x22, 0x31, 0x33, 0x7E, 0x7F];
         async function clearUnit(addr) {
             const ask = () => diag.physical(addr, 0x14, [0xFF, 0xFF, 0xFF], 8000, (u) => u[0] === 0x54 || (u[0] === 0x7F && u[1] === 0x14));
@@ -402,7 +403,7 @@ mgu.run({
                 log.info('clear ' + hex(addr) + ': refused (' + (NRC[first[2]] || hex(first[2])) + ') - extended session: ' + (ext ? (ext[0] === 0x50 ? 'yes' : 'refused') : 'no answer') + ', then ' + (r[0] === 0x54 ? 'cleared' : 'still refused'));
             }
             if (r && r[0] === 0x54) return { ok: true };
-            const why = !r ? 'no answer' : r[0] === 0x7F ? (r[2] === 0x22 ? 'refused now (engine on? ignition only)' : NRC[r[2]] || 'NRC ' + hex(r[2])) : 'reply ' + r.map((x) => hex(x)).join('');
+            const why = !r ? 'no answer' : r[0] === 0x7F ? (r[2] === 0x22 ? 'refused now (engine on? ignition only)' : r[2] === 0x88 ? DRIVING : NRC[r[2]] || 'NRC ' + hex(r[2])) : 'reply ' + r.map((x) => hex(x)).join('');
             log.warn('clear ' + hex(addr) + ': ' + why);
             return { ok: false, why };
         }
@@ -422,7 +423,7 @@ mgu.run({
             busy = true; phase = 'clearing'; changed();
             await getDiag();
             let ok = 0;
-            const failed = [], cleared = [];
+            const failed = [], cleared = [], driving = [];
             // first to every unit at once (functional, as the workshop tester clears): the engine, e-motor and brake
             // units refuse the physical request (7F 14 22) with the engine off but take this one
             let all = new Map();
@@ -438,9 +439,10 @@ mgu.run({
                 if (scan.demo) { await new Promise((r) => setTimeout(r, 400)); ok++; cleared.push(e.addr); continue; }
                 try {
                     const res = await clearUnit(e.addr);
-                    if (res.ok) { ok++; cleared.push(e.addr); } else failed.push(ecuName(e.addr) + ': ' + res.why);
+                    if (res.ok) { ok++; cleared.push(e.addr); } else if (res.why === DRIVING) driving.push(ecuName(e.addr)); else failed.push(ecuName(e.addr) + ': ' + res.why);
                 } catch (err) { log.warn('clear ' + hex(e.addr) + ': ' + err); failed.push(ecuName(e.addr) + ': ' + (err.message || err)); }
             }
+            if (driving.length) failed.unshift(DRIVING + ': ' + driving.join(', '));
             log.info('cleared ' + ok + '/' + targets.length + (failed.length ? ' - not: ' + failed.join('; ') : ''));
             if (scan.demo) DEMO.ecus.forEach((e) => { e.dtcs = e.dtcs.filter((d) => d.mem !== 'fault' || (d.status & 1)); });
             busy = false;
