@@ -144,6 +144,7 @@ class Strobe extends EventEmitter {
         this.running = null; this.note = null; this.noteType = 'dim'; this._stop = false;
         this.hold = o.hold || null;              // hold(on) -> Promise: the app's other writes to the body controller
         this._starting = false;
+        this.driving = o.driving || (() => false);      // the car switched on (engine or ready to drive)
     }
 
     /** fn() run with the app's other writes to the body controller held (hold), let go when it has ended. */
@@ -252,7 +253,7 @@ class Strobe extends EventEmitter {
         if (this._finding) return this._finding;
         this.kind = null; this.sides = []; this.mask = null;
         this.unanswered = false;                 // the body controller gave no answer at either address
-        this.fnAt = null; this.only = null; this.unverified = null; this.fitted = null; this._each = null;
+        this.fnAt = null; this.only = null; this.unverified = null; this.headNext = null; this.fitted = null; this._each = null;
         this.headKind = null; this.headSides = [];
         this._finding = this._find();
         try { return await this._finding; } finally { this._finding = null; }
@@ -458,9 +459,26 @@ class Strobe extends EventEmitter {
         if (this._looked) return;
         this._looked = true;
         const seen = [], say = (r) => (!r ? 'none' : r[0] === 0x62 ? r.length + ' bytes' : hex(r.slice(0, 3)));
-        for (const kind of ['flm', 'fle', 'flm2']) for (const a of SIDES) seen.push(kind + '@' + hex([a]) + ' ' + say(await this._ask(a, 0x22, HEAD[kind].read, 1500)));
+        let head = null;
+        for (const kind of ['flm', 'fle', 'flm2']) {
+            const pair = [];
+            for (const a of SIDES) { const r = await this._ask(a, 0x22, HEAD[kind].read, 1500); pair.push(r); seen.push(kind + '@' + hex([a]) + ' ' + say(r)); }
+            if (!head && pair.every((r) => headReply(r, HEAD[kind]))) head = kind;
+        }
         for (const kind of ['bdc', 'g05']) seen.push(kind + ' ' + say(await this._ask(BDC, 0x22, KINDS[kind].status, 1500)));
         this.log.info('strobe: other ways to the lamps: ' + seen.join(', '));
+        this.headNext = head;
+    }
+
+    /**
+     * The body controller refused every one of its lights with the car switched on (o.driving), and the headlight units
+     * answer (#341: a F44, its FLM02 headlights): theirs from now on, until the app starts again. True: changed over.
+     */
+    _toHead() {
+        if (!this.headNext || !this.driving()) return false;
+        this.kind = this.headNext; this.sides = SIDES; this.mask = null; this.fitted = null; this._each = null; this.headNext = null;
+        this.log.info('strobe: the body controller refuses all its lights: ' + this.head.name + ' from now' + (this.high ? '' : ', high beam channels to learn'));
+        return true;
     }
 
     /** Flash the functions in seq round and round until stop, ms, a refusal or allowed() saying no. */
@@ -499,10 +517,12 @@ class Strobe extends EventEmitter {
             for (const name of Object.keys(used)) await this._fn(name, 0);
             await this._ask(this.fnAt, 0x10, [0x01]);
             if (!lit && !this.only && Object.keys(refused).length) { this._say(end[0], end[1]); await this._otherWays(); }
+            const over = !lit && what === 'Light show' && !this.only && SHOW_ORDER.every((n) => refused[n]) && this._toHead();
             this.running = null;
             if (lit > 0) this._rest(t0);
             this.log.info('strobe: ' + (end ? end[0] : 'ended') + ' after ' + lit + ' flashes');
-            this._say(end ? end[0] : what + ' stopped', end ? end[1] : 'dim');
+            if (over) this._say('The car refuses its own light functions. Strobe now uses the headlights' + (this.high ? '' : ': press Learn first'), 'warn');
+            else this._say(end ? end[0] : what + ' stopped', end ? end[1] : 'dim');
         }
     }
 

@@ -41,8 +41,12 @@ const dim = (hex, k) => [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i 
 const IDLE = { grey: dim(GREY, IDLE_DIM), white: dim('#f2f4f7', IDLE_DIM) };
 const WIDTHS = { close: 100, normal: SW, wide: 180 };
 // what goes between the arrows (setting hudIndMiddle, #323): Auto Hold, the time, a snowflake at FROST_C and colder, nothing
-const MIDDLES = { hold: 1, clock: 1, clocktemp: 1, frost: 1, off: 1 };
-const hasClock = (m) => m === 'clock' || m === 'clocktemp', needsOutside = (m) => m === 'frost' || m === 'clocktemp';
+const MIDDLES = { hold: 1, clock: 1, clocktemp: 1, clockunder: 1, frost: 1, off: 1 };
+// (clocktemp: the outside temperature beside the time, clockunder: below it)
+const hasTemp = (m) => m === 'clocktemp' || m === 'clockunder', hasClock = (m) => m === 'clock' || hasTemp(m), needsOutside = (m) => m === 'frost' || hasTemp(m);
+// the time's size (setting hudIndClockSize): alone or beside the temperature, over it, the temperature below it; room: the
+// strip's extra width, for the time and for the temperature beside it
+const CLOCK_SIZES = { small: { one: 18, top: 16, under: 11, room: 0, roomT: 0 }, normal: { one: 22, top: 18, under: 12, room: 0, roomT: 0 }, large: { one: 26, top: 21, under: 13, room: 10, roomT: 8 } };
 // the time needs this much more room between the arrows than the Auto Hold ring (a 24 h time is about 47 px wide,
 // the ring 23): the same space either side of it as the ring has with each gap (#323)
 const CLOCK_W = 26;
@@ -62,11 +66,12 @@ function styleOf(settings) {
     const g = (k) => (settings ? settings.get(k) : undefined), num = (k, lo, hi, def) => { const n = Number(g(k)); return isFinite(n) && g(k) !== undefined && g(k) !== null && g(k) !== '' ? Math.max(lo, Math.min(hi, n)) : def; };
     const gap = pick(g('hudIndGap'), WIDTHS, 'normal');
     const middle = pick(g('hudIndMiddle'), MIDDLES, 'hold');
+    const clockSize = pick(g('hudIndClockSize'), CLOCK_SIZES, 'normal');
     // (the blind spot bars: on a car that has sent its lane change warning, unless switched off)
     const blind = g('hudBlindSeen') === true && g('hudIndBlind') !== false;
     return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, middle: middle,
         fahrenheit: g('hudTempUnit') === 'f', clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'),
-        blind: blind, w: WIDTHS[gap] + (hasClock(middle) ? CLOCK_W : 0) + (middle === 'clocktemp' ? TEMP_W : 0) + (blind ? 2 * BLIND_PAD : 0),
+        clockSize: clockSize, blind: blind, w: WIDTHS[gap] + (hasClock(middle) ? CLOCK_W + CLOCK_SIZES[clockSize].room : 0) + (middle === 'clocktemp' ? TEMP_W + CLOCK_SIZES[clockSize].roomT : 0) + (blind ? 2 * BLIND_PAD : 0),
         size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0), shift: num('hudIndShift', -300, 300, 0) };
 }
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
@@ -434,7 +439,7 @@ function viewOf(ind, t, st, env) {
     const clock = hasClock(mid) ? clockOf(env && env.wall ? env.wall : t, st && st.clock12) : null;
     const out = env && env.outside, frost = mid === 'frost' && typeof out === 'number' && isFinite(out) && out <= FROST_C;
     // (not known yet: the time alone)
-    const temp = mid === 'clocktemp' && typeof out === 'number' && isFinite(out) ? (Math.round(st.fahrenheit ? out * 9 / 5 + 32 : out) + 0) + '\u00b0' : null;
+    const temp = hasTemp(mid) && typeof out === 'number' && isFinite(out) ? (Math.round(st.fahrenheit ? out * 9 / 5 + 32 : out) + 0) + '\u00b0' : null;
     if (!turn && !hold && !clock && !frost && !blindL && !blindR) return null;
     // the signal's beat (start: fitted, or the car's period known, halved on the failed-bulb beat); st.shift: the blink
     // that much earlier (ms; the HUD shows a little after the cluster: hudIndShift, set by eye); a flash no edge
@@ -518,12 +523,18 @@ function draw(cv, w, st) {
     }
     if (w.clock) {
         const cc = CLOCK_COLOURS[st.clockColour || 'white'] || col, f = { font: 'bold', literal: true };
-        if (w.temp && cv.textWidth) {
+        const z = CLOCK_SIZES[st.clockSize] || CLOCK_SIZES.normal, base = cy + Math.round(z.one * 0.36);
+        if (w.temp && st.middle === 'clockunder') {
+            // two lines, the time on top
+            const mid = Object.assign({ align: 'center' }, f), top = Math.round(z.top * 0.73);
+            cv.text(w.clock, W / 2, top + 2, z.top, cc, mid);
+            cv.text(w.temp, W / 2, SH - 2, z.under, w.cold ? ICE : cc, mid);
+        } else if (w.temp && cv.textWidth) {
             // the pair centred as one; the temperature icy at FROST_C and colder
-            const a = cv.textWidth(w.clock, 22, f), x = (W - a - TEMP_GAP - cv.textWidth(w.temp, 22, f)) / 2;
-            cv.text(w.clock, x, cy + 8, 22, cc, f);
-            cv.text(w.temp, x + a + TEMP_GAP, cy + 8, 22, w.cold ? ICE : cc, f);
-        } else cv.text(w.clock, W / 2, cy + 8, 22, cc, Object.assign({ align: 'center' }, f));
+            const a = cv.textWidth(w.clock, z.one, f), x = (W - a - TEMP_GAP - cv.textWidth(w.temp, z.one, f)) / 2;
+            cv.text(w.clock, x, base, z.one, cc, f);
+            cv.text(w.temp, x + a + TEMP_GAP, base, z.one, w.cold ? ICE : cc, f);
+        } else cv.text(w.clock, W / 2, base, z.one, cc, Object.assign({ align: 'center' }, f));
     }
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }

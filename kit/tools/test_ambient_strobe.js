@@ -95,7 +95,7 @@ function make(car, o) {
     const clock = { t: 0 };
     const diag = fakeCar(car, o, clock);
     const s = new Strobe({ diag, log, channels: o && o.channels, allowed: (o && o.allowed) || (() => null), now: () => clock.t,
-        sleep: (ms) => new Promise((r) => { clock.t += Math.max(ms, 1); setImmediate(r); }) });
+        sleep: (ms) => new Promise((r) => { clock.t += Math.max(ms, 1); setImmediate(r); }), driving: o && o.driving });
     s._clock = clock;
     return { s, diag };
 }
@@ -210,6 +210,22 @@ const writes = (diag, a) => diag.sent.filter((x) => x.indexOf(hex([a]) + ' 31 01
         ok(/refused \(NRC 22\)/.test(s.note) && s.running === null && after.length === 8 && after.every((x) => / 22 /.test(x)), 'every flash refused: the session dropped, then only reads (' + after.length + ')');
         diag.sent.length = 0; await s.start({});
         ok(diag.sent[diag.sent.length - 1] === '40 10 01', 'the other ways are looked at once');
+    }
+    // and with headlight units that answer (#341, a F44): the strobe goes to them once the light show was refused altogether
+    for (const [driving, one, want] of [[true, false, 'flm'], [false, false, 'fn'], [true, true, 'fn']]) {
+        const { s } = make('fnflm', { refuseFn: one ? (d) => d[3] !== 9 : () => true, driving: () => driving });
+        await s.find();
+        await s.start({});
+        ok(s.kind === 'fn', 'the high beam alone refused: no change of ways');
+        s._clock.t += 1e6;
+        await s.show({});
+        ok(s.kind === want && s.running === null, 'every light refused, ' + (driving ? 'switched on' : 'not switched on') + (one ? ', one light taken' : '') + ': ' + s.kind + ' (' + s.note + ')');
+        if (want === 'flm') {
+            ok(/Strobe now uses the headlights/.test(s.note), 'and it says so');
+            s._clock.t += 1e6;
+            const r = s.start({ lights: 'high', pattern: 'both' }); setTimeout(() => s.stop(), 50); await r;
+            ok(!/refused|not started/.test(s.note), 'the headlights then flash (' + s.note + ')');
+        }
     }
     {
         const { s, diag } = make('fn');

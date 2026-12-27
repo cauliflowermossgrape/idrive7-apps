@@ -322,7 +322,7 @@ const PROFILE_KEYS = ['hudStyle', 'hudPalette', 'hudGearFont', 'hudLabels', 'hud
     // the readouts in a place of their own (#325, 2026-12-18): on or not, their size and place
     'hudRoApart', 'hudRoSize', 'hudRoX', 'hudRoY',
     // the indicators strip, shown or not and its look (#323, 2026-12-16: Comfort's own, as the rest of a setup)
-    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndIdle', 'hudIndGap', 'hudIndBlind', 'hudIndSize', 'hudIndX', 'hudIndY',
+    'hudIndicators', 'hudIndMiddle', 'hudIndColour', 'hudIndClockColour', 'hudIndClockSize', 'hudIndIdle', 'hudIndGap', 'hudIndBlind', 'hudIndSize', 'hudIndX', 'hudIndY',
     // the directions' corner (and the tyre widget there), each setup's own (#325, 2026-12-19)
     'hudNavX', 'hudNavY', 'hudNavSize'];
 /*

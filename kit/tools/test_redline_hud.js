@@ -498,6 +498,24 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
             ok(lo > 32 && hi < sx.w - 33 && Math.abs(lo + hi - sx.w) <= 4, 'Time and temperature, gap ' + gp + ': centred, clear of the arrows (' + lo + '..' + hi + ' of ' + sx.w + ')');
         });
     }
+    // the temperature below the time, and their size (#323, shakhid)
+    {
+        const box = (o, out) => {
+            const m = o.m || 'clockunder', sx = mid(m, o), c = new Canvas(sx.w, HS.SH); HS.draw(c, HS.viewOf(null, t1405, sx, { outside: out }), sx);
+            const rows = []; let lo = sx.w, hi = 0;
+            for (let y = 0; y < HS.SH; y++) { let n = 0; for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { n++; lo = Math.min(lo, x); hi = Math.max(hi, x); } rows.push(n); }
+            const first = rows.findIndex((n) => n), last = HS.SH - 1 - rows.slice().reverse().findIndex((n) => n);
+            return { lo, hi, w: sx.w, first, last, gaps: rows.slice(first, last).filter((n) => !n).length };
+        };
+        ['small', 'normal', 'large'].forEach((z) => ['close', 'wide'].forEach((gp) => {
+            const b = box({ hudIndClockSize: z, hudIndGap: gp }, -12);
+            ok(b.lo > 32 && b.hi < b.w - 33 && Math.abs(b.lo + b.hi - b.w) <= 4 && b.first >= 1 && b.last <= HS.SH - 1 && b.gaps >= 1, 'temperature below the time, ' + z + ', gap ' + gp + ': two lines, clear of the arrows (' + JSON.stringify(b) + ')');
+            const one = box({ m: 'clocktemp', hudIndClockSize: z, hudIndGap: gp }, -12);
+            ok(one.lo > 32 && one.hi < one.w - 33 && one.first >= 1 && one.last <= HS.SH - 2, 'beside it, ' + z + ', gap ' + gp + ': clear of the arrows (' + JSON.stringify(one) + ')');
+        }));
+        ok(mid('clockunder').w === mid('clock').w && box({}, null).gaps === 0 && HS.needsOutside('clockunder'), 'no wider than the time alone; not known, the time alone');
+        ok(box({ m: 'clock', hudIndClockSize: 'large' }, null).last - box({ m: 'clock', hudIndClockSize: 'large' }, null).first > box({ m: 'clock' }, null).last - box({ m: 'clock' }, null).first && declared.hudIndClockSize.default === 'normal', 'larger: taller; a setting, normal by default');
+    }
     ok(HS.viewOf(null, 0, mid('frost'), { outside: 3 }).frost === true && HS.viewOf(null, 0, mid('frost'), { outside: 3.5 }) === null
         && HS.viewOf(null, 0, mid('frost'), { outside: null }) === null, 'Snowflake: at ' + HS.FROST_C + ' \u00b0C and colder, nothing warmer or unknown');
     [['clock', null, { hudIndMiddle: 'clock' }], ['frost', { outside: -1 }, { hudIndMiddle: 'frost' }]].forEach(([m, env, o]) => {

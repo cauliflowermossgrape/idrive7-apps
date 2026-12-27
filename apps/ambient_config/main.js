@@ -134,7 +134,8 @@ async function background(bg) {
     // keepColour (no button yet, true in settings.json): breathing in two colours as one brightness write a bus, the
     // colour bytes FF ("no change"); not shown on a car yet, an FF taken as 255 would show white (lin.js brightFrame)
     const lights = new Lights({ diag, log, known: settings.get('lightsKnown'), writeFirst: (Number(settings.get('lightsReadFails')) || 0) >= READ_FAILS,
-        keepColour: settings.get('keepColour') === true });
+        quietDriving: settings.get('lightsQuietDriving') === true, keepColour: settings.get('keepColour') === true });
+    lights.on('quietDriving', () => settings.set('lightsQuietDriving', true));
     if (lights.keepColour) log.info('lights: keepColour on: breathing in two colours sets the brightness alone (FF colour bytes)');
     const control = new Control({ settings, lights, ambient, log });
     ambient.allowed = () => !control._away && !lights.held;
@@ -282,7 +283,7 @@ async function background(bg) {
     try { channels = chFile ? JSON.parse(fs.readFileSync(chFile, 'utf8')) : null; } catch (e) { channels = null; }
     // while the strobe runs, the ambient lights stop writing (the gateway takes one request at a time: theirs in
     // between got the strobe's refused)
-    const strobe = new Lamps({ diag, log, allowed: gate, channels, hold: (on) => lights.hold('strobe', on) });
+    const strobe = new Lamps({ diag, log, allowed: gate, driving: () => carState === 10, channels, hold: (on) => lights.hold('strobe', on) });
     strobe.on('learned', (c) => { try { if (chFile) fs.writeFileSync(chFile, JSON.stringify(c)); } catch (e) { log.warn('strobe: ' + e); } });
     // the headlight units for Stealth (reads only), only with its setting on
     let finding = false, findAgain = null, findTries = 0;

@@ -43,5 +43,10 @@ if (k) {
 ok(/\?\)$/.test(ecuName(0x43)) && /\?\)$/.test(ecuName(0x44)), 'shared name not marked: ' + ecuName(0x43) + ' / ' + ecuName(0x44));
 ok(ecuName(0x40) === 'BDC body', 'unique name changed: ' + ecuName(0x40));
 
+// faults BMW says to ignore (#362): marked in the list, the details and the QR text, the rest not
+const ign = require(path.join(APP, 'ignored.js')), appSrc = require('fs').readFileSync(path.join(APP, 'main.js'), 'utf8');
+ok(ign('CD990B') && ign('0xcd990e') && !ign('CD990C') && !ign(''), 'the ignored codes');
+ok(appSrc.split('isIgnored(').length === 4, 'marked in all three places');
+
 console.log('dtc texts: ' + checks + ' checks, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);
