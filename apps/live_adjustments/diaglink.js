@@ -102,7 +102,6 @@ class DiagLink {
         };
         await probe(this.dme, asw.ok || asg.ok);
         ident.twin = TWIN.indexOf(String(ident.sgbdIndex || '').replace(/\s+/g, '').toUpperCase()) >= 0;
-        this.twin = ident.sgbdIndex ? ident.twin : undefined;     // (undefined: not known, the DME did not say)
         if (ident.twin) await probe(DME2, false);
         this.flapUnits = units;
         ident.elAgk = {

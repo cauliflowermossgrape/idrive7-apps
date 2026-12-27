@@ -27,11 +27,15 @@
  *     map switch : 2E 69 45 <slot> <sum of the three bytes>   -> 6E 69 45     map 1..5 = slot 0..4
  *       Sent as tester F4: on the one car it was tried on as the head unit's own F2, every write was refused with 69.
  *       NOT yet seen working from the head unit. The active map isn't read back, so only a 6E counts; no answer (it may go to F4
- *       only) or a 69 leaves the map unknown and the page says so. A V8 has a second engine unit: nothing is sent there.
+ *       only) or a 69 leaves the map unknown and the page says so.
+ *
+ * Map and burbles, whatever the tune: only on an engine that certainly has one engine unit (one_unit.js), as they go to
+ * 0x12 only and a V8's or V12's second bank would stay on the old map.
  */
 const { Bm3Protocol } = require('./bm3_protocol');
 const bm3Profiles = require('./bm3_profiles');
 const { mhdMemory } = require('./mhd');
+const { oneUnit } = require('./one_unit');
 
 const TUNERS = ['off', 'bm3', 'mhd', 'mgf'];
 const MAPS = { mgf: 5 };         // maps on the page (others: 4)
@@ -205,6 +209,7 @@ class TuneControl {
     /** Map 1..4 (MG Flasher: 5): one press switches (no confirm step, the user's choice). */
     setMap(n) {
         return this._run('map', 'map ' + n, async () => {
+            await oneUnit(this.link.diag, this.log);
             if (this.tuner === 'bm3') {
                 await this._identifyBm3();
                 this.map = (await this.bm3.setMap(n - 1)) + 1;
@@ -223,8 +228,6 @@ class TuneControl {
 
     async _setMgfMap(n) {
         if (!(n >= 1 && n <= MAPS.mgf)) throw new Error('Not available for this tune');
-        if (this.link.twin === undefined) throw new Error('Reading the DME - press again in a moment');
-        if (this.link.twin) throw new Error('Not available on V8 engines yet');
         const req = MGF.DID.concat(n - 1);
         req.push(req.reduce((a, b) => a + b, 0) & 0xFF);
         this.map = null; this.mapConfirmed = false;      // unknown until the DME takes it
@@ -273,6 +276,7 @@ class TuneControl {
     /** Apply the picked aggression, or turn the override off (off = true). */
     applyBurbles(off) {
         return this._run('burbles', off ? 'burbles off' : 'burbles ' + this.targetAgg.toFixed(1), async () => {
+            await oneUnit(this.link.diag, this.log);
             await this._identifyBm3();
             const v = await this.bm3.setBurbles(off ? null : this.targetAgg);
             this.burbles = v === null ? 'off' : v.toFixed(1);

@@ -18,6 +18,12 @@ function dme(kind) {
         name: 'x1 v1.0 stg1 91_95 - 93 100 - E30 60 - 95 80-1', mute: false };
     let inflight = 0;
     const physical = async (target, sid, data) => {
+        // one_unit.js: the engine unit's index, and whether a second one answers (not in calls)
+        if (sid === 0x22 && data[0] === 0xF1 && data[1] === 0x50) {
+            d.asked.push(target);
+            const r = target === 0x12 ? d.master : d.second;
+            return typeof r === 'function' ? r() : r;
+        }
         assert.strictEqual(target, 0x12);
         calls.push([sid].concat(data).map((b) => b.toString(16).padStart(2, '0')).join(' '));
         d.maxInflight = Math.max(d.maxInflight, ++inflight);
@@ -54,7 +60,7 @@ function dme(kind) {
             return { ok: true, sid: r[0], data: r.slice(1) };
         },
     };
-    const d = { calls, memory, mhd, link, maxInflight: 0 };
+    const d = { calls, memory, mhd, link, maxInflight: 0, asked: [], master: [0x62, 0xF1, 0x50, 0x0F, 0x26, 0xE8], second: null };
     return d;
 }
 
@@ -951,15 +957,14 @@ async function xdriveChecks() {
     // MG Flasher: five maps, sent as tester F4 with the sum; a map counts only on the DME's 6E
     {
         const sent = [], replies = [];
-        const mgf = async (twin) => {
+        const mgf = async () => {
             const m = await setup('stock', 'mgf');
             assert.deepStrictEqual(m.d.calls, [], 'MG Flasher: something sent before a press');
-            m.d.link.twin = twin;
             m.d.link.sendToDme = async (sid, data, ms, opts) => { sent.push([sid].concat(data, opts.source)); return replies.length > 1 ? replies.shift() : replies[0]; };
             return m.tune;
         };
         const took = { ok: true, sid: 0x6E, data: [0x69, 0x45] }, no = (nrc) => ({ ok: false, nrc, reason: 'x' });
-        const g = await mgf(false);
+        const g = await mgf();
         assert.deepStrictEqual(g.features(), Object.assign({}, NONE, { map: true }));
         assert.strictEqual(g.view().maps, 5);
         replies.push(no(0x21), took);
@@ -972,8 +977,43 @@ async function xdriveChecks() {
             assert.strictEqual(g.map, null, 'MG Flasher: a map shown that was not taken'); assert.strictEqual(g.noteType, 'warn'); assert(re.test(g.note), g.note);
         }
         sent.length = 0;
-        await g.setMap(6); await (await mgf(true)).setMap(2); await (await mgf(undefined)).setMap(2);
-        assert.deepStrictEqual(sent, [], 'MG Flasher: sent out of range, on a V8 or before the DME is known');
+        await g.setMap(6);
+        assert.deepStrictEqual(sent, [], 'MG Flasher: sent out of range');
+    }
+
+    // never one bank only: map and burbles go out only when the engine certainly has one engine unit, on every tune
+    {
+        const { ONE, TWO } = require('../../apps/live_adjustments/one_unit');
+        const table = JSON.parse(fs.readFileSync(path.join(__dirname, '../../apps/live_data/builtin/sgbd_index.json'), 'utf8'));
+        const at = (u) => Object.keys(table).filter((k) => k.startsWith(u + ' ')).map((k) => k.slice(3)).sort();
+        assert.deepStrictEqual(TWO.slice().sort(), at('13'), 'the engines with a second unit');
+        assert.deepStrictEqual(ONE.slice().sort(), at('12').filter((x) => TWO.indexOf(x) < 0), 'the engines with one');
+        const idx = (h) => [0x62, 0xF1, 0x50].concat(Array.from(Buffer.from(h, 'hex')));
+        const cases = TWO.map((h) => [h, (d) => { d.master = idx(h); }, /two engine units/]).concat([
+            ['an index not listed', (d) => { d.master = idx('0FFFFF'); }, /not known/],
+            ['0x13 answers', (d) => { d.second = idx('0F26E8'); }, /two engine units/],
+            ['0x13 refuses', (d) => { d.second = [0x7F, 0x22, 0x31]; }, /two engine units/],
+            ['0x13 answers the second time only', (d) => { let n = 0; d.second = () => (++n === 2 ? idx('0F242C') : null); }, /two engine units/],
+            ['0x13 not reached', (d) => { d.second = () => { throw new Error('transport refused'); }; }, /transport/],
+            ['the DME silent', (d) => { d.master = null; }, /No answer/],
+            ['the DME refuses its index', (d) => { d.master = [0x7F, 0x22, 0x22]; }, /No answer/],
+            ['the DME silent after 0x13', (d) => { let n = 0; d.master = () => (++n === 1 ? idx('0F26E8') : null); }, /No answer/],
+        ]);
+        const WRITES = /^(2f 01|2e|3d|3e)/;
+        for (const [kind, tuner] of [['mhd', 'mhd'], ['bm3', 'bm3'], ['stock', 'mgf']]) {
+            for (const [name, set, re] of cases) {
+                const m = await setup(kind, tuner);
+                set(m.d);
+                await m.tune.setMap(2);
+                assert(re.test(m.tune.note), tuner + ' ' + name + ': ' + m.tune.note); assert.strictEqual(m.tune.noteType, 'warn');
+                if (tuner === 'bm3') { await m.tune.applyBurbles(false); assert(re.test(m.tune.note)); await m.tune.applyBurbles(true); }
+                assert(!m.d.calls.some((c) => WRITES.test(c)), tuner + ' ' + name + ': written all the same');
+            }
+        }
+        const one = await setup('mhd', 'mhd');
+        await one.tune.setMap(2); await one.tune.setMap(3);
+        assert.strictEqual(one.tune.map, 3);
+        assert.deepStrictEqual(one.d.asked, [0x12, 0x13, 0x13, 0x12], 'one unit: asked once, then sent');
     }
 
     s = await setup('mhd', 'bm3');
