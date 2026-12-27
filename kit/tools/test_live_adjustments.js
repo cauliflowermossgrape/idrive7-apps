@@ -948,6 +948,34 @@ async function xdriveChecks() {
     assert(!s.d.calls.some((c) => c.startsWith('2f 01') || c.startsWith('2f 03')), 'a BM3 DME never gets an MHD command');
 
     // BM3 picked, but the DME has no BM3 ROM: identification fails, no memory is written.
+    // MG Flasher: five maps, sent as tester F4 with the sum; a map counts only on the DME's 6E
+    {
+        const sent = [], replies = [];
+        const mgf = async (twin) => {
+            const m = await setup('stock', 'mgf');
+            assert.deepStrictEqual(m.d.calls, [], 'MG Flasher: something sent before a press');
+            m.d.link.twin = twin;
+            m.d.link.sendToDme = async (sid, data, ms, opts) => { sent.push([sid].concat(data, opts.source)); return replies.length > 1 ? replies.shift() : replies[0]; };
+            return m.tune;
+        };
+        const took = { ok: true, sid: 0x6E, data: [0x69, 0x45] }, no = (nrc) => ({ ok: false, nrc, reason: 'x' });
+        const g = await mgf(false);
+        assert.deepStrictEqual(g.features(), Object.assign({}, NONE, { map: true }));
+        assert.strictEqual(g.view().maps, 5);
+        replies.push(no(0x21), took);
+        await g.setMap(3);
+        assert.deepStrictEqual(sent, [[0x2E, 0x69, 0x45, 0x02, 0xB0, 0xF4], [0x2E, 0x69, 0x45, 0x02, 0xB0, 0xF4]], 'MG Flasher: busy asked again');
+        assert.strictEqual(g.map, 3); assert.strictEqual(g.mapConfirmed, false); assert.strictEqual(g.noteType, 'go');
+        for (const [r, re] of [[no(0x69), /may not have changed/], [{ ok: false, reason: 'timeout' }, /no answer/], [no(0x31), /Not available/]]) {
+            replies.length = 0; replies.push(took); await g.setMap(1); assert.strictEqual(g.map, 1);
+            replies.length = 0; replies.push(r); await g.setMap(5);
+            assert.strictEqual(g.map, null, 'MG Flasher: a map shown that was not taken'); assert.strictEqual(g.noteType, 'warn'); assert(re.test(g.note), g.note);
+        }
+        sent.length = 0;
+        await g.setMap(6); await (await mgf(true)).setMap(2); await (await mgf(undefined)).setMap(2);
+        assert.deepStrictEqual(sent, [], 'MG Flasher: sent out of range, on a V8 or before the DME is known');
+    }
+
     s = await setup('mhd', 'bm3');
     assert.strictEqual(s.tune.noteType, 'warn');
     await s.tune.setMap(3); await s.tune.applyBurbles(false);

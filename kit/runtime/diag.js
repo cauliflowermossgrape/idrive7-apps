@@ -117,6 +117,7 @@ class Diag extends EventEmitter {
      * The transport turns requests away while it is still busy with an earlier one (e.g. a second
      * functional request a few seconds after the first: APP_REQUEST_TEMPORARILY_NOT_ACCEPTED), so
      * such a verdict is retried a few times with a growing pause (busyMs x 1, 2, 3, 4: 1, 2, 3, 4 s).
+     * opts.source: another tester address than the head unit's own F2.
      */
     async send(target, sid, data, opts) {
         if (!this.p) throw new Error(this.error || 'no diagnostic link');
@@ -127,7 +128,7 @@ class Diag extends EventEmitter {
         if (!this.quiet) this.log.info('UDS -> ' + hex(target) + ': ' + hex(sid) + ' ' + d.map((x) => hex(x)).join(' '));
         for (let attempt = 0; ; attempt++) {
             const r = await this.signals.call(this.p, 'sendTasuRequest', {
-                sourceAddress: TESTER, targetAddress: target, serviceID: sid, subroutineID: 0,
+                sourceAddress: opts && opts.source || TESTER, targetAddress: target, serviceID: sid, subroutineID: 0,
                 udsDataLength: d.length, udsData: Buffer.from(d), deadlockTime: 0,
             }, callTimeoutMs);
             const v = r && typeof r === 'object' ? (r.TasuErrorEnum || Object.keys(r).map((k) => r[k]).find((x) => typeof x === 'string')) : r;

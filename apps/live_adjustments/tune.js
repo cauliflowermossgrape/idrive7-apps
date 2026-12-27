@@ -6,6 +6,7 @@
  *   Off (default)  nothing is sent at all and no tune tab is offered
  *   BM3            Engine Map, Burbles, Active Sound (ASD)
  *   MHD            Engine Map, Max Cooling
+ *   MG Flasher     Engine Map (experimental)
  *
  * Other tuning software: add a choice to "tuner" in app.json, its features in FEATURES and
  * its commands below (the community is welcome to: see the README).
@@ -22,18 +23,26 @@
  *       (CDS statusEngineSpeed2; demo data never counts). OFF is always allowed.
  *     MHD's marker sits at a ROM-dependent address, so it is not read: a press counts only
  *     when the DME echoes the request back. The active map is read from the DME's memory (mhd.js).
+ *   MG Flasher (Custom Code 6.9 and later; the identifier as published in mlurker/bmw-idrive7-advokat), DME 0x12:
+ *     map switch : 2E 69 45 <slot> <sum of the three bytes>   -> 6E 69 45     map 1..5 = slot 0..4
+ *       Sent as tester F4: on the one car it was tried on as the head unit's own F2, every write was refused with 69.
+ *       NOT yet seen working from the head unit. The active map isn't read back, so only a 6E counts; no answer (it may go to F4
+ *       only) or a 69 leaves the map unknown and the page says so. A V8 has a second engine unit: nothing is sent there.
  */
 const { Bm3Protocol } = require('./bm3_protocol');
 const bm3Profiles = require('./bm3_profiles');
 const { mhdMemory } = require('./mhd');
 
-const TUNERS = ['off', 'bm3', 'mhd'];
+const TUNERS = ['off', 'bm3', 'mhd', 'mgf'];
+const MAPS = { mgf: 5 };         // maps on the page (others: 4)
+const MGF = { DID: [0x69, 0x45], TESTER: 0xF4, UNSURE: 0x69, BUSY: 0x21, TRIES: 10, RETRY_MS: 200 };
 const SETTLE_MS = 1000;          // after a map command: what is read may still be the old map
 const MIN_COOLING_RPM = 500;     // Max Cooling: the engine must be running
 const FEATURES = {
     off: { map: false, cooling: false, burbles: false, asd: false },
     bm3: { map: true, cooling: false, burbles: true, asd: true },
     mhd: { map: true, cooling: true, burbles: false, asd: false },
+    mgf: { map: true, cooling: false, burbles: false, asd: false },
 };
 
 class TuneControl {
@@ -193,7 +202,7 @@ class TuneControl {
         });
     }
 
-    /** Map 1..4: one press switches (no confirm step, the user's choice). */
+    /** Map 1..4 (MG Flasher: 5): one press switches (no confirm step, the user's choice). */
     setMap(n) {
         return this._run('map', 'map ' + n, async () => {
             if (this.tuner === 'bm3') {
@@ -202,6 +211,7 @@ class TuneControl {
                 this.mapConfirmed = true;
                 return 'Map ' + this.map + ' · confirmed by the DME';
             }
+            if (this.tuner === 'mgf') return this._setMgfMap(n);
             const req = [0x01, n - 1];
             this._mapChange = Date.now();
             try { this._expectEcho(await this.link.sendToDme(0x2F, req), req); } finally { this._mapChange = Date.now(); }
@@ -209,6 +219,27 @@ class TuneControl {
             this.mapConfirmed = false;
             return 'Map ' + n + ' · accepted by the DME';
         });
+    }
+
+    async _setMgfMap(n) {
+        if (!(n >= 1 && n <= MAPS.mgf)) throw new Error('Not available for this tune');
+        if (this.link.twin === undefined) throw new Error('Reading the DME - press again in a moment');
+        if (this.link.twin) throw new Error('Not available on V8 engines yet');
+        const req = MGF.DID.concat(n - 1);
+        req.push(req.reduce((a, b) => a + b, 0) & 0xFF);
+        this.map = null; this.mapConfirmed = false;      // unknown until the DME takes it
+        let r = null;
+        for (let i = 0; i < MGF.TRIES; i++) {
+            if (i) await new Promise((res) => setTimeout(res, MGF.RETRY_MS));
+            r = await this.link.sendToDme(0x2E, req, 3000, { source: MGF.TESTER });
+            if (!r || r.nrc !== MGF.BUSY) break;
+        }
+        this.log.info('MG Flasher map ' + n + ': ' + (r && r.ok ? 'accepted' : r && r.nrc != null ? 'NRC ' + r.nrc.toString(16) : 'no answer'));
+        if (r && r.ok && r.sid === 0x6E) { this.map = n; return 'Map ' + n + ' · accepted by the DME'; }
+        if (r && r.nrc === MGF.UNSURE) throw new Error('The DME did not confirm map ' + n + ' · it may not have changed');
+        if (r && r.nrc === MGF.BUSY) throw new Error('The DME is busy · try again in a moment');
+        if (r && r.nrc != null) throw new Error('Not available on this car');
+        throw new Error('Map ' + n + ' sent, but no answer came back · it may not have changed');
     }
 
     /** Live engine speed, or null (no live value: unknown, or demo data). */
@@ -275,6 +306,7 @@ class TuneControl {
             tuner: this.tuner,
             features: this.features(),
             map: this.map,
+            maps: MAPS[this.tuner] || 4,
             mapConfirmed: this.mapConfirmed,
             info: this.info,
             cooling: this.cooling,

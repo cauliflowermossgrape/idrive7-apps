@@ -53,7 +53,7 @@ becomes OEM and stays OEM until Close is pressed again; Drive mode's Eco Pro bec
 Close comes back by itself once a live engine speed below the limit is back. Demo data never
 counts as an engine speed. Tests: `kit/tools/test_live_adjustments_exhaust.js`.
 
-## Tuned DME: BM3 and MHD
+## Tuned DME: BM3, MHD and MG Flasher
 
 Engine Map, Burbles, Active Sound and Max Cooling are **not BMW jobs**: the tuner's code in
 the DME handles them. Pick the tuning software the car runs in Settings, *Tuning software*,
@@ -92,6 +92,14 @@ The map tab also shows what each map is for. Once the active map has been read, 
 the app is opened. An MHD multi-map names the fuel and power of its four maps, shown under them; for a single map or a
 custom tune the name itself is shown. Read on one car with an MHD Stage 1 multi-map.
 
+**MG Flasher** (experimental; Custom Code 6.9 and later): Engine Map only, map 1 to 5 = slot 0 to 4. The command is
+`2E 69 45 <slot> <sum of the three bytes>`, as published in
+[mlurker/bmw-idrive7-advokat](https://github.com/mlurker/bmw-idrive7-advokat), sent as tester `F4`. **It has not been seen
+working from the head unit yet**: that project's changelog tells of a car that refused every write sent as the head unit's own
+`F2` (`7F 2E 69`). The active map isn't read back: only `6E 69 45` selects a map, and after a refusal or no answer the page
+says that it may not have changed. A busy DME is asked again for 2 s. Nothing is sent on a V8, which has two engine
+units. Independent of and unaffiliated with MG Flasher.
+
 **Validated on a car** (one MG1 with MHD multi-map): Engine Map and Max Cooling work from the
 app. Over ENET, `2F 01 01` was echoed and the engine note changed (map 2), and `2F 01 02` made
 the check engine light flash (MHD's map-change indication) — the map page says that is
@@ -103,7 +111,7 @@ until the PIN is entered (one PIN, one unlock for both). Turned on, it asks for 
 5 wrong PINs block it for 60 s. Turning the setting off asks for the PIN first. Only a salted hash is saved
 (`mapPinCode`). Forgot it: delete the app's `settings.json` or reinstall the app.
 
-**Other tuning software** (MG Flasher and others): add a choice to the `tuner` setting in
+**Other tuning software**: add a choice to the `tuner` setting in
 `app.json`, its tabs to `FEATURES` in `tune.js` and its commands there, with a test case in
 `kit/tools/test_live_adjustments.js`. Contributions from owners who can capture the commands
 on their own car are welcome; please test in the live emulator (`node kit/tools/emu.js
@@ -250,6 +258,6 @@ Review the rest of the app log for personal information before sharing it.
 
 ```sh
 python3 kit/tools/build.py live_adjustments
-node kit/tools/test_live_adjustments.js     # in-memory DMEs: off / MHD / BM3 / wrong tune / untuned; in-memory DSC: xDrive
+node kit/tools/test_live_adjustments.js     # in-memory DMEs: off / MHD / BM3 / MG Flasher / wrong tune / untuned; in-memory DSC: xDrive
 node kit/tools/test_bm3_protocol.js         # BM3 protocol and ROM profiles
 ```
