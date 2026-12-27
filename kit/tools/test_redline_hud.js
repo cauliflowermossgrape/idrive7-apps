@@ -490,29 +490,36 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     // the time and the outside temperature (#323, shakhid)
     {
         const ct = (o, out) => HS.viewOf(null, t1405, mid('clocktemp', o), { outside: out });
-        ok(ct({}, 7.5).clock === '14:05' && ct({}, 7.5).temp === '8\u00b0' && !ct({}, 7.5).cold && ct({}, -12).temp === '-12\u00b0' && ct({}, -12).cold && ct({ hudTempUnit: 'f' }, 10).temp === '50\u00b0' && ct({}, -0.3).temp === '0\u00b0', 'Time and temperature: rounded, in the unit set, cold marked');
+        ok(ct({}, 7.5).clock === '14:05' && ct({}, 8.5).temp === '+8.5\u00b0' && !ct({}, 7.5).cold && ct({}, -12).temp === '-12.0\u00b0' && ct({}, -12).cold && ct({ hudTempUnit: 'f' }, 10).temp === '50\u00b0' && ct({}, 0).temp === '0.0\u00b0', 'Time and temperature: as the cluster writes it, in the unit set, cold marked');
         ok(ct({}, null).temp === null && ct({}, null).clock === '14:05' && HS.viewKey(ct({}, 7)) !== HS.viewKey(ct({}, 8)), 'Time and temperature: not known, the time alone; a new one is drawn');
         ['close', 'normal', 'wide'].forEach((gp) => {
-            const sx = mid('clocktemp', { hudIndGap: gp }), c = new Canvas(sx.w, HS.SH); HS.draw(c, HS.viewOf(null, t1405, sx, { outside: -12 }), sx);
-            let lo = sx.w, hi = 0; for (let y = 0; y < HS.SH; y++) for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+            const sx = mid('clocktemp', { hudIndGap: gp }), c = new Canvas(sx.w, sx.h); HS.draw(c, HS.viewOf(null, t1405, sx, { outside: -12.5 }), sx);
+            let lo = sx.w, hi = 0; for (let y = 0; y < sx.h; y++) for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
             ok(lo > 32 && hi < sx.w - 33 && Math.abs(lo + hi - sx.w) <= 4, 'Time and temperature, gap ' + gp + ': centred, clear of the arrows (' + lo + '..' + hi + ' of ' + sx.w + ')');
         });
     }
     // the temperature below the time, and their size (#323, shakhid)
     {
         const box = (o, out) => {
-            const m = o.m || 'clockunder', sx = mid(m, o), c = new Canvas(sx.w, HS.SH); HS.draw(c, HS.viewOf(null, t1405, sx, { outside: out }), sx);
+            const m = o.m || 'clockunder', sx = mid(m, o), c = new Canvas(sx.w, sx.h); HS.draw(c, HS.viewOf(null, t1405, sx, { outside: out }), sx);
             const rows = []; let lo = sx.w, hi = 0;
-            for (let y = 0; y < HS.SH; y++) { let n = 0; for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { n++; lo = Math.min(lo, x); hi = Math.max(hi, x); } rows.push(n); }
-            const first = rows.findIndex((n) => n), last = HS.SH - 1 - rows.slice().reverse().findIndex((n) => n);
-            return { lo, hi, w: sx.w, first, last, gaps: rows.slice(first, last).filter((n) => !n).length };
+            for (let y = 0; y < sx.h; y++) { let n = 0; for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { n++; lo = Math.min(lo, x); hi = Math.max(hi, x); } rows.push(n); }
+            const first = rows.findIndex((n) => n), last = sx.h - 1 - rows.slice().reverse().findIndex((n) => n);
+            return { lo, hi, w: sx.w, h: sx.h, first, last, gaps: rows.slice(first, last).filter((n) => !n).length };
         };
         ['small', 'normal', 'large'].forEach((z) => ['close', 'wide'].forEach((gp) => {
-            const b = box({ hudIndClockSize: z, hudIndGap: gp }, -12);
-            ok(b.lo > 32 && b.hi < b.w - 33 && Math.abs(b.lo + b.hi - b.w) <= 4 && b.first >= 1 && b.last <= HS.SH - 1 && b.gaps >= 1, 'temperature below the time, ' + z + ', gap ' + gp + ': two lines, clear of the arrows (' + JSON.stringify(b) + ')');
-            const one = box({ m: 'clocktemp', hudIndClockSize: z, hudIndGap: gp }, -12);
-            ok(one.lo > 32 && one.hi < one.w - 33 && one.first >= 1 && one.last <= HS.SH - 2, 'beside it, ' + z + ', gap ' + gp + ': clear of the arrows (' + JSON.stringify(one) + ')');
+            const b = box({ hudIndClockSize: z, hudIndGap: gp }, -12.5);
+            ok(b.lo > 32 && b.hi < b.w - 33 && Math.abs(b.lo + b.hi - b.w) <= 4 && b.first >= 1 && b.last <= b.h - 1 && b.gaps >= 1, 'temperature below the time, ' + z + ', gap ' + gp + ': two lines, clear of the arrows (' + JSON.stringify(b) + ')');
+            const one = box({ m: 'clocktemp', hudIndClockSize: z, hudIndGap: gp }, -12.5);
+            ok(one.lo > 32 && one.hi < one.w - 33 && one.first >= 1 && one.last <= one.h - 2, 'beside it, ' + z + ', gap ' + gp + ': clear of the arrows (' + JSON.stringify(one) + ')');
         }));
+        // each size plainly bigger than the one before, on both lines (2-3 px more wasn't seen on the glass)
+        ['clockunder', 'clocktemp', 'clock'].forEach((m) => {
+            const hs = ['small', 'normal', 'large'].map((z) => { const q = box({ m: m, hudIndClockSize: z }, 8.5); return q.last - q.first; });
+            ok(hs[1] >= hs[0] * 1.2 && hs[2] >= hs[1] * 1.2, m + ': the sizes far enough apart (' + hs.join(', ') + ' px high)');
+        });
+        const tall = settingsOf({ hudIndMiddle: 'clockunder', hudIndClockSize: 'large' });
+        ok(Hud.signalsPlaceOf(tall).h === HS.styleOf(tall).h && HS.styleOf(tall).h > HS.SH, 'large, two lines: the strip on the HUD as tall as its picture');
         ok(mid('clockunder').w === mid('clock').w && box({}, null).gaps === 0 && HS.needsOutside('clockunder'), 'no wider than the time alone; not known, the time alone');
         ok(box({ m: 'clock', hudIndClockSize: 'large' }, null).last - box({ m: 'clock', hudIndClockSize: 'large' }, null).first > box({ m: 'clock' }, null).last - box({ m: 'clock' }, null).first && declared.hudIndClockSize.default === 'normal', 'larger: taller; a setting, normal by default');
     }

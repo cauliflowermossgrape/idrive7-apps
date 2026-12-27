@@ -170,8 +170,8 @@ Fuel looks for E% in that block, **only reading**:
    it, switches to *Auto* and reads it from then on: no tap, no fill-up. Settings never move. If two or more
    places move, it waits. A fill-up's value, or your pick, decides.
    On the one car tried (2022 G20, build R4C9L8S02) it took `+0x096`: a whole-number E% that flips between 9
-   and 10 while driving, as the car's flex reading (about E9-10) does. The owner rates it **high confidence**;
-   it isn't yet confirmed through an E85 fill-up (a steady `+0x029` reading 10 is likely a setting).
+   and 10 while driving, as the car's flex reading (about E9-10) does. The owner reports it
+   **held through fill-ups** (a steady `+0x029` reading 10 is likely a setting).
 4. **Or pick it yourself:** the **Find** page lists the candidates, likeliest first, with their value right now.
    They're re-read every few seconds while the app is open: a live value (a sensor's reading wobbles a
    little) is marked, settings never move, and one that strays far from your gauge value during that drive is
@@ -220,8 +220,7 @@ app is open.
 
 **Experimental:** finding E% in bootmod3's memory has been tried on one car (2022 G20, MG1CS201, bootmod3
 build R4C9L8S02): the DME answered the memory reads, the build's block was found, and E% is at the block +
-`0x096` (`0x60038096`, 1 byte, whole %) with high confidence. That is still to be confirmed through an E85
-fill-up. The standard sources (`550D`, PID 52), *By hand* and the
+`0x096` (`0x60038096`, 1 byte, whole %); the owner reports it held through fill-ups. Other builds are untested. The standard sources (`550D`, PID 52), *By hand* and the
 fill-up planner don't depend on it.
 
 **Licence:** MIT (`LICENSE`, Copyright (c) 2026 StepwiseCord804). Also maintained in

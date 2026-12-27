@@ -66,7 +66,8 @@ aside and comes back when the route ends or the map goes off (issue #322).
 arrows blinking in step with the cluster's (the car's own blink period is measured from its lamp coming on, or on a car that sends no lamp message from the direction it reports lit (CDS2) or from the turn signal it sends again at every flash (those come late while the head unit is busy just after the car starts: a beat from them that differs from the one known is taken only when two whole signals in a row agree on it), kept for the next drive and played from the last time the lamp came on; *blink earlier by* on the Indicators tab shifts it by eye, as the HUD shows a little after the cluster; both with the hazards; twice as fast when the car reports a failed bulb), and Auto Hold as an **A** in a ring, green while it holds the
 car and grey while it is on. Nothing on, nothing shown. Where there is no room under the tach (moved down, or BMW's
 speed or the directions in the way) it goes over it or beside it. The *Indicators* tab on HUD looks sets what goes between the arrows (*Middle*: Auto Hold, the time
-in 24 or 12 h (Units), white, grey or in the arrows' colour, a snowflake at 3 °C or colder outside, or nothing; with the time or a snowflake the strip shows
+in 24 or 12 h (Units), white, grey or in the arrows' colour, a snowflake at 3 °C or colder outside, or nothing; the outside temperature can stand beside the time or below it, in half degrees as the cluster has it, and both
+come small, normal or large; with the time or a snowflake the strip shows
 without a turn signal too) and its look: the colour
 (green, white, amber or blue), the other arrow while one blinks (off, or both arrows shown dim grey or white with the
 blinking one over its own), the gap between the arrows, its size (50 to 200 % in steps of 10), and Left / Right, Up / Down to move it from where

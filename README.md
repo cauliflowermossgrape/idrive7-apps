@@ -222,8 +222,8 @@ demo is explicit and off by default. The tune tabs of [Engine Config](apps/live_
 (BM3 / MHD, which replace the former BM3 Live app) are experimental too: they send DME
 control / write requests once a tune is picked in Settings (*Tuning software* ships Off).
 [Flex Fuel](apps/flex_fuel/README.md)'s search for E% in bootmod3's memory is experimental too: it only reads
-(bootmod3's marker and its known control blocks, nothing else); on the one car tried, its ethanol place is
-high confidence, not yet confirmed through an E85 fill-up. Read each app's compatibility notes before use.
+(bootmod3's marker and its known control blocks, nothing else); on the one car tried, its ethanol place
+held through fill-ups; other bootmod3 builds are untested. Read each app's compatibility notes before use.
 
 The driving dashboards switch to a built-in demo drive on the VM or a bench unit without vehicle data
 after 5 seconds (launch, pull through the gears, a hard stop, corners, an engine warming up from
