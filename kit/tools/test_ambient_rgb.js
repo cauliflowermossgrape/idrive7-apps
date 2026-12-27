@@ -500,6 +500,17 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
         kmh = 0;
         await until(() => holds.length > n, 6000);
         ok(holds[n] === 254 && Date.now() - t0 < 3000, 'standing again: written at once, held 254 s (' + holds[n] + ')');
+        // the next drive: nothing sent at all while it moves, the colour written anew as soon as it nearly stands (#360)
+        await sleep(1500); kmh = 23; await sleep(700); const at = tried, had = holds.length;
+        q.show(look('solid', { upper: { rgb: [7, 7, 7], bright: 50 } })); await sleep(700);
+        ok(tried === at && /when the car stops/.test(q.error || ''), 'moving: nothing sent, and it says so (' + q.error + ')');
+        kmh = 3; await until(() => holds.length > had, 3000);
+        ok(holds[had] === 254 && q.error === null, 'nearly standing: written, held 254 s');
+        await sleep(1200); kmh = 40; await sleep(700); const g = holds.length; q.carColour(); await sleep(700);
+        ok(holds.length === g, 'given back while moving: waits too');
+        kmh = 0; await until(() => holds.length > g, 3000);
+        ok(holds.length > g && !q.scene, 'given back at the stop');
+        q.show(look('solid', { upper: { rgb: [1, 2, 3], bright: 50 } })); await sleep(100);
         q.overlay('turn', () => true, (t, on) => ({ rgb: on ? [0, 230, 60] : [0, 0, 0], bright: 100 }));
         const m = holds.length; await until(() => holds.length > m + 1);
         ok(holds[holds.length - 1] === 5, 'a turn signal\'s glow: still 5 s');
