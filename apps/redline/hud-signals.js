@@ -8,7 +8,8 @@
  * nothing when it is off. Nothing on, nothing drawn (hud.js then drops the layer).
  * The middle (hudIndMiddle): Auto Hold (as above), the time (the car's, 24 or 12 h: Units), the time and the outside
  * temperature (Units too), a snowflake while it
- * is 3 °C or colder outside, or nothing.
+ * is 3 °C or colder outside, the range left (alone or below the time; KombiIF statusRangeTankStatus, km or miles as
+ * the speed), or nothing.
  * Its look (HUD looks > Indicators, styleOf): the colour (green, white, amber, blue), the other arrow while one
  * blinks (off, or both shown dim grey / white with the blinking one over it), the gap between the arrows (the
  * picture 100, 120 or 180 wide, 32 high), its size and a move from where it goes by itself.
@@ -25,6 +26,8 @@
  * change warning lights that side's mirror, red for its urgent warning (indicating towards a car there). From
  * driverassistanceapplications.LateralCollisionAvoidance's statusLaneChangeWarning (each new raw value logged once: not
  * yet seen on a car). The strip makes room for them only on a car that has sent the function (hudBlindSeen). A car that
+ * Their look (hudIndBlindLook: bars or triangles), size, distance from the arrows and height (hudIndBlindSize / Gap / Y,
+ * #323: HUD looks > Place > Blind spot): the picture grows for them, the arrows stay where they were (signalsPlaceOf).
  * sends neither that nor the mirror lamps' request: the lamps read from the body controller (mirrorlamps.js, readLamps).
  */
 const fs = require('fs');
@@ -41,9 +44,10 @@ const dim = (hex, k) => [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i 
 const IDLE = { grey: dim(GREY, IDLE_DIM), white: dim('#f2f4f7', IDLE_DIM) };
 const WIDTHS = { close: 100, normal: SW, wide: 180 };
 // what goes between the arrows (setting hudIndMiddle, #323): Auto Hold, the time, a snowflake at FROST_C and colder, nothing
-const MIDDLES = { hold: 1, clock: 1, clocktemp: 1, clockunder: 1, frost: 1, off: 1 };
+const MIDDLES = { hold: 1, clock: 1, clocktemp: 1, clockunder: 1, clockrange: 1, range: 1, frost: 1, off: 1 };
 // (clocktemp: the outside temperature beside the time, clockunder: below it)
-const hasTemp = (m) => m === 'clocktemp' || m === 'clockunder', hasClock = (m) => m === 'clock' || hasTemp(m), needsOutside = (m) => m === 'frost' || hasTemp(m);
+const hasTemp = (m) => m === 'clocktemp' || m === 'clockunder', hasClock = (m) => m === 'clock' || m === 'clockrange' || hasTemp(m), hasRange = (m) => m === 'range' || m === 'clockrange',
+    twoLines = (m) => m === 'clockunder' || m === 'clockrange', needsOutside = (m) => m === 'frost' || hasTemp(m);
 // the time's size (setting hudIndClockSize): alone or beside the temperature, over it, the temperature below it; room: the
 // strip's extra width, for the time and for the temperature beside it; h: the strip's height with the two lines (large
 // needs more than the arrows'). Far enough apart to tell on the glass (2.2.10's were 2-3 px apart: #323)
@@ -55,9 +59,20 @@ const CLOCK_W = 26;
 const TEMP_W = 68, TEMP_GAP = 9;
 // the time's colour (setting hudIndClockColour): white or grey, or the arrows' colour
 const CLOCK_COLOURS = { white: '#f2f4f7', grey: GREY, arrows: null };
+// the range alone: the room "1250 km" takes over the ring's, by the size
+const RANGE_W = { small: 40, normal: 62, large: 92 }, KM_PER_MILE = 1.609344;
 const FROST_C = 3, ICE = '#bfe6ff';
 // the blind spot bars (#331): the room each side takes, and their colours (warning, urgent warning)
 const BLIND_PAD = 12, BLIND = { warn: '#ffb020', acute: '#ff3b30' };
+// the glass seen (hud.js HUD_WINDOW's width)
+const SEEN_W = 485;
+const BLIND_LOOKS = { bar: 1, triangle: 1 };
+/** The blind spot marks' geometry in the picture: w, h (each), pad (each side's room), top / bottom (more height). */
+function blindBox(look, size, gap, y, coreH) {
+    const k = size / 100, w = Math.round((look === 'triangle' ? 24 : 6) * k), h = Math.round((look === 'triangle' ? 22 : coreH - 8) * k);
+    const up = coreH / 2 + y - h / 2, down = coreH / 2 + y + h / 2 - coreH;
+    return { look: look, w: w, h: h, y: y, pad: w + BLIND_PAD - 6 + gap, top: Math.max(0, Math.ceil(-up)), bottom: Math.max(0, Math.ceil(down)) };
+}
 const pick = (v, table, def) => (Object.prototype.hasOwnProperty.call(table, v) ? v : def);
 /**
  * The strip's look from the settings: { colour, idle, gap, middle, clock12, clockColour, w (its picture's width), size (%), x, y
@@ -70,10 +85,16 @@ function styleOf(settings) {
     const clockSize = pick(g('hudIndClockSize'), CLOCK_SIZES, 'normal');
     // (the blind spot bars: on a car that has sent its lane change warning, unless switched off)
     const blind = g('hudBlindSeen') === true && g('hudIndBlind') !== false;
+    const coreH = twoLines(middle) ? CLOCK_SIZES[clockSize].h : SH, size = num('hudIndSize', 50, 200, 100);
+    // the strip without the blind spot marks
+    const coreW = WIDTHS[gap] + (hasClock(middle) ? CLOCK_W + CLOCK_SIZES[clockSize].room : 0) + (middle === 'clocktemp' ? TEMP_W + CLOCK_SIZES[clockSize].roomT : 0) + (middle === 'range' ? RANGE_W[clockSize] : 0);
+    const markOf = (apart) => blindBox(pick(g('hudIndBlindLook'), BLIND_LOOKS, 'bar'), num('hudIndBlindSize', 50, 200, 100), apart, num('hudIndBlindY', -100, 100, 0), coreH);
+    // (no further apart than the glass is wide)
+    const mark = !blind ? null : markOf(Math.max(0, Math.min(num('hudIndBlindGap', 0, 160, 0), Math.floor((SEEN_W * 100 / size - coreW) / 2 - markOf(0).pad))));
     return { colour: pick(g('hudIndColour'), COLOURS, 'green'), idle: pick(g('hudIndIdle'), IDLE, 'off'), gap: gap, middle: middle,
         fahrenheit: g('hudTempUnit') === 'f', clock12: g('hudClockUnit') === '12', clockColour: pick(g('hudIndClockColour'), CLOCK_COLOURS, 'white'),
-        clockSize: clockSize, h: middle === 'clockunder' ? CLOCK_SIZES[clockSize].h : SH, blind: blind, w: WIDTHS[gap] + (hasClock(middle) ? CLOCK_W + CLOCK_SIZES[clockSize].room : 0) + (middle === 'clocktemp' ? TEMP_W + CLOCK_SIZES[clockSize].roomT : 0) + (blind ? 2 * BLIND_PAD : 0),
-        size: num('hudIndSize', 50, 200, 100), x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0), shift: num('hudIndShift', -300, 300, 0) };
+        miles: g('speedUnit') === 'mph', clockSize: clockSize, coreH: coreH, mark: mark, h: coreH + (mark ? mark.top + mark.bottom : 0), blind: blind, w: coreW + (mark ? 2 * mark.pad : 0),
+        size: size, x: num('hudIndX', -400, 400, 0), y: num('hudIndY', -300, 300, 0), shift: num('hudIndShift', -300, 300, 0) };
 }
 const BLINK_MS = 660;   // the arrows' on-off period (about 90 a minute, as the car's lamps)
 
@@ -204,7 +225,7 @@ function start(opts) {
     const log = opts && opts.log, now = (opts && opts.now) || mono, settings = opts && opts.settings;
     const file = opts && opts.dataDir ? path.join(opts.dataDir, 'blink.json') : null;
     // known: a period measured (now or on an earlier drive); offs: this signal's lamp-off messages (the car toggles)
-    const v = { blindL: null, blindR: null, turn: null, hold: null, turnAt: 0, fast: false, periodMs: BLINK_MS, beatMs: null, lastEdge: 0, edges: 0, offs: 0, known: false, rep: false };
+    const v = { range: null, blindL: null, blindR: null, turn: null, hold: null, turnAt: 0, fast: false, periodMs: BLINK_MS, beatMs: null, lastEdge: 0, edges: 0, offs: 0, known: false, rep: false };
     // src: where this signal's edges come from, the first that gave one ('lamp': Light.Indicators, 'cds2': CDS2's
     // statusIndicate, for a car that sends no lamp message, #323), the other one left alone for it; 'rep': the turn
     // signal's own value sent again at each flash start (StatusFunctionsIndicators2, and ~80 ms later once more: a
@@ -352,6 +373,10 @@ function start(opts) {
     const once = (what, raw) => { const k = what + JSON.stringify(raw); if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); if (log) log.info('indicators: ' + what + ' ' + JSON.stringify(raw)); } };
     return {
         handlers: () => ({
+            // the range left, km (4095: no value)
+            'de.bmw.infotainment.KombiIF': {
+                statusRangeTankStatus: (x) => { const km = x && typeof x === 'object' ? Number(x.range) : NaN; v.range = km >= 0 && km < 4095 ? km : null; },
+            },
             'de.bmw.body.Light': {
                 StatusFunctionsIndicators: (x) => turnMsg(x),
                 StatusFunctionsIndicators2: (x) => { once('turn signal (2)', x && typeof x === 'object' ? [x.controlIndicateDirection, x.activeFunctionIndicateDirection] : x); turnMsg(x, true); },
@@ -447,14 +472,15 @@ function viewOf(ind, t, st, env) {
     const clock = hasClock(mid) ? clockOf(env && env.wall ? env.wall : t, st && st.clock12) : null;
     const out = env && env.outside, frost = mid === 'frost' && typeof out === 'number' && isFinite(out) && out <= FROST_C;
     // (not known yet: the time alone)
+    const km = ind && ind.range, range = hasRange(mid) && typeof km === 'number' ? Math.round(st && st.miles ? km / KM_PER_MILE : km) + (st && st.miles ? ' mi' : ' km') : null;
     const temp = hasTemp(mid) && typeof out === 'number' && isFinite(out) ? tempText(out, st.fahrenheit) : null;
-    if (!turn && !hold && !clock && !frost && !blindL && !blindR) return null;
+    if (!turn && !hold && !clock && !range && !frost && !blindL && !blindR) return null;
     // the signal's beat (start: fitted, or the car's period known, halved on the failed-bulb beat); st.shift: the blink
     // that much earlier (ms; the HUD shows a little after the cluster: hudIndShift, set by eye); a flash no edge
     // confirms within GUARD_MS: cut short
     const half = beatOf(ind) / 2;
     const lit = !!turn && Math.floor(Math.max(0, t + ((st && st.shift) || 0) - (ind.turnAt || 0)) / half) % 2 === 0 && !unconfirmed(ind, t);
-    return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, temp: temp, cold: !!temp && out <= FROST_C, frost: frost, blindL: blindL, blindR: blindR };
+    return { left: lit && turn !== 'right', right: lit && turn !== 'left', turn: turn, hold: hold, clock: clock, temp: temp, cold: !!temp && out <= FROST_C, range: range, frost: frost, blindL: blindL, blindR: blindR };
 }
 /**
  * ms until the arrows next go on or off at time t (viewOf's blink), or null with no turn signal: hud.js redraws the
@@ -487,7 +513,7 @@ function unconfirmed(ind, t) {
     return ind.edges >= 2 && t > ind.lastEdge + guardOf(ind);
 }
 /** A key for what viewOf drew: nothing sent while it's the same. */
-const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || '', w.clock || '', (w.temp || '') + (w.cold ? 'c' : ''), w.frost ? 'F' : '', w.blindL || '', w.blindR || ''].join('|') : '');
+const viewKey = (w) => (w ? [w.left ? 'L' : '', w.right ? 'R' : '', w.hold || '', w.turn || '', w.clock || '', (w.temp || '') + (w.cold ? 'c' : ''), w.range || '', w.frost ? 'F' : '', w.blindL || '', w.blindR || ''].join('|') : '');
 
 /** A snowflake of radius r at (cx, cy): three bars through the middle, each end with a small V. */
 function snowflake(cv, cx, cy, r, c) {
@@ -499,6 +525,15 @@ function snowflake(cv, cx, cy, r, c) {
             [a + Math.PI / 4, a - Math.PI / 4].forEach((bA) => cv.line(ex, ey, ex + e * Math.cos(bA) * b, ey + e * Math.sin(bA) * b, 2, c));
         });
     }
+}
+
+/** A blind spot mark centred at (cx, cy): the bar, or a warning triangle with its "!" left dark (black is see-through). */
+function blindMark(cv, cx, cy, m, col) {
+    if (m.look !== 'triangle') { cv.roundRect(cx - m.w / 2, cy - m.h / 2, m.w, m.h, Math.min(3, m.w / 2), col); return; }
+    const t = cy - m.h / 2, b = cy + m.h / 2, s = m.h / 22;
+    cv.quad([[cx, t], [cx + m.w / 2, b], [cx - m.w / 2, b], [cx, t]], col);
+    cv.fillRect(cx - 1.5 * s, t + 8 * s, 3 * s, 6.5 * s, '#000000');
+    cv.fillRect(cx - 1.5 * s, t + 16.5 * s, 3 * s, 3 * s, '#000000');
 }
 
 function arrow(cv, cx, cy, dir, col) {
@@ -517,13 +552,13 @@ function draw(cv, w, st) {
     if (cv.clear) cv.clear();           // (a scaled surface on the HUD looks page has none: drawn over the preview)
     if (!w) return;
     st = st || styleOf(null);
-    const W = st.w || SW, H = st.h || SH, cy = H / 2, col = COLOURS[st.colour] || GREEN, idle = w.turn && IDLE[st.idle], pad = st.blind ? BLIND_PAD : 0;
+    const W = st.w || SW, m = st.mark, top = m ? m.top : 0, H = st.coreH || SH, cy = top + H / 2, col = COLOURS[st.colour] || GREEN, idle = w.turn && IDLE[st.idle], pad = m ? m.pad : 0;
     [['left', 18 + pad, -1], ['right', W - 18 - pad, 1]].forEach(([side, x, dir]) => {
         if (w[side]) arrow(cv, x, cy, dir, col);
         else if (idle) arrow(cv, x, cy, dir, idle);
     });
-    // the blind spot bars, outside the arrows (#331)
-    if (pad) [[w.blindL, 2], [w.blindR, W - 8]].forEach(([b, x]) => { if (b && BLIND[b]) cv.roundRect(x, 4, 6, H - 8, 3, BLIND[b]); });
+    // the blind spot marks, outside the arrows (#331)
+    if (m) [[w.blindL, 2 + m.w / 2], [w.blindR, W - 2 - m.w / 2]].forEach(([b, x]) => { if (b && BLIND[b]) blindMark(cv, x, cy + m.y, m, BLIND[b]); });
     if (w.hold) {
         const c = w.hold === 'holding' ? col : GREY;
         cv.arc(W / 2, cy, 11.5, 14, 0, 360, c);
@@ -532,12 +567,13 @@ function draw(cv, w, st) {
     if (w.clock) {
         const cc = CLOCK_COLOURS[st.clockColour || 'white'] || col, f = { font: 'bold', literal: true };
         const z = CLOCK_SIZES[st.clockSize] || CLOCK_SIZES.normal, base = cy + Math.round(z.one * 0.36);
-        if (w.temp && st.middle === 'clockunder') {
+        const under = st.middle === 'clockunder' ? w.temp : w.range;
+        if (under && twoLines(st.middle)) {
             // two lines, the time on top
-            const mid = Object.assign({ align: 'center' }, f), top = Math.round(z.top * 0.73);
-            const edge = Math.max(2, Math.floor((H - top - z.under * 0.73 - z.top / 3) / 2));      // (the pair centred)
-            cv.text(w.clock, W / 2, top + edge, z.top, cc, mid);
-            cv.text(w.temp, W / 2, H - edge, z.under, w.cold ? ICE : cc, mid);
+            const mid = Object.assign({ align: 'center' }, f), cap = Math.round(z.top * 0.73);
+            const edge = Math.max(2, Math.floor((H - cap - z.under * 0.73 - z.top / 3) / 2));      // (the pair centred)
+            cv.text(w.clock, W / 2, top + cap + edge, z.top, cc, mid);
+            cv.text(under, W / 2, top + H - edge, z.under, w.cold ? ICE : cc, mid);
         } else if (w.temp && cv.textWidth) {
             // the pair centred as one; the temperature icy at FROST_C and colder
             const a = cv.textWidth(w.clock, z.one, f), x = (W - a - TEMP_GAP - cv.textWidth(w.temp, z.one, f)) / 2;
@@ -545,7 +581,11 @@ function draw(cv, w, st) {
             cv.text(w.temp, x + a + TEMP_GAP, base, z.one, w.cold ? ICE : cc, f);
         } else cv.text(w.clock, W / 2, base, z.one, cc, Object.assign({ align: 'center' }, f));
     }
+    if (w.range && !w.clock) {
+        const z = CLOCK_SIZES[st.clockSize] || CLOCK_SIZES.normal;
+        cv.text(w.range, W / 2, cy + Math.round(z.one * 0.36), z.one, CLOCK_COLOURS[st.clockColour || 'white'] || col, { align: 'center', font: 'bold', literal: true });
+    }
     if (w.frost) snowflake(cv, W / 2, cy, 12, ICE);
 }
 
-module.exports = { hasClock, needsOutside, TEMP_W, start, mono, untilChange, fitLine, ROUGH_EDGES, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };
+module.exports = { hasClock, hasRange, needsOutside, TEMP_W, start, mono, untilChange, fitLine, ROUGH_EDGES, GUARD_MS, PERIOD_MIN, PERIOD_MAX, turnOf, lampOf, autoHoldOf, blindOf, BLIND, BLIND_PAD, viewOf, viewKey, draw, styleOf, clockOf, COLOURS, CLOCK_COLOURS, WIDTHS, CLOCK_W, FROST_C, SW, SH, BLINK_MS };

@@ -42,6 +42,8 @@ function view(settings, profile) {
         get(key) {
             const saved = settings.get('hudMSetup') || {};
 
+            // (the strip is placed by hand here: moving the marks away from it would move its arrows)
+            if (key === 'hudIndBlindGap' || key === 'hudIndBlindY') return 0;
             if (saved.options && Object.prototype.hasOwnProperty.call(saved.options, key))
                 return saved.options[key];
             if (Object.prototype.hasOwnProperty.call(alertDefaults, key)) return alertDefaults[key];
