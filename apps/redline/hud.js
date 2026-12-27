@@ -244,7 +244,7 @@ const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.ma
 function signalsPlaceOf(settings, look) {
     // its look (HudSignals.styleOf: the settings by default): its width (the arrows' gap) and size, and a move
     const st = look || HudSignals.styleOf(settings), k = st.size / 100;
-    const t = placeOf(settings), w = Math.round(st.w * k), h = Math.round(HudSignals.SH * k), G = 2;
+    const t = placeOf(settings), w = Math.round(st.w * k), h = Math.round(st.h * k), G = 2;
     const cx = Math.round(t.x + t.w / 2 - w / 2), cy = Math.round(t.y + t.h / 2 - h / 2);
     const win = SCENE.window, nav = navPlaceOf(settings), sp = SCENE.speed;
     const over = (a, b) => b && b.w && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -985,7 +985,7 @@ function start(ctx, src) {
         if (!playing && src.mirrorLamps && pv.get('hudIndBlind') !== false) src.mirrorLamps.want();
         const want = HudSignals.styleOf(pv);
         if (mItems && ((mItems.signals.inherited && mItems.signals.size !== want.size) ||
-            mItems.signals.w !== Math.round(want.w * mItems.signals.size / 100))) {
+            mItems.signals.w !== Math.round(want.w * mItems.signals.size / 100) || mItems.signals.h !== Math.round(want.h * mItems.signals.size / 100))) {
             mItems = MLayout.layout(pv);
         }
         if (sigLayer && sigLook && JSON.stringify(want) !== JSON.stringify(sigLook)) dropSignals();
@@ -1000,10 +1000,10 @@ function start(ctx, src) {
             if (monoMs() - sigFailedAt < NAV_RETRY_MS) return;
             sigLook = want;
             const r = signalRect(pv, sigLook);
-            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: HudSignals.SH, fps: SIG_FPS, sampling: 'bilinear' });
+            sigLayer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: sigLook.w, ih: sigLook.h, fps: SIG_FPS, sampling: 'bilinear' });
             sigPlacedKey = rectKey(r);
             if (!sigLayer) { sigFailedAt = monoMs(); return; }
-            sigCv = new Canvas(sigLook.w, HudSignals.SH); sigLast = '';
+            sigCv = new Canvas(sigLook.w, sigLook.h); sigLast = '';
         }
         // the blink's next on / off redrawn on time, not at the next frame (#323: the measured blink played)
         const ind = playing ? null : src.indicators(), soon = HudSignals.untilChange(ind, HudSignals.mono(), st);

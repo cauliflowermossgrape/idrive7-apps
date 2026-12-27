@@ -826,7 +826,7 @@ async function runRedline(ctx) {
                 // the INDICATORS tab: the strip three times its size, a sample (left turn signal, Auto Hold holding)
                 const st = HudSignals.styleOf(P), sc = Math.min(3, 800 / st.w);
                 const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 });
-                HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - HudSignals.SH * sc / 2), iv, st);
+                HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - st.h * sc / 2), iv, st);
                 const on = P.get('hudIndicators') === true;
                 const mid = { hold: 'Auto Hold holding', clock: 'the time', clocktemp: 'the time and the outside temperature', clockunder: 'the time, the outside temperature below it', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
                 // the car's own blink period once measured (hud-signals.js), and the blink earlier / later by eye
