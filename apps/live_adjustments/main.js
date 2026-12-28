@@ -7,7 +7,7 @@
  *   xDrive - EXPERIMENTAL, xDrive off until the ignition cycle (xdrive.js), only with its setting on;
  *   xDrive by the steering wheel - EXPERIMENTAL, hold the cruise Cancel key 4 s: off / back on (cancel_hold.js),
  *     its own setting, only with xDrive on; the BDC's key status is read, nothing else is sent;
- *   xDrive live - read only: front / rear split, wheel slip, steering, yaw and g (xdrive_live.js), with that setting
+ *   xDrive live - read only: front / rear split, wheel slip, steering, yaw and g, the highest with a reset (xdrive_live.js), with that setting
  *   or once the car showed it has xDrive;
  *   Data Log - read only: values of the engine unit, recorded, to a phone or a USB stick (datalog.js, logpage.js).
  *
@@ -174,6 +174,7 @@ async function runEngineConfig(ctx) {
         // the PIN in front of the Engine Map and Burbles tabs (setting "PIN for Engine Map and Burbles"); locked again when the app leaves the screen
         const pin = new PinLock({ get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) });
         acts.pinDigit = (n) => () => { pin.digit(n); repaint(); };
+        acts.peaks = () => { xlive.reset(); repaint(); };
         acts.pinBack = () => { pin.back(); repaint(); };
         acts.slot = (n) => tuneAct(() => tune.setSlot(n));
         acts.valet = (on) => tuneAct(() => tune.setValet(on));

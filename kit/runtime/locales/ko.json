@@ -4163,5 +4163,6 @@
   "Active Sound On": "가상 엔진음 켜짐",
   "Active Sound Off": "가상 엔진음 꺼짐",
   "Max Cooling On": "최대 냉각 켜짐",
-  "Max Cooling Off": "최대 냉각 꺼짐"
+  "Max Cooling Off": "최대 냉각 꺼짐",
+  "Max slip": "최대 슬립"
 }

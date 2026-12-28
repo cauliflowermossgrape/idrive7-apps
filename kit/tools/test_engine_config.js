@@ -43,7 +43,7 @@ const TUNE = {
 /** draws a page; -> { targets: { key: run }, texts, chosen } */
 function shot(page, tuner, more) {
     const ran = [], acts = {};
-    ['oem', 'open', 'close', 'drive', 'names', 'burblesApply', 'burblesOff', 'aggDown', 'aggUp', 'xdriveOn', 'xdriveOff', 'pinBack', 'namesDone'].forEach((k) => { acts[k] = () => ran.push(k); });
+    ['oem', 'open', 'close', 'drive', 'names', 'burblesApply', 'burblesOff', 'aggDown', 'aggUp', 'xdriveOn', 'xdriveOff', 'pinBack', 'namesDone', 'peaks'].forEach((k) => { acts[k] = () => ran.push(k); });
     ['map', 'slot', 'cooling', 'asd', 'valet', 'aggSet', 'pinDigit', 'namesPick', 'namesKey', 'log', 'logValue'].forEach((k) => { acts[k] = (v) => () => ran.push(k + ':' + v); });
     const cv = new Recorder(UI.W, UI.H, { textScale: 1.164 }), targets = {}, texts = [], target = cv.target.bind(cv), text = cv.text.bind(cv);
     cv.own = true;
@@ -101,6 +101,11 @@ function shot(page, tuner, more) {
         assert.ok(/The engine light may flash/.test(shot('Engine Map', 'mhd').texts));
         assert.ok(/Flap open · read from the DME/.test(shot('Exhaust Flap', 'bm3', { requested: 'OPEN', confirmed: 'OPEN' }).texts));
         assert.ok(!/Flap open ·/.test(shot('Exhaust Flap', 'bm3', { requested: 'OPEN', confirmed: 'OPEN', simulated: true }).texts));
+    });
+    await t('xDrive live: the highest, and its reset', () => {
+        const s = shot('xDrive live', 'bm3', { xdrive, xlive: { gLat: 0.1, gLong: 0.1, max: { lat: 0.92, acc: 0.41, brake: 1.03, slip: 9.6 } } });
+        assert.deepStrictEqual(s.keys, ['la_peaks']); s.targets.la_peaks.run(); assert.deepStrictEqual(s.ran, ['peaks']);
+        assert.ok(/0\.92/.test(s.texts) && /0\.41 \/ -1\.03/.test(s.texts) && /9\.6 %/.test(s.texts), s.texts);
     });
     await t('xDrive: on only where the car can, asked twice', () => {
         assert.deepStrictEqual(shot('xDrive', 'bm3', { xdrive }).keys, ['la_xdOff']);

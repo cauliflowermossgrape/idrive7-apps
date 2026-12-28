@@ -244,8 +244,8 @@ const PAGE = {
         if (s) text(cv, s, X0 + 4, 507, 23, x.note ? (x.noteType === 'warn' ? ORANGE : x.noteType === 'go' ? '#8be8b4' : SOFT) : DIM, { max: 1490 });
     },
 
-    'xDrive live'(cv, G, v) {
-        const x = v.xlive || {}, xd = v.xdrive || {}, rear = isNum(x.rear) ? x.rear : null, front = rear == null ? null : 100 - rear;
+    'xDrive live'(cv, G, v, act) {
+        const x = v.xlive || {}, max = x.max || {}, xd = v.xdrive || {}, rear = isNum(x.rear) ? x.rear : null, front = rear == null ? null : 100 - rear;
         L.car(cv, 'top', v.colour); L.drive(cv, 'top', front == null ? 0 : front / 50, rear == null ? 0 : rear / 60);
         const pct = (n, d) => (isNum(n) ? (n > 0 && d ? '+' : '') + n.toFixed(d) + ' %' : '--'), slip = (n) => (!isNum(n) ? DIM : Math.abs(n) > 8 ? '#ff4a50' : Math.abs(n) > 3 ? ORANGE : WHITE);
         ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => {
@@ -257,7 +257,7 @@ const PAGE = {
         const bx = X0 + 4, bw = 966;
         cv.roundRect(bx, 488, bw, 8, 4, white(0.12));
         if (front != null) { const f = bw * front / 100; cv.roundRect(bx, 488, f - 3, 8, 4, BLUE); cv.roundRect(bx + f + 3, 488, bw - f - 3, 8, 4, RED); }
-        const X = 1056, w = 244, h = 122, g = 13, cx = X + 126, cy = 108 + h + g / 2, r = 100;
+        const X = 1056, w = 244, h = 111, g = 12, cx = X + 126, cy = 108 + h + g / 2, r = 100;
         tile(cv, X, 108, 504, h * 2 + g);
         cv.arc(cx, cy, r - 1, r + 1, 0, 360, white(0.2)); cv.arc(cx, cy, r / 2 - 1, r / 2 + 1, 0, 360, white(0.2));
         cv.fillRect(cx - r, cy, 2 * r, 1, white(0.09)); cv.fillRect(cx, cy - r, 1, 2 * r, white(0.09));
@@ -266,13 +266,18 @@ const PAGE = {
             L.glow(cv, gx, gy, 34, '#ff3c3c', 0.6); cv.circle(gx, gy, 10, '#ff5a5e');
         }
         const num = (n, d, u) => (isNum(n) ? n.toFixed(d).replace(/^-(0(\.0*)?)$/, '$1') + u : '--');
-        [['Lateral', num(isNum(x.gLat) ? Math.abs(x.gLat) : null, 2, ' g')], ['Longitudinal', num(x.gLong, 2, ' g')]].forEach(([a, b], i) => {
+        const m = (n) => num(n, 2, ''), most = translate('Max') + ' ';
+        [['Lateral', num(isNum(x.gLat) ? Math.abs(x.gLat) : null, 2, ' g'), most + m(max.lat)], ['Longitudinal', num(x.gLong, 2, ' g'), most + m(max.acc) + ' / ' + m(isNum(max.brake) ? -max.brake : null)]].forEach(([a, b, c], i) => {
             const y = 108 + i * (h + g);
-            text(cv, a, X + 262, y + 46, 24, DIM, { max: 230 }); text(cv, b, X + 262, y + 94, 44, b === '--' ? DIM : WHITE, { bold: true, lit: true, max: 230 });
+            text(cv, a, X + 262, y + 34, 24, DIM, { max: 230 }); text(cv, b, X + 262, y + 76, 42, b === '--' ? DIM : WHITE, { bold: true, lit: true, max: 230 });
+            text(cv, c, X + 262, y + 103, 22, SOFT, { lit: true, max: 230 });
         });
-        [['Steering', num(x.steer, 0, '°')], ['Yaw rate', num(x.yaw, 1, ' °/s')], ['Front torque', xd.torque ? num(xd.torque.actual, 0, ' Nm') : '--'], ['Front to rear', pct(x.axle, 1)]].forEach(([a, b], i) => {
-            const px = X + (i % 2) * (w + 16), y = 378 + Math.floor(i / 2) * 64;
-            L.hair(cv, px, y, w, 0.4); text(cv, a, px + 4, y + 38, 23, DIM, { max: 124 }); text(cv, b, px + w - 6, y + 40, 30, b === '--' ? DIM : WHITE, { bold: true, lit: true, align: 'right', max: 118 });
+        L.button(cv, G, X + w + 16, 353, w, 42, 'Reset', act.peaks, 'la_peaks');
+        [['Max slip', num(max.slip, 1, ' %'), slip(max.slip)], null, ['Steering', num(x.steer, 0, '°')], ['Yaw rate', num(x.yaw, 1, ' °/s')], ['Front torque', xd.torque ? num(xd.torque.actual, 0, ' Nm') : '--'], ['Front to rear', pct(x.axle, 1)]].forEach((q, i) => {
+            if (!q) return;
+            const [a, b, c] = q;
+            const px = X + (i % 2) * (w + 16), y = 350 + Math.floor(i / 2) * 54;
+            L.hair(cv, px, y, w, 0.4); text(cv, a, px + 4, y + 35, 23, DIM, { max: 124 }); text(cv, b, px + w - 6, y + 37, 30, b === '--' ? DIM : c || WHITE, { bold: true, lit: true, align: 'right', max: 118 });
         });
     },
 

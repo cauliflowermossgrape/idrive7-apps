@@ -10,7 +10,11 @@
  *   - steering wheel angle (SteeringAngle, 0.04395 ° per bit - 1440.11: straight ahead in the middle), yaw rate (CDS2, 0.005 °/s per bit - 163.84),
  *     lateral and longitudinal g (kit/car.js 'accel')
  *
- *   const x = new XDriveLive(ctx, car);  await x.start();  x.view() -> { rear, wheels: { FL, FR, RL, RR }, axle, steer, yaw, gLat, gLong }
+ *   - the highest since the app started or reset(): lateral, accelerating and braking g, and one wheel's slip above
+ *     PEAK_KMH (slower, a tight turn alone shows as slip); kept with the page closed too
+ *
+ *   const x = new XDriveLive(ctx, car);  await x.start();  x.view() -> { rear, wheels: { FL, FR, RL, RR }, axle, steer, yaw, gLat, gLong, max }
+ *   max: { lat, acc, brake, slip }, each null until measured
  */
 const fs = require('fs');
 const path = require('path');
@@ -21,6 +25,8 @@ const STEER = 'de.bmw.chassis.SteeringAngle';
 const CDS2 = 'de.bmw.infotainment.vehicle.CDS2';
 const STALE_MS = 3000;
 const SLIP_KMH = 5;
+const PEAK_KMH = 20;
+const G_MOST = 2.5;             // above it: not a reading of a road car
 const SPLIT_OK = (q) => q === undefined || q === null || q === 2 || q === 10 ||
     q === 'SIGNALWERT_IST_GUELTIG' || q === 'SIGNALWERT_IST_GUELTIG__REKALIBRIERUNGSBEDARF';
 
@@ -32,6 +38,7 @@ class XDriveLive {
         this.file = ctx.dataDir ? path.join(ctx.dataDir, 'xdrive-seen.json') : null;
         this.v = {};
         this.at = {};
+        this.reset();
         this.seen = false;
         try { this.seen = JSON.parse(fs.readFileSync(this.file, 'utf8')).seen === true; } catch (e) { /* not yet */ }
     }
@@ -39,7 +46,18 @@ class XDriveLive {
     put(k, v) { this.v[k] = v; this.at[k] = Date.now(); }
     fresh(k) { return this.at[k] && Date.now() - this.at[k] < STALE_MS ? this.v[k] : null; }
 
+    reset() { this.max = { lat: null, acc: null, brake: null, slip: null }; }
+    high(k, n) { if (typeof n === 'number' && isFinite(n) && (this.max[k] === null || n > this.max[k])) this.max[k] = n; }
+    /** a car sample: its g against the highest */
+    sample(d) {
+        if (!d || d.demo) return;
+        const g = (n) => typeof n === 'number' && Math.abs(n) <= G_MOST;
+        if (g(d.gLat)) this.high('lat', Math.abs(d.gLat));
+        if (g(d.gLong)) this.high(d.gLong < 0 ? 'brake' : 'acc', Math.abs(d.gLong));
+    }
+
     async start() {
+        this.car.onSample((d) => this.sample(d));
         const w = (i, h) => this.ctx.signals.watch(i, '1', h, this.log).then((s) => { if (s && s.error) this.log.warn('xdrive live: ' + i + ': ' + s.error); });
         await w(BDS, { basicDataSet: (v) => this.split(v) });
         await w(PT, { ActualValueRPMWheel: (v) => this.wheels(v) });
@@ -70,12 +88,14 @@ class XDriveLive {
         const w = { FL: v.actualValueRPMWheelFLH, FR: v.actualValueRPMwheelFRH, RL: v.actualValueRPMWheelRLH, RR: v.actualValueRPMWheelRRH };
         if (!Object.keys(w).every((k) => ok(w[k]))) return;
         this.put('wheels', w);
+        const d = this.car.data() || {}, avg = (w.FL + w.FR + w.RL + w.RR) / 4;
+        if (!d.demo && d.speed > PEAK_KMH && avg > 0) this.high('slip', Math.max(Math.abs(w.FL - avg), Math.abs(w.FR - avg), Math.abs(w.RL - avg), Math.abs(w.RR - avg)) / avg * 100);
     }
 
     view() {
         const d = this.car.data() || {}, live = !d.demo;
         const out = { rear: this.fresh('rear'), steer: this.fresh('steer'), yaw: this.fresh('yaw'), wheels: null, axle: null,
-            gLat: live ? d.gLat : null, gLong: live ? d.gLong : null, seen: this.seen };
+            gLat: live ? d.gLat : null, gLong: live ? d.gLong : null, seen: this.seen, max: this.max };
         const w = this.fresh('wheels');
         if (w && live && d.speed > SLIP_KMH) {
             const avg = (w.FL + w.FR + w.RL + w.RR) / 4;
