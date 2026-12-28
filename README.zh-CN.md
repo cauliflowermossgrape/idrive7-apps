@@ -15,7 +15,7 @@
   <img alt="iDrive 7" src="https://img.shields.io/badge/BMW-iDrive%207%20MGU-e4002b?style=for-the-badge">
 </p>
 
-<p align="center"><img src="docs/media/redline.gif" alt="换挡转速：全屏转速条、换挡灯与挡位，60 fps 动画" width="100%"></p>
+<p align="center"><img src="docs/media/redline.webp" alt="换挡转速：全屏转速条、换挡灯与挡位，60 fps 动画" width="100%"></p>
 
 为插电混动车提供实际纯电续航、电池健康和充电记录，以及实时电池功率、电芯温度和空调功耗。运动仪表提供增压、燃油压力、点火正时、失火和轮胎数据。还包括换挡灯与全屏转速表、虚拟马力机、制动和加速计时器、G 值仪表、机油暖机指南、故障码扫描与清除、车辆保养项目，以及停车时玩的 Doom。应用运行于车辆原有应用平台，使用 HMI 原生按钮和设置菜单，读取实时车辆数据，重启后仍可使用；一条命令即可移除全部改动。
 
@@ -32,7 +32,7 @@ BMW 应用平台提供的自定义图形显示方式，是用 JavaScript 画图�
 
 这些应用随附 **`mgu-renderd`**，一个使用 C 和 OpenGL ES 2 的渲染引擎。自 2.0 起，它使用 Robert Nisipeanu 和 IterioDev 开发的 [mgu-render](kit/renderd/README.md#the-engine-mgu-render)，该引擎从本项目最初的引擎发展而来。应用每帧发送几 KB 的**绘图指令**，由主机 Intel GPU 在独立合成层上绘制，并与显示刷新同步，实现**真正的 60 fps**，指针和条形动画连续平滑。
 
-<p align="center"><img src="docs/media/compare.gif" alt="相同的换挡转速画面：10 fps PNG 与全帧率 GPU 对比" width="80%"><br><sub>上：将相同帧停留到 10 fps，模拟 PNG 通道的常见速率。下：引擎绘制的每一帧。</sub></p>
+<p align="center"><img src="docs/media/compare.webp" alt="相同的换挡转速画面：约 5 fps PNG 与全帧率 GPU 对比" width="80%"><br><sub>上：以约 5 fps 模拟 PNG 通道（实际为 4–15 fps，取决于画面）。下：引擎绘制的每一帧。</sub></p>
 
 | | 原有 PNG 方式 | `mgu-renderd` |
 |---|---|---|
@@ -69,32 +69,32 @@ BMW 应用平台提供的自定义图形显示方式，是用 JavaScript 画图�
 
 <table>
 <tr>
-<td width="50%"><img src="docs/media/m_vitals.gif" alt="M 车辆仪表发动机页"><br><b>M Vitals</b>: 转速、增压、车速与挡位、功率、扭矩</td>
-<td width="50%"><img src="docs/media/gforce.gif" alt="G-Force"><br><b>G-Force</b>: 摩擦圆与轨迹、附着力边界、峰值和记录</td>
+<td width="50%"><img src="docs/media/m_vitals.webp" alt="M 车辆仪表发动机页"><br><b>M Vitals</b>: 转速、增压、车速与挡位、功率、扭矩</td>
+<td width="50%"><img src="docs/media/gforce.webp" alt="G-Force"><br><b>G-Force</b>: 摩擦圆与轨迹、附着力边界、峰值和记录</td>
 </tr>
 <tr>
-<td><img src="docs/media/draggy.gif" alt="Drag Timer"><br><b>Drag Timer</b>: 实时车速曲线、分段、¼ 英里</td>
-<td><img src="docs/media/brake_test.gif" alt="Brake Test"><br><b>Brake Test</b>: 100–0 距离、减速度曲线、制动衰退</td>
+<td><img src="docs/media/draggy.webp" alt="Drag Timer"><br><b>Drag Timer</b>: 实时车速曲线、分段、¼ 英里</td>
+<td><img src="docs/media/brake_test.webp" alt="Brake Test"><br><b>Brake Test</b>: 100–0 距离、减速度曲线、制动衰退</td>
 </tr>
 <tr>
-<td><img src="docs/media/m_vitals_chassis.gif" alt="M 车辆仪表底盘页"><br><b>M Vitals</b>: G 值、胎压与胎温、xDrive 分配</td>
-<td><img src="docs/media/warmup.gif" alt="Warm-Up"><br><b>Warm-Up</b>: 达到工作温度的时间、安全转速上限</td>
+<td><img src="docs/media/m_vitals_pages.webp" alt="M 车辆仪表底盘页"><br><b>M Vitals</b>: G 值、胎压与胎温、xDrive 分配</td>
+<td><img src="docs/media/warmup.webp" alt="Warm-Up"><br><b>Warm-Up</b>: 达到工作温度的时间、安全转速上限</td>
 </tr>
 <tr>
 <td><img src="docs/screens/m_vitals_fuel.png" alt="M 车辆仪表燃油与点火页"><br><b>M Vitals</b>: 进气、高低压燃油压力、点火正时、各缸失火</td>
-<td><img src="docs/screens/edrive.png" alt="eDrive"><br><b>eDrive</b>: 实际纯电续航、电池健康、上次充电、12 V</td>
+<td><img src="docs/media/edrive.webp" alt="eDrive"><br><b>eDrive</b>: 实际纯电续航、电池健康、上次充电、12 V</td>
 </tr>
 <tr>
 <td><img src="docs/screens/edrive_log.png" alt="eDrive 充电日志"><br><b>eDrive</b>: 充电日志、费用与总计</td>
-<td><img src="docs/screens/dyno.png" alt="Virtual Dyno"><br><b>Virtual Dyno</b>: 一次加速的功率与扭矩曲线</td>
+<td><img src="docs/media/dyno.webp" alt="Virtual Dyno"><br><b>Virtual Dyno</b>: 一次加速的功率与扭矩曲线</td>
 </tr>
 <tr>
-<td><img src="docs/screens/dtc_scanner.png" alt="Fault Scanner"><br><b>Fault Scanner</b>: 全控制单元故障码与说明</td>
-<td><img src="docs/screens/redline.png" alt="Redline"><br><b>Redline</b>: G20 风格转速条、大号挡位、换挡评分</td>
+<td><img src="docs/media/dtc_scanner.webp" alt="Fault Scanner"><br><b>Fault Scanner</b>: 全控制单元故障码与说明</td>
+<td><img src="docs/media/redline_hud.webp" alt="Redline"><br><b>Redline</b>: G20 风格转速条、大号挡位、换挡评分</td>
 </tr>
 <tr>
-<td><img src="docs/screens/service.png" alt="Service"><br><b>Service</b>: 保养需求、下次保养、项目详情</td>
-<td><img src="docs/screens/doom.png" alt="Doom"><br><b>Doom</b>: 全分辨率全屏 Freedoom，iDrive 控制器操作，自动存档</td>
+<td><img src="docs/media/service.webp" alt="Service"><br><b>Service</b>: 保养需求、下次保养、项目详情</td>
+<td><img src="docs/media/doom.webp" alt="Doom"><br><b>Doom</b>: 全分辨率全屏 Freedoom，iDrive 控制器操作，自动存档</td>
 </tr>
 <tr>
 <td><img src="docs/screens/edrive2.png" alt="eDrive 电池页"><br><b>eDrive</b>: 高压电池实时功率、回收与驱动相对电池限制、本次行程总计</td>
@@ -102,7 +102,7 @@ BMW 应用平台提供的自定义图形显示方式，是用 JavaScript 画图�
 </tr>
 </table>
 
-<sub>所有动画均使用应用内置的离线演示行程，经引擎自身绘图代码录制（`mgu-renderd --replay`，见 [6.3](#63-preview-build-deploy)），保留 HMI 返回箭头和状态图标，采用默认 M 三色主题。GIF 最高仅播放 50 fps，实车显示为 60 fps。每个应用另有 M 红、冰白和夜间琥珀主题；实车中的相同页面显示实时车辆数据。</sub>
+<sub>所有动画均使用应用内置的离线演示行程，经引擎自身绘图代码录制（`mgu-renderd --replay`，见 [6.3](#63-preview-build-deploy)），保留 HMI 返回箭头和状态图标，采用默认 M 三色主题。此处动画以 30 fps 播放，实车显示为 60 fps。每个应用另有 M 红、冰白和夜间琥珀主题；实车中的相同页面显示实时车辆数据。</sub>
 
 ## 目录
 
@@ -597,7 +597,7 @@ node kit/tools/preview.js dist/boost out wait=8 render --gpu out/stream.bin
 录制文首动画时，`frames=<n>` 以每秒 60 帧实时绘制 n 帧，`mgu-renderd --replay ... --raw` 写出每帧。`make_gif.sh` 完成整个流程并编码 GIF，需 Docker 和 ffmpeg：
 
 ```sh
-kit/tools/make_gif.sh docs/media/redline.gif redline 6 6 --set coldGuard=false   # 演示行程 6 秒后，录制 6 秒
+kit/tools/make_gif.sh redline.gif redline 6 6 --set coldGuard=false   # 演示行程 6 秒后，录制 6 秒
 ```
 
 示例在演示行程开始 6 秒后录制 6 秒。

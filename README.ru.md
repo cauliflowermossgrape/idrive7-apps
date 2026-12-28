@@ -14,7 +14,7 @@
   <img alt="iDrive 7" src="https://img.shields.io/badge/BMW-iDrive%207%20MGU-e4002b?style=for-the-badge">
 </p>
 
-<p align="center"><img src="docs/media/redline.gif" alt="Redline: полноэкранная шкала оборотов, индикаторы переключения и передача с анимацией 60 fps" width="100%"></p>
+<p align="center"><img src="docs/media/redline.webp" alt="Redline: полноэкранная шкала оборотов, индикаторы переключения и передача с анимацией 60 fps" width="100%"></p>
 
 Реальный запас хода на электротяге, состояние батареи и журнал зарядок для подключаемых гибридов, текущая мощность батареи, температуры ячеек и энергопотребление климата. Спортивная панель с наддувом, давлением топлива, опережением зажигания, пропусками зажигания и данными шин. Индикаторы переключения и полноэкранный тахометр, виртуальный диностенд, тесты торможения и разгона, измеритель перегрузок, помощник прогрева масла, сканер и очистка ошибок, сервисные интервалы автомобиля и Doom для стоянки. Приложения работают на штатной платформе, используют настоящие кнопки и меню HMI, читают данные автомобиля и сохраняются после перезагрузки. Всё можно удалить одной командой.
 
@@ -31,7 +31,7 @@
 
 Здесь используется **`mgu-renderd`** — движок на C и OpenGL ES 2 (начиная с версии 2.0 это [mgu-render](kit/renderd/README.md#the-engine-mgu-render) от Robert Nisipeanu и IterioDev, развитый из первого движка проекта). Приложение отправляет не картинки, а несколько килобайт **графических команд** на кадр. Движок рисует их на Intel GPU в отдельном слое композитора синхронно с обновлением дисплея. Результат — **настоящие 60 fps**, плавное движение стрелок и шкал.
 
-<p align="center"><img src="docs/media/compare.gif" alt="Одни кадры Redline с частотой 10 fps через PNG и с полной частотой через GPU" width="80%"><br><sub>Сверху: те же кадры с задержкой до 10 fps, обычной для PNG. Снизу: каждый кадр, рисуемый движком.</sub></p>
+<p align="center"><img src="docs/media/compare.webp" alt="Один и тот же разгон Redline: около 5 fps через PNG и с полной частотой через GPU" width="80%"><br><sub>Сверху: имитация пути PNG, около 5 fps (на деле 4–15, зависит от картинки). Снизу: каждый кадр, рисуемый движком.</sub></p>
 
 | | Штатный путь: PNG | `mgu-renderd` |
 |---|---|---|
@@ -66,32 +66,32 @@
 
 <table>
 <tr>
-<td width="50%"><img src="docs/media/m_vitals.gif" alt="M Vitals, страница двигателя"><br><b>M Vitals</b>: обороты, наддув, скорость и передача, мощность, момент</td>
-<td width="50%"><img src="docs/media/gforce.gif" alt="G-Force"><br><b>G-Force</b>: круг сцепления со следом, предел сцепления, пики и рекорды</td>
+<td width="50%"><img src="docs/media/m_vitals.webp" alt="M Vitals, страница двигателя"><br><b>M Vitals</b>: обороты, наддув, скорость и передача, мощность, момент</td>
+<td width="50%"><img src="docs/media/gforce.webp" alt="G-Force"><br><b>G-Force</b>: круг сцепления со следом, предел сцепления, пики и рекорды</td>
 </tr>
 <tr>
-<td><img src="docs/media/draggy.gif" alt="Drag Timer"><br><b>Drag Timer</b>: график скорости, промежуточные времена, ¼ мили</td>
-<td><img src="docs/media/brake_test.gif" alt="Brake Test"><br><b>Brake Test</b>: дистанция 100–0, график замедления, перегрев тормозов</td>
+<td><img src="docs/media/draggy.webp" alt="Drag Timer"><br><b>Drag Timer</b>: график скорости, промежуточные времена, ¼ мили</td>
+<td><img src="docs/media/brake_test.webp" alt="Brake Test"><br><b>Brake Test</b>: дистанция 100–0, график замедления, перегрев тормозов</td>
 </tr>
 <tr>
-<td><img src="docs/media/m_vitals_chassis.gif" alt="M Vitals, страница шасси"><br><b>M Vitals</b>: перегрузка, давление и температура шин, распределение xDrive</td>
-<td><img src="docs/media/warmup.gif" alt="Warm-Up"><br><b>Warm-Up</b>: время до рабочей температуры, безопасный предел оборотов</td>
+<td><img src="docs/media/m_vitals_pages.webp" alt="M Vitals, страница шасси"><br><b>M Vitals</b>: перегрузка, давление и температура шин, распределение xDrive</td>
+<td><img src="docs/media/warmup.webp" alt="Warm-Up"><br><b>Warm-Up</b>: время до рабочей температуры, безопасный предел оборотов</td>
 </tr>
 <tr>
 <td><img src="docs/screens/m_vitals_fuel.png" alt="M Vitals, топливо и зажигание"><br><b>M Vitals</b>: впускной воздух, давление HPFP/LPFP, зажигание, пропуски по цилиндрам</td>
-<td><img src="docs/screens/edrive.png" alt="eDrive"><br><b>eDrive</b>: реальный запас хода, состояние батареи, последняя зарядка, 12 В</td>
+<td><img src="docs/media/edrive.webp" alt="eDrive"><br><b>eDrive</b>: реальный запас хода, состояние батареи, последняя зарядка, 12 В</td>
 </tr>
 <tr>
 <td><img src="docs/screens/edrive_log.png" alt="Журнал зарядок eDrive"><br><b>eDrive</b>: журнал зарядок со стоимостью и итогами</td>
-<td><img src="docs/screens/dyno.png" alt="Virtual Dyno"><br><b>Virtual Dyno</b>: кривые мощности и момента по заезду</td>
+<td><img src="docs/media/dyno.webp" alt="Virtual Dyno"><br><b>Virtual Dyno</b>: кривые мощности и момента по заезду</td>
 </tr>
 <tr>
-<td><img src="docs/screens/dtc_scanner.png" alt="Fault Scanner"><br><b>Fault Scanner</b>: коды ошибок всех блоков с описаниями</td>
-<td><img src="docs/screens/redline.png" alt="Redline"><br><b>Redline</b>: шкала в стиле G20, крупная передача, оценка переключений</td>
+<td><img src="docs/media/dtc_scanner.webp" alt="Fault Scanner"><br><b>Fault Scanner</b>: коды ошибок всех блоков с описаниями</td>
+<td><img src="docs/media/redline_hud.webp" alt="Redline"><br><b>Redline</b>: шкала в стиле G20, крупная передача, оценка переключений</td>
 </tr>
 <tr>
-<td><img src="docs/screens/service.png" alt="Service"><br><b>Service</b>: требования обслуживания, следующий срок, подробности</td>
-<td><img src="docs/screens/doom.png" alt="Doom"><br><b>Doom</b>: Freedoom во весь экран, управление iDrive, автосохранение</td>
+<td><img src="docs/media/service.webp" alt="Service"><br><b>Service</b>: требования обслуживания, следующий срок, подробности</td>
+<td><img src="docs/media/doom.webp" alt="Doom"><br><b>Doom</b>: Freedoom во весь экран, управление iDrive, автосохранение</td>
 </tr>
 <tr>
 <td><img src="docs/screens/edrive2.png" alt="eDrive, батарея"><br><b>eDrive</b>: мощность высоковольтной батареи, рекуперация и движение относительно пределов, итоги поездки</td>
@@ -111,7 +111,7 @@
 </tr>
 </table>
 
-<sub>Все анимации записаны офлайн из встроенной демопоездки через собственный код движка (`mgu-renderd --replay`, см. [6.3](#63-preview-build-deploy)), поверх стрелки назад и значков HMI, в теме M Tricolour. GIF воспроизводится не более чем с 50 fps, автомобиль показывает 60. Также доступны темы M Red, Ice White и Night Amber. В автомобиле экраны показывают реальные данные.</sub>
+<sub>Все анимации записаны офлайн из встроенной демопоездки через собственный код движка (`mgu-renderd --replay`, см. [6.3](#63-preview-build-deploy)), поверх стрелки назад и значков HMI, в теме M Tricolour. Анимации здесь идут с 30 fps, автомобиль показывает 60. Также доступны темы M Red, Ice White и Night Amber. В автомобиле экраны показывают реальные данные.</sub>
 
 ---
 
@@ -606,7 +606,7 @@ node kit/tools/preview.js dist/boost out wait=8 render --gpu out/stream.bin
 Для анимации `frames=<n>` рисует n кадров со скоростью 60 fps в реальном времени, а `mgu-renderd --replay ... --raw` записывает каждый. `make_gif.sh` выполняет всё и кодирует GIF (нужны Docker и ffmpeg):
 
 ```sh
-kit/tools/make_gif.sh docs/media/redline.gif redline 6 6 --set coldGuard=false   # 6 с после 6 с демопоездки
+kit/tools/make_gif.sh redline.gif redline 6 6 --set coldGuard=false   # 6 с после 6 с демопоездки
 ```
 
 <a id="64-live-emulator"></a>
