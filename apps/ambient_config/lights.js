@@ -31,7 +31,8 @@
  * Quiet while driving (#360: an XM whose body module answers reads all along, but no write while the car moves): seen when
  * the writes go unanswered above MOVES_KMH and it still answers a read ('quietDriving', kept by main.js: o.quietDriving).
  * On such a car a colour is held LONG_S (the most a write can ask for) instead, so it lasts from one stop to the next, and
- * the writing goes on as soon as the car stands. A scene that moves stands still on its last colours meanwhile.
+ * the writing goes on as soon as the car stands. Nothing is sent while it moves: the first car's colour, held 254 s, went
+ * back to its own within a minute, as our renewal went unanswered (whether that ends it, or moving off does, isn't known). A scene that moves stands still on its last colours meanwhile.
  *
  *   const l = new Lights({ diag, log }); await l.find();
  *   l.lights -> [{ bus, nad, name, part, x, y, ... }]   l.state -> 'finding' | 'none' | 'car' | 'ours'
@@ -124,6 +125,9 @@ class Lights extends EventEmitter {
         }
         this.log.info('lights: silent' + (q ? ' for ' + Math.round((this.now() - q.at) / 1000) + ' s, since ' + kmh(q.speed) : '') + ', now ' + kmh(this.speed()) + (said.length ? ': ' + said.join(', ') : ''));
     }
+
+    /** A car that takes no light writes while it moves (quietDriving), moving now. */
+    _driving() { const v = this.quietDriving ? this.speed() : null; return typeof v === 'number' && v > MOVES_KMH; }
 
     /** The next TRACE_WRITES writes logged, each with its time since now, what it was and how long it took. */
     _traceFrom() { this._trace = TRACE_WRITES; this._traceT = this.now(); }
@@ -615,6 +619,23 @@ class Lights extends EventEmitter {
                     try { r = await this.diag.physical(this.bdc, 0x2e, c.data, 1500, echo(0x2e, c.data), { retryBaseMs: 20, maxRetries: 10 }); } catch (e) { r = null; }
                     c.res(r);
                     continue;
+                }
+                if (this._driving()) {
+                    // quietDriving: nothing sent until the car (nearly) stands, then every colour anew (the car may have
+                    // taken its own back meanwhile)
+                    if (!this._waits) {
+                        this._waits = true;
+                        this.error = 'colours change when the car stops';
+                        this.log.info('lights: driving (' + kmh(this.speed()) + '): nothing sent until the car stops');
+                        this.emit('change');
+                    }
+                    this._timer = setTimeout(() => this._kick(), STAND_LOOK_MS);
+                    return;
+                }
+                if (this._waits) {
+                    this._waits = false; this.error = null; this._last.clear(); this._frame = null; this._traceFrom();
+                    this.log.info('lights: slow or standing again (' + kmh(this.speed()) + '): writing');
+                    this.emit('change');
                 }
                 if (this._checkAt && this.now() >= this._checkAt && !this._release.length) { this._checkAt = 0; this._again(); continue; }
                 const w = this._next();

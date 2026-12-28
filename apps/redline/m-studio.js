@@ -357,14 +357,14 @@ function draw(cv, t, settings, studio, ui) {
                     'studio_m_indicators_visible',
                 ],
             ],
-            760
+            1400
         );
 
         if (items.signals.visible)
             ui.stepButtons(
                 cv,
                 t,
-                1050,
+                1070,
                 row2,
                 'hudIndShift',
                 [

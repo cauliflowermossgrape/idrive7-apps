@@ -134,7 +134,9 @@ const echo = (sid, data) => [sid + 0x40].concat(data);
 
     // 3. MHD map / Max Cooling: a foreign 7F 22 31 is not the DME refusing; its 6F echo counts.
     const ctx = { log, settings: { get: (k) => (k === 'tuner' ? 'mhd' : undefined) }, spec: { config: {} } };
-    b = bus((sid, data) => (sid === 0x2F ? [[0x7F, 0x22, 0x31], FOREIGN, echo(sid, data)] : null));
+    // (its index: a map goes out only on an engine with one engine unit, one_unit.js; 0x13 stays silent here)
+    const index = (sid, data, unit) => (unit === 0x12 && sid === 0x22 && data[0] === 0xF1 && data[1] === 0x50 ? [[0x62, 0xF1, 0x50, 0x0F, 0x26, 0xE8]] : null);
+    b = bus((sid, data, unit) => (sid === 0x2F ? [[0x7F, 0x22, 0x31], FOREIGN, echo(sid, data)] : index(sid, data, unit)));
     const tune = new TuneControl(ctx, { rpm: () => 800 });
     await tune.start(b.link);
     await tune.setMap(3);
@@ -142,7 +144,7 @@ const echo = (sid, data) => [sid + 0x40].concat(data);
     assert.strictEqual(tune.map, 3);
     await tune.setCooling(true);
     assert.strictEqual(tune.cooling, 'ON');
-    b = bus((sid, data) => (sid === 0x2F ? [FOREIGN, [0x7F, 0x2F, 0x31]] : null));   // an untuned DME still refuses
+    b = bus((sid, data, unit) => (sid === 0x2F ? [FOREIGN, [0x7F, 0x2F, 0x31]] : index(sid, data, unit)));   // an untuned DME still refuses
     await tune.start(b.link);
     await tune.setMap(2);
     assert.strictEqual(tune.note, 'Not available on this car');

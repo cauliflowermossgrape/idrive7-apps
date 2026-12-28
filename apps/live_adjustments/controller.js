@@ -15,6 +15,7 @@
 const { DiagLink } = require('./diaglink');
 const adapters = require('./adapters');
 const { MHD, mhdSend } = require('./real_adapters');
+const { oneUnit } = require('./one_unit');
 
 const MODES = ['OEM', 'OPEN', 'CLOSED'];
 const REFRESH_KEYS = ['arm'];                   // the settings (app.json) refresh() depends on
@@ -227,6 +228,7 @@ class Controller {
         }
         this.tune.busy = true;
         try {
+            if (kind === 'map' || kind === 'burbles') await oneUnit(this.link.diag, this.log);
             const r = tuner === 'mhd' ? await mhdSend(this.link, kind === 'map' ? MHD.MAP : MHD.COOLING, kind === 'map' ? value - 1 : (value ? 1 : 0))
                 : await this._bm3(kind, value);
             this.tune[kind + 'Accepted'] = r.accepted;

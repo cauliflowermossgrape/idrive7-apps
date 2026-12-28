@@ -131,13 +131,13 @@ class DiagLink {
      * called by an adapter that is BOTH matched and armed (see adapters.js); on its
      * own it just forwards bytes and reads the answer — it does not decide to send.
      */
-    async sendToDme(sid, data, timeoutMs) { return this.sendTo(this.dme, sid, data, timeoutMs); }
+    async sendToDme(sid, data, timeoutMs, opts) { return this.sendTo(this.dme, sid, data, timeoutMs, opts); }
 
     /** sendToDme to a given engine unit (a V8's second unit, 0x13, drives its own flap). */
-    async sendTo(addr, sid, data, timeoutMs) {
+    async sendTo(addr, sid, data, timeoutMs, opts) {
         if (!this.available) return { ok: false, reason: 'no diagnostic link' };
         this.log.info('UDS -> ' + (addr === this.dme ? 'DME ' : 'DME ' + hex(addr) + ' ') + hex(sid) + ' ' + bytesToHex(data));
-        const reply = await this.diag.physical(addr, sid, data, timeoutMs || 3000, replyTo(sid, data));
+        const reply = await this.diag.physical(addr, sid, data, timeoutMs || 3000, replyTo(sid, data), opts);
         if (!reply || !reply.length) return { ok: false, reason: 'timeout' };
         if (reply[0] === 0x7F) return { ok: false, nrc: reply[2], reason: NRC[reply[2]] || ('NRC ' + hex(reply[2])) };
         return { ok: true, sid: reply[0], data: reply.slice(1) };

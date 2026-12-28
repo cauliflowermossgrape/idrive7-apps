@@ -824,11 +824,11 @@ async function runRedline(ctx) {
             if (studio.panel === 'tyres' && !tyres.seen()) studio.panel = 'look';
             if (studio.panel === 'indicators') {
                 // the INDICATORS tab: the strip three times its size, a sample (left turn signal, Auto Hold holding)
-                const st = HudSignals.styleOf(P), sc = Math.min(3, 800 / st.w);
-                const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 });
+                const st = HudSignals.styleOf(P), sc = Math.min(3, 800 / st.w, 180 / st.h);
+                const iv = HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0, blindR: 'warn', range: 420 }, Date.now(), st, { outside: -2 });
                 HudSignals.draw(HudDraw.scaled(cv, sc, 432 - st.w * sc / 2, 172 - st.h * sc / 2), iv, st);
                 const on = P.get('hudIndicators') === true;
-                const mid = { hold: 'Auto Hold holding', clock: 'the time', clocktemp: 'the time and the outside temperature', clockunder: 'the time, the outside temperature below it', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
+                const mid = { hold: 'Auto Hold holding', clock: 'the time', clocktemp: 'the time and the outside temperature', clockunder: 'the time, the outside temperature below it', clockrange: 'the time, the range below it', range: 'the range', frost: 'the snowflake (3 \u00b0C or colder)', off: 'nothing between the arrows' }[st.middle];
                 // the car's own blink period once measured (hud-signals.js), and the blink earlier / later by eye
                 const per = indicators.value().periodMs, measured = per !== HudSignals.BLINK_MS;
                 cv.text(on ? 'A sample: the left turn signal and ' + mid + (measured ? '  \u00b7  your car blinks every ' + per + ' ms' : '') : 'Off: not shown on the HUD', 432, 314, 15, t.dim, { align: 'center', font: 'bold' });
@@ -836,10 +836,10 @@ async function runRedline(ctx) {
                 // shown on the HUD or not, in the preview's corner (the same switch as Gauge > Show > Indicators)
                 switches(cv, t, 60, null, [['Show on HUD', on, () => P.set('hudIndicators', !on)]], 40);
                 // the time's 12 / 24 h (Units) by it, with the time in the middle
-                if (HudSignals.hasClock(st.middle)) {
-                    G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
+                if (HudSignals.hasClock(st.middle)) G.button(cv, t, 640, 60, 180, 40, st.clock12 ? '12 h clock' : '24 h clock', () => { settings.set('hudClockUnit', st.clock12 ? '24' : '12'); return render(); }, { key: 'studio_clock_unit' });
+                if (HudSignals.hasClock(st.middle) || HudSignals.hasRange(st.middle)) {
                     // and its colour: white, grey or the arrows' (a tap: the next one)
-                    const CC = [['white', 'Time: white'], ['grey', 'Time: grey'], ['arrows', 'Time: as arrows']];
+                    const what = HudSignals.hasClock(st.middle) ? 'Time: ' : 'Range: ', CC = [['white', what + 'white'], ['grey', what + 'grey'], ['arrows', what + 'as arrows']];
                     const ci = Math.max(0, CC.findIndex((c) => c[0] === st.clockColour));
                     G.button(cv, t, 440, 60, 190, 40, CC[ci][1], () => { P.set('hudIndClockColour', CC[(ci + 1) % CC.length][0]); return render(); }, { key: 'studio_clock_colour' });
                     const CS = [['small', 'Size: small'], ['normal', 'Size: normal'], ['large', 'Size: large']];
@@ -1004,9 +1004,9 @@ async function runRedline(ctx) {
             } else {
                 // PLACE (#325): each part's size and position, a step at a time through each setting's own steps (live
                 // on the glass): the gauge, the readouts (in a place of their own), the indicators, the directions
-                const part = studio.part || 'gauge', apartOk = HudDraw.RO_STYLES.indexOf(o.style) >= 0;
+                const part = studio.part === 'blind' && settings.get('hudBlindSeen') !== true ? 'gauge' : studio.part || 'gauge', apartOk = HudDraw.RO_STYLES.indexOf(o.style) >= 0;
                 cv.text('Part', 40, R1 + 27, 18, t.dim, { font: 'bold', spacing: 0.3 });
-                G.segment(cv, t, 130, R1, 620, 40, [['gauge', 'Gauge'], ['readouts', 'Readouts'], ['indicators', 'Indicators'], ['directions', 'Directions']].map((op) => ({
+                G.segment(cv, t, 130, R1, 620, 40, [['gauge', 'Gauge'], ['readouts', 'Readouts'], ['indicators', 'Indicators'], ['directions', 'Directions']].concat(settings.get('hudBlindSeen') === true ? [['blind', 'Blind spot']] : []).map((op) => ({
                     label: op[1], run: () => { studio.part = op[0]; return render(); }, on: op[0] === part, key: 'studio_part_' + op[0] })));
                 const px0 = (v) => (v > 0 ? '+' : '') + v + ' px', pct = (v) => v + ' %', auto = (v) => (v === 0 ? 'auto' : (v > 0 ? '+' : '') + v);
                 const steps3 = (size, x, y, fx, fy, reset) => {
@@ -1032,6 +1032,18 @@ async function runRedline(ctx) {
                     const on = P.get('hudIndicators') === true;
                     switches(cv, t, R1, null, [['Show on HUD', on, () => P.set('hudIndicators', !on)]], RX);
                     steps3('hudIndSize', 'hudIndX', 'hudIndY', auto, auto, [['hudIndSize', 100], ['hudIndX', 0], ['hudIndY', 0]]);
+                } else if (part === 'blind') {
+                    // the blind spot marks: their look, size, distance from the arrows and height (#323)
+                    const on = P.get('hudIndBlind') !== false;
+                    if (P.get('hudIndicators') !== true) cv.text('Switch on Indicators first: the marks are part of them', RX, R1 + 27, 16, t.dim, { font: 'bold' });
+                    else {
+                        switches(cv, t, R1, null, [['Show on HUD', on, () => P.set('hudIndBlind', !on)]], RX);
+                        choiceRow(cv, t, R1, 'Look', 'hudIndBlindLook', P.get('hudIndBlindLook') || 'bar', [['bar', 'Bars'], ['triangle', 'Triangles']], !on, 1060, 90);
+                        stepButtons(cv, t, 40, R2, 'hudIndBlindSize', [['Smaller', -1], ['Bigger', 1]], pct);
+                        stepButtons(cv, t, 430, R2, 'hudIndBlindGap', [['Closer', -1], ['Apart', 1]], (v) => (v === 0 ? 'by the arrows' : px0(v)));
+                        stepButtons(cv, t, 820, R2, 'hudIndBlindY', [['Up', -1], ['Down', 1]], (v) => (v === 0 ? 'level' : px0(v)));
+                        G.button(cv, t, 1210, R2, 160, 40, 'Reset', () => { [['hudIndBlindLook', 'bar'], ['hudIndBlindSize', 100], ['hudIndBlindGap', 0], ['hudIndBlindY', 0]].forEach((q) => P.set(q[0], q[1])); return render(); }, { key: 'studio_place_reset_blind' });
+                    }
                 } else {
                     // the directions' corner (and the tyre widget's, which shows there when the directions have no turn)
                     cv.text('The turn-by-turn directions; the tyre widget shows there too', RX, R1 + 27, 16, t.dim, { font: 'bold' });
@@ -1068,8 +1080,8 @@ async function runRedline(ctx) {
             HudDraw.drawLayer(HudDraw.scaled(cv, k * tr.w / HudDraw.IW, ox + tr.x * k, oy + tr.y * k), f);
             if (o.roApart) { const rr = Hud.readoutsPlaceOf(P, o.style); rects.readouts = rr; HudDraw.drawReadoutsBox(HudDraw.scaled(cv, k * rr.w / HudDraw.RW, ox + rr.x * k, oy + rr.y * k), f); }
             if (P.get('hudIndicators') === true) {
-                const st = HudSignals.styleOf(P), ir = Hud.signalsPlaceOf(P, st); rects.indicators = ir;
-                HudSignals.draw(HudDraw.scaled(cv, k * ir.w / st.w, ox + ir.x * k, oy + ir.y * k), HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0 }, Date.now(), st, { outside: -2 }), st);
+                const st = HudSignals.styleOf(P), ir = Hud.signalsPlaceOf(P, st); rects.indicators = ir; rects.blind = ir;
+                HudSignals.draw(HudDraw.scaled(cv, k * ir.w / st.w, ox + ir.x * k, oy + ir.y * k), HudSignals.viewOf({ turn: 'left', hold: 'holding', turnAt: 0, blindL: 'warn', blindR: 'warn', range: 420 }, Date.now(), st, { outside: -2 }), st);
             }
             const nr = Hud.navPlaceOf(P); rects.directions = nr;
             const nb = box(nr);
@@ -1090,15 +1102,16 @@ async function runRedline(ctx) {
                 G.segment(cv, t, x, y, w, 40, options.map((op) => ({ label: op[1], run: () => { P.set(key, op[0]); return render(); },
                     on: op[0] === cur, busy: disabled, key: 'studio_' + key + '_' + op[0] })));
             };
+            const unit = st.miles ? 'mi' : 'km';
             // (Show on HUD: the switch in the preview's corner)
             seg('Gap', 40, 130, 330, R1, 'hudIndGap', st.gap, [['close', 'Close'], ['normal', 'Normal'], ['wide', 'Wide']], !on);
             seg('Colour', 590, 680, 350, R1, 'hudIndColour', st.colour, [['green', 'Green'], ['white', 'White'], ['amber', 'Amber'], ['blue', 'Blue']], !on);
             seg('Other arrow', 1050, 1170, 406, R1, 'hudIndIdle', st.idle, [['off', 'Off'], ['grey', 'Grey'], ['white', 'White']], !on);
-            seg('Middle', 40, 130, 680, R2, 'hudIndMiddle', st.middle, [['hold', 'Auto Hold'], ['clock', 'Time'], ['clocktemp', 'Time + °'], ['clockunder', 'Time / °'], ['frost', 'Frost'], ['off', 'Nothing']], !on);
+            seg('Middle', 40, 130, 760, R2, 'hudIndMiddle', st.middle, [['hold', 'Hold'], ['clock', 'Time'], ['clocktemp', 'Time + °'], ['clockunder', 'Time / °'], ['clockrange', 'Time / ' + unit], ['range', 'Range'], ['frost', 'Frost'], ['off', 'Nothing']], !on);
             // the blind spot bars (#331): on a car that has sent its lane change warning
-            if (settings.get('hudBlindSeen') === true) switches(cv, t, R2, null, [['Blind spot', P.get('hudIndBlind') !== false, () => { P.set('hudIndBlind', P.get('hudIndBlind') === false); return render(); }]], 840);
+            if (settings.get('hudBlindSeen') === true) switches(cv, t, R2, null, [['Blind spot', P.get('hudIndBlind') !== false, () => { P.set('hudIndBlind', P.get('hudIndBlind') === false); return render(); }]], 910);
             // (their size and place: Place > Indicators, with the other parts', #325)
-            if (studio.profile !== 'm') cv.text('Size and place: Place > Indicators', settings.get('hudBlindSeen') === true ? 1030 : 840, R2 + 27, 16, t.dim, { font: 'bold' });
+            if (studio.profile !== 'm') cv.text('Size and place: Place', settings.get('hudBlindSeen') === true ? 1080 : 910, R2 + 27, 16, t.dim, { font: 'bold' });
         }
         /** READOUTS has two sets of switches: engine and temperatures, or electrical (12 V, hybrid battery). */
         function readoutsPick(cv, t) {

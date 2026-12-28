@@ -115,7 +115,7 @@ const SKIP = ['hudHybridSeen', 'hudTyresSeen', 'hudTyreWidget', 'hudTyreCar', 'h
     // M MODE controls whether the layers exist (test_redline_m_mode.js).
     'hudMEnabled', 'hudMMode', 'hudMSetup',
     // the indicators strip's look: its own layer too (test_redline_hud.js)
-    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour', 'hudIndClockSize', 'hudIndShift', 'hudIndBlind', 'hudBlindSeen', 'hudRoSize', 'hudRoX', 'hudRoY'];
+    'hudIndColour', 'hudIndIdle', 'hudIndGap', 'hudIndSize', 'hudIndX', 'hudIndY', 'hudIndMiddle', 'hudClockUnit', 'hudIndClockColour', 'hudIndClockSize', 'hudIndShift', 'hudIndBlind', 'hudIndBlindLook', 'hudBlindSeen', 'hudRoSize', 'hudRoX', 'hudRoY'];
 const variants = [];
 spec.settings.filter((s) => s.key && (/^hud/.test(s.key) || s.key === 'lights') && SKIP.indexOf(s.key) < 0).forEach((s) => {
     if (s.type === 'bool') variants.push([s.key, !s.default]);

@@ -365,7 +365,7 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         && HS.turnOf({ activeFunctionIndicateDirection: 'ANKUENDIGUNGSBLINKEN' }) === null, 'turn signals by shortened names (#330, #331: iDrive 8): the side from the name or the stalk');
     let t = 1000;
     const lines = [], ind = HS.start({ log: { info: (l) => lines.push(l) }, now: () => t }), h = ind.handlers();
-    ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance,de.bmw.infotainment.vehicle.CDS2', 'its four interfaces, merged into the app\'s one watch each (main.js)');
+    ok(Object.keys(h).sort().join() === 'de.bmw.body.Light,de.bmw.chassis.VehicleStabilizationManagement,de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance,de.bmw.infotainment.KombiIF,de.bmw.infotainment.vehicle.CDS2', 'its five interfaces, merged into the app\'s one watch each (main.js)');
     Object.keys(h).forEach((i) => ok(spec.signals[i] && Object.keys(h[i]).every((f) => spec.signals[i][f] || (spec.signals[i]._broadcasts || []).indexOf(f) >= 0), i + ': in app.json'));
     ok(HS.viewOf(ind.value(), t) === null, 'nothing on: nothing drawn');
     h['de.bmw.body.Light'].StatusFunctionsIndicators({ activeFunctionIndicateDirection: 'DAUERBLINKEN_LINKS' });
@@ -522,6 +522,52 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
         ok(Hud.signalsPlaceOf(tall).h === HS.styleOf(tall).h && HS.styleOf(tall).h > HS.SH, 'large, two lines: the strip on the HUD as tall as its picture');
         ok(mid('clockunder').w === mid('clock').w && box({}, null).gaps === 0 && HS.needsOutside('clockunder'), 'no wider than the time alone; not known, the time alone');
         ok(box({ m: 'clock', hudIndClockSize: 'large' }, null).last - box({ m: 'clock', hudIndClockSize: 'large' }, null).first > box({ m: 'clock' }, null).last - box({ m: 'clock' }, null).first && declared.hudIndClockSize.default === 'normal', 'larger: taller; a setting, normal by default');
+    }
+    // the range (#323, shakhid): alone or below the time, km or miles, nothing without a value
+    {
+        const ri = HS.start({ log: { info: () => {} }, now: () => 1000 }), K = ri.handlers()['de.bmw.infotainment.KombiIF'];
+        const at = (m, o) => HS.viewOf(ri.value(), t1405, mid(m, o));
+        ok(at('range') === null && at('clockrange').range === null, 'range not known: nothing, or the time alone');
+        [4095, 65535, -1, undefined, 'x'].forEach((r) => { K.statusRangeTankStatus({ range: 300 }); K.statusRangeTankStatus({ range: r }); ok(ri.value().range === null, 'range ' + r + ': no value'); });
+        K.statusRangeTankStatus(null);
+        K.statusRangeTankStatus({ range: 452 });
+        ok(at('range').range === '452 km' && at('range', { speedUnit: 'mph' }).range === '281 mi' && at('clockrange').clock === '14:05' && at('clock').range === null, 'range: km, or miles as the speed');
+        K.statusRangeTankStatus({ range: 0 }); ok(at('range').range === '0 km', 'an empty tank: 0, not nothing');
+        K.statusRangeTankStatus({ range: 1250 });
+        ok(HS.viewKey(at('range')) !== HS.viewKey(at('range', { speedUnit: 'mph' })), 'a new range is drawn');
+        ['small', 'normal', 'large'].forEach((z) => ['close', 'normal', 'wide'].forEach((gp) => ['range', 'clockrange'].forEach((m) => {
+            const o = { hudIndClockSize: z, hudIndGap: gp }, sx = mid(m, o), c = new Canvas(sx.w, sx.h); HS.draw(c, at(m, o), sx);
+            let lo = sx.w, hi = 0, top = sx.h, bot = 0; for (let y = 0; y < sx.h; y++) for (let x = 0; x < sx.w; x++) if (c.d[(y * sx.w + x) * 4 + 3]) { lo = Math.min(lo, x); hi = Math.max(hi, x); top = Math.min(top, y); bot = Math.max(bot, y); }
+            ok(lo > 32 && hi < sx.w - 33 && Math.abs(lo + hi - sx.w) <= 4 && top >= 1 && bot <= sx.h - 2, m + ', ' + z + ', gap ' + gp + ': clear of the arrows (' + [lo, hi, sx.w, top, bot, sx.h].join() + ')');
+        })));
+    }
+    // the blind spot marks' own look, size and place (#323): the arrows stay where they were, everything on the scene
+    {
+        const seen = (o) => settingsOf(Object.assign({ hudBlindSeen: true }, o));
+        // the lit left arrow's box on the scene, and the marks'
+        const look = (o) => {
+            const s = seen(o), st = HS.styleOf(s), r = Hud.signalsPlaceOf(s, st), c = new Canvas(st.w, st.h), k = r.w / st.w;
+            HS.draw(c, { left: true, right: false, turn: 'left', blindL: 'warn', blindR: 'acute' }, st);
+            const box = (test) => { let a = [1e9, 1e9, -1, -1]; for (let y = 0; y < st.h; y++) for (let x = 0; x < st.w; x++) { const i = (y * st.w + x) * 4; if (c.d[i + 3] > 200 && test(c.d[i], c.d[i + 1], c.d[i + 2])) a = [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)]; } return a.map((v, i) => (i % 2 ? r.y : r.x) + v * k); };
+            return { st, r, arrow: box((R, G, B) => G > 200 && R < 100), left: box((R, G) => R > 240 && G > 150), right: box((R, G) => R > 240 && G < 80) };
+        };
+        const d = look({});
+        ok(d.st.w === HS.SW + 24 && d.st.h === HS.SH, 'the marks by default: the strip as before');
+        [{ hudIndBlindGap: 60 }, { hudIndBlindY: -60 }, { hudIndBlindY: 60 }, { hudIndBlindSize: 200 }, { hudIndBlindLook: 'triangle' }, { hudIndBlindLook: 'triangle', hudIndBlindSize: 150, hudIndBlindGap: 40, hudIndBlindY: -40 },
+            { hudIndBlindGap: 50, hudIndSize: 150, ref: { hudIndSize: 150 } }].forEach((o) => {
+            const ref = look(o.ref || {}), q = look(o), n = JSON.stringify(o);
+            ok(q.arrow.every((v, i) => Math.abs(v - ref.arrow[i]) <= 2), n + ': the arrow stays (' + q.arrow.map(Math.round) + ' / ' + ref.arrow.map(Math.round) + ')');
+            ok(q.left[2] > 0 && q.right[2] > 0 && q.left[2] < q.arrow[0], n + ': both marks drawn, clear of the arrow');
+        });
+        ok(look({ hudIndBlindGap: 60 }).left[0] < d.left[0] - 50 && look({ hudIndBlindGap: 60 }).right[2] > d.right[2] + 50, 'apart: both sides move out');
+        ok(look({ hudIndBlindY: -40 }).left[1] < d.left[1] - 35 && look({ hudIndBlindY: 40 }).left[3] > d.left[3] + 35, 'up and down');
+        let off = 0, n = 0;
+        ['close', 'wide'].forEach((g) => ['hold', 'clocktemp', 'clockrange'].forEach((m) => ['bar', 'triangle'].forEach((l) => [50, 100, 200].forEach((z) => [50, 200].forEach((bz) => [0, 160].forEach((bg) => [-100, 0, 100].forEach((by) => [-400, 0, 400].forEach((x) => {
+            const s = seen({ hudIndGap: g, hudIndMiddle: m, hudIndClockSize: 'large', hudIndBlindLook: l, hudIndSize: z, hudIndBlindSize: bz, hudIndBlindGap: bg, hudIndBlindY: by, hudIndX: x }), st = HS.styleOf(s), r = Hud.signalsPlaceOf(s, st);
+            n++; if (!(r.x >= 0 && r.y >= 0 && r.x + r.w <= 800 && r.y + r.h <= 480 && r.w === Math.min(800, Math.round(st.w * z / 100)) && st.w === Math.round(st.w) && st.h === Math.round(st.h))) off++;
+        }))))))));
+        ok(off === 0, 'every size and place of the marks: the picture on the scene (' + n + ' cases, ' + off + ' off)');
+        ok(['hudIndBlindLook', 'hudIndBlindSize', 'hudIndBlindGap', 'hudIndBlindY'].every((k) => Hud.PROFILE_KEYS.indexOf(k) >= 0 && declared[k]), 'the marks: each setup\'s own');
     }
     ok(HS.viewOf(null, 0, mid('frost'), { outside: 3 }).frost === true && HS.viewOf(null, 0, mid('frost'), { outside: 3.5 }) === null
         && HS.viewOf(null, 0, mid('frost'), { outside: null }) === null, 'Snowflake: at ' + HS.FROST_C + ' \u00b0C and colder, nothing warmer or unknown');
@@ -1134,7 +1180,7 @@ const labels = (items) => items.map((r) => r.label).join(',');
     // the electric share isn't shown until its scale is known (eDrive doesn't show it either): only logged raw
     // (powerlog.js) so a drive can settle it, on an optional interface
     const kombi = spec.signals['de.bmw.infotainment.KombiIF'];
-    ok(kombi && kombi._optional && Object.keys(kombi).filter((k) => k[0] !== '_').join() === 'statusDisplayElectricalPowerDistribution', 'KombiIF: the power distribution only, optional');
+    ok(kombi && kombi._optional && Object.keys(kombi).filter((k) => k[0] !== '_').join() === 'statusDisplayElectricalPowerDistribution,statusRangeTankStatus', 'KombiIF: the power distribution and the range only, optional');
     ok(!declared.hudShowEShare && !/eShare|ELECTRIC'|PowerDistribution/.test(fs.readFileSync(path.join(APP, 'hud.js'), 'utf8')), 'no electric-share readout');
     // the recovery / power bar: hybrids only; fuel use on any car (2026-11-10)
     {
