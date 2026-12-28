@@ -7,7 +7,7 @@
  *     between 1 and 99 % says the car has xDrive (kept: the tab then shows without the experimental setting)
  *   - wheel slip: Powertrain.ActualValueRPMWheel, each wheel against the four's average and the front axle
  *     against the rear, in % (its scaling is not known, these ratios need none); above SLIP_KMH only
- *   - steering wheel angle (SteeringAngle, 0.04395 ° per bit, signed), yaw rate (CDS2, 0.005 °/s per bit - 163.84),
+ *   - steering wheel angle (SteeringAngle, 0.04395 ° per bit - 1440.11: straight ahead in the middle), yaw rate (CDS2, 0.005 °/s per bit - 163.84),
  *     lateral and longitudinal g (kit/car.js 'accel')
  *
  *   const x = new XDriveLive(ctx, car);  await x.start();  x.view() -> { rear, wheels: { FL, FR, RL, RR }, axle, steer, yaw, gLat, gLong }
@@ -45,7 +45,7 @@ class XDriveLive {
         await w(PT, { ActualValueRPMWheel: (v) => this.wheels(v) });
         const steer = (v) => {
             const r = v && v.actualValueSteeringAngleDriver;
-            if (typeof r === 'number' && r !== 65535) this.put('steer', (r >= 32768 ? r - 65536 : r) * 0.04395);
+            if (typeof r === 'number' && r !== 65535) this.put('steer', r * 0.04395 - 1440.11);
         };
         await w(STEER, { ActualSteeringAngleDriver: steer, actualSteeringAngleDriverNoCRC: steer });
         await w(CDS2, { statusYawVelocityVehicle: (v) => { const r = v && v.yawVelocityVehicle; if (typeof r === 'number' && r !== 65535) this.put('yaw', r * 0.005 - 163.84); } });

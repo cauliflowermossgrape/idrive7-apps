@@ -29,7 +29,7 @@ const car = { data: () => d };
     d = Object.assign({}, d, { speed: 40 });
     const v = x.view();
     ok(near(v.wheels.RL, 10) && near(v.wheels.RR, -10) && near(v.wheels.FL, 0) && near(v.axle, 0), 'slip against the average, front against rear');
-    h.ActualSteeringAngleDriver({ actualValueSteeringAngleDriver: 65536 - 1000 });
+    h.ActualSteeringAngleDriver({ actualValueSteeringAngleDriver: 32767 - 1000 });
     h.statusYawVelocityVehicle({ yawVelocityVehicle: 32768 + 1000 });
     ok(near(x.view().steer, -43.95) && near(x.view().yaw, 5), 'steering and yaw scaled');
     ok(near(x.view().gLat, 0.31), 'g from the car');

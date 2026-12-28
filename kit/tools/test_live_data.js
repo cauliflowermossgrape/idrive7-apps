@@ -367,7 +367,8 @@ async function main() {
     assert.ok(val('tank', { fluidLevelFuelTank: 255 }).bad, 'tank 255 = no data');
     assert.strictEqual(val('tank', { fluidLevelFuelTank: '41' }).n, 41, 'numbers as strings');
     assert.ok(Math.abs(val('gLong', { longitudinalAccelerationCentreOfGravity: 32500 + 4903 }).n - 1) < 0.001, '1 g forward');
-    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 65536 - 1000 }).n + 43.95) < 0.001, 'steering: signed');
+    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 32767 - 1000 }).n + 43.95) < 0.01, 'steering: left');
+    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 32767 }).n) < 0.01, 'steering: straight ahead in the middle');
     assert.strictEqual(val('running', { statusEngineRunDrive: 'MOTOR_LAEUFT' }).text, 'running');
     assert.strictEqual(val('running', { statusEngineRunDrive: 2 }).text, 'running', 'enums as numbers');
     assert.ok(val('handbrake', { statusContactHandBrake: 'SIGNAL_UNGUELTIG' }).bad, 'invalid enum = no data');
