@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Engine log</title>
+<!-- The page behind the QR codes of Engine Config's Data Log. The log is in the link after the '#', which browsers keep
+     to themselves: nothing is sent anywhere. The last 5 logs stay in this browser (localStorage). -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a0d12;color:#fff;font:16px system-ui,sans-serif;padding:28px 18px 120px;max-width:720px;margin:0 auto}
+h1{font-size:26px;margin:0 0 4px}
+p{margin:0 0 20px;color:#98a3b1;line-height:1.45}
+.c{border-left:1px solid #c8d7f044;border-top:1px solid #c8d7f044;padding:10px 12px;margin-bottom:10px;background:linear-gradient(90deg,#1b2432,#0a0d12)}
+.c div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.c b{font-size:15px}.c span{color:#c3ccd8;font-size:14px;white-space:nowrap}
+canvas{width:100%;height:46px;display:block;margin-top:6px}
+.dots{display:flex;gap:12px;margin:26px 0}
+.dots i{width:44px;height:44px;border:2px solid #98a3b1;border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 18px system-ui}
+.dots i.on{background:#c81e28;border-color:#ff6466}
+h2{font-size:17px;margin:30px 0 8px;color:#c3ccd8}
+#old a{display:block;color:#fff;text-decoration:none;padding:14px 12px;border-top:1px solid #c8d7f033}
+nav{position:fixed;left:0;right:0;bottom:0;padding:14px 18px 24px;background:#0a0d12ee}
+nav button{display:block;font:600 18px system-ui,sans-serif;color:#fff;border:0;width:100%;max-width:684px;margin:0 auto;padding:15px;background:#c81e28;border-radius:12px}
+</style>
+<h1>Engine log</h1>
+<p id="info"></p>
+<main id="main"></main>
+<section id="old"></section>
+<nav hidden id="bar"><button id="save">Save log</button></nav>
+<script>
+'use strict';
+(function () {
+    var KEEP = 5, KEY = 'engine-logs', DIGITS = [0, 3, 5, 8, 10, 13, 15];
+    var $ = function (id) { return document.getElementById(id); };
+    var el = function (tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+    // [{ id, total, parts: { 1: digits, ... }, name }], newest first; a browser that keeps nothing still shows a one-code log
+    var memory = [];
+    function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return memory; } }
+    function store(list) { memory = list.slice(0, KEEP); try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) { /* private browsing */ } }
+
+    function bytes(d) {
+        var out = [];
+        for (var i = 0; i < d.length; i += 15) {
+            var g = d.substr(i, 15), k = DIGITS.indexOf(g.length), v = Number(g), b = [];
+            if (k < 0) throw new Error('damaged');
+            for (var j = 0; j < k; j++) { b.unshift(v % 256); v = Math.floor(v / 256); }
+            out = out.concat(b);
+        }
+        return out;
+    }
+    async function read(log) {
+        var all = [];
+        for (var i = 1; i <= log.total; i++) all = all.concat(bytes(log.parts[i]));
+        var s = new Blob([new Uint8Array(all)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        var b = new Uint8Array(await new Response(s).arrayBuffer()), e = b.indexOf(10), p = e + 1;
+        var o = JSON.parse(new TextDecoder().decode(b.slice(0, e)));
+        o.data = o.c.map(function (c) {
+            var a = 0, r = [];
+            for (var i = 0; i < o.n; i++) {
+                var q = 0, m = 1, x;
+                do { x = b[p++]; q += (x & 127) * m; m *= 128; } while (x > 127);
+                a += q % 2 ? -(q + 1) / 2 : q / 2;
+                r.push(a * c[2]);
+            }
+            return r;
+        });
+        return o;
+    }
+
+    function length(o) { var s = Math.round((o.n - 1) / o.hz); return s < 120 ? s + ' s' : Math.floor(s / 60) + ' min ' + s % 60 + ' s'; }
+    function draw(o) {
+        $('info').textContent = o.t + ' \u00b7 ' + length(o) + ' \u00b7 ' + o.n + ' rows';
+        o.c.forEach(function (c, k) {
+            var d = o.data[k], lo = Infinity, hi = -Infinity;
+            d.forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; });
+            var x = el('section', null, 'c'), row = el('div'), cv = el('canvas');
+            row.append(el('b', c[0]), el('span', lo.toFixed(c[3]) + ' to ' + hi.toFixed(c[3]) + ' ' + c[1]));
+            x.append(row, cv); $('main').append(x);
+            var w = cv.width = cv.clientWidth * 2, h = cv.height = 92, q = cv.getContext('2d');
+            q.strokeStyle = '#ff4a50'; q.lineWidth = 4; q.lineJoin = 'round'; q.beginPath();
+            d.forEach(function (y, j) { q.lineTo(j / Math.max(1, d.length - 1) * w, h - 5 - (h - 10) * (y - lo) / (hi - lo || 1)); });
+            q.stroke();
+        });
+        $('bar').hidden = false;
+        $('save').onclick = function () {
+            var quote = function (s) { return '"' + s.replace(/"/g, '""') + '"'; };
+            var lines = [['"Time (s)"'].concat(o.c.map(function (c) { return quote(c[0] + (c[1] ? ' (' + c[1] + ')' : '')); })).join()];
+            for (var j = 0; j < o.n; j++) lines.push([(j / o.hz).toFixed(2)].concat(o.data.map(function (d, k) { return d[j].toFixed(o.c[k][3]); })).join());
+            var a = el('a');
+            a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+            a.download = 'engine-log-' + o.t.replace(/[^0-9]+/g, '-') + '.csv';
+            a.click();
+        };
+    }
+    function older(list, id) {
+        var rest = list.filter(function (l) { return l.id !== id && l.name; });
+        if (!rest.length) return;
+        $('old').append(el('h2', 'Logs on this phone'));
+        rest.forEach(function (l) { var a = el('a', l.name); a.href = '#log-' + l.id; $('old').append(a); });
+    }
+
+    async function show() {
+        ['main', 'old', 'info'].forEach(function (k) { $(k).textContent = ''; });
+        $('bar').hidden = true;
+        var list = load(), h = location.hash.slice(1), log = null, m = /^1(\d{4})([1-9])([1-9])(\d+)$/.exec(h), saved = /^log-(\d{4})$/.exec(h);
+        if (m) {
+            log = list.find(function (l) { return l.id === m[1] && l.total === +m[3]; }) || { id: m[1], total: +m[3], parts: {} };
+            log.parts[m[2]] = m[4];
+            list = [log].concat(list.filter(function (l) { return l !== log && l.id !== log.id; }));
+            store(list);
+        } else if (saved) log = list.find(function (l) { return l.id === saved[1]; });
+        if (!log) { $('info').textContent = 'Scan the code on the car\u2019s screen: Engine Config, Data Log.'; older(list); return; }
+        var have = Object.keys(log.parts).length;
+        if (have < log.total) {
+            $('info').textContent = 'Code ' + (m ? m[2] : have) + ' of ' + log.total + ' is here. Scan the other codes on the car\u2019s screen with this phone.';
+            var dots = el('div', null, 'dots');
+            for (var i = 1; i <= log.total; i++) dots.append(el('i', i, log.parts[i] ? 'on' : ''));
+            $('main').append(dots); older(list, log.id); return;
+        }
+        if (typeof DecompressionStream === 'undefined') { $('info').textContent = 'This browser is too old to open the log. Update it, or open the link in Chrome.'; return; }
+        try {
+            var o = await read(log);
+            draw(o);
+            log.name = o.t + ' \u00b7 ' + length(o);
+            store(list);
+        } catch (e) { $('info').textContent = 'The code was not read right. Please scan it again.'; }
+        older(list, log.id);
+    }
+    window.addEventListener('hashchange', show);
+    show();
+})();
+</script>
+</html>
