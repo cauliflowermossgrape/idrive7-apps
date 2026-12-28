@@ -221,12 +221,21 @@ class Matrix {
     }
 }
 
-/** The data bits: byte mode, the count, the bytes, the terminator and the padding, as codewords. */
-function dataBits(bytes, ver, ecl) {
+/** Bits a text of digits takes after the bytes: mode, count, 10 bits for three digits. */
+const digitBits = (n, ver) => (n ? 4 + (ver < 10 ? 10 : ver < 27 ? 12 : 14) + Math.floor(n / 3) * 10 + [0, 4, 7][n % 3] : 0);
+const fits = (n, digits, ver, ecl) => 4 + (ver < 10 ? 8 : 16) + n * 8 + digitBits(digits, ver) <= dataCodewords(ver, ecl) * 8;
+
+/** The data bits: byte mode, the count, the bytes, then the digits (numeric mode), the terminator and the padding, as codewords. */
+function dataBits(bytes, ver, ecl, digits) {
     const bits = [], put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
     put(4, 4);
     put(bytes.length, ver < 10 ? 8 : 16);
     for (const b of bytes) put(b, 8);
+    if (digits) {
+        put(1, 4);
+        put(digits.length, ver < 10 ? 10 : ver < 27 ? 12 : 14);
+        for (let i = 0; i < digits.length; i += 3) { const d = digits.substr(i, 3); put(parseInt(d, 10), [0, 4, 7, 10][d.length]); }
+    }
     const cap = dataCodewords(ver, ecl) * 8;
     put(0, Math.min(4, cap - bits.length));
     put(0, (8 - bits.length % 8) % 8);
@@ -238,15 +247,16 @@ function dataBits(bytes, ver, ecl) {
 
 /**
  * A QR code of bytes. opts.version: that version (an error if the bytes don't fit), else the smallest that fits;
- * opts.ecl: 'L' (default, 7 % may be lost) or 'M' (15 %).
+ * opts.ecl: 'L' (default, 7 % may be lost) or 'M' (15 %); opts.digits: a string of digits after the bytes, packed
+ * three to 10 bits (a scanner reads one text: the bytes, then the digits).
  */
 function encode(bytes, opts) {
     const o = opts || {}, ecl = o.ecl === 'M' ? 'M' : 'L';
-    const data = Array.prototype.slice.call(bytes || []);
+    const data = Array.prototype.slice.call(bytes || []), digits = o.digits || '';
     let ver = o.version;
-    if (!ver) { ver = 1; while (ver < 40 && capacity(ver, ecl) < data.length) ver++; }
-    if (ver < 1 || ver > 40 || capacity(ver, ecl) < data.length) throw new Error('QR: ' + data.length + ' bytes do not fit in version ' + ver);
-    const words = addEcc(dataBits(data, ver, ecl), ver, ecl);
+    if (!ver) { ver = 1; while (ver < 40 && !fits(data.length, digits.length, ver, ecl)) ver++; }
+    if (ver < 1 || ver > 40 || !fits(data.length, digits.length, ver, ecl)) throw new Error('QR: ' + data.length + ' bytes' + (digits ? ' and ' + digits.length + ' digits' : '') + ' do not fit in version ' + ver);
+    const words = addEcc(dataBits(data, ver, ecl, digits), ver, ecl);
     const mx = new Matrix(ver);
     mx.functionPatterns();
     mx.codewords(words);
@@ -261,4 +271,4 @@ function encode(bytes, opts) {
     return { version: ver, ecl, size: mx.size, get: (x, y) => mx.get(x, y), mask: best };
 }
 
-module.exports = { encode, capacity };
+module.exports = { encode, capacity, fits };

@@ -142,19 +142,23 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
         require(MAIN);
         const S = {};
         SPEC.settings.forEach((s) => { S[s.key] = s.default; });
-        const c = ctxFor(S, { spec: SPEC });
+        S.carAnim = false;
+        // the chosen row's name is the larger one; each frame is drawn 100 ms or more after the last
+        let sizes = {};
+        const c = ctxFor(S, { spec: SPEC, canvas: (w, h) => { const cv = new Recorder(w, h), text = cv.text.bind(cv); sizes = {}; cv.text = (s, x, y, z, ...a) => { sizes[s] = z; return text(s, x, y, z, ...a); }; return cv; } });
+        const chosen = async () => { await new Promise((r) => setTimeout(r, 120)); await c.render(); return ['OEM', 'Open', 'Close', 'Drive mode'].sort((a, b) => sizes[b] - sizes[a])[0]; };
         await app.start(c.ctx);
         await ticks(50);
         await c.clicks.BTN_OPEN(); await ticks(50);
-        const before = (await c.render()).join(' ');
+        const before = await chosen();
         c.panic(true);
         await ticks(50);
-        const t = (await c.render()).join(' ');
+        const t = await chosen();
         await c.clicks.BTN_OPEN(); await ticks(50);
-        const after = (await c.render()).join(' ');
+        const after = await chosen();
         // (the flap's state as the page shows it: the simulated flap, as with no car)
-        ok(/Flap SIM Open\b/.test(before) && /Flap SIM OEM\b/.test(t), 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
-        ok(/Flap SIM OEM\b/.test(after), 'Live Adjustments: Open pressed while stopped sends nothing');
+        ok(before === 'Open' && t === 'OEM', 'Live Adjustments: Stop all hands the flap back to the DME (OEM)');
+        ok(after === 'OEM', 'Live Adjustments: Open pressed while stopped sends nothing');
         c.panic(false);
     }
 

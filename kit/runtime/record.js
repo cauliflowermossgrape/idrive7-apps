@@ -69,6 +69,30 @@ function setImage(id, w, h, data) {
     return im;
 }
 
+// pictures (photographs, glows): premultiplied RGBA drawn smoothly scaled, blended, following alpha() - a pixel with
+// colour but no alpha adds light. load() gives the pixels when a transport needs them, so an app can keep them packed.
+// Their ids are tagged: the renderer's own dialect lays op 18 out differently for them (id last, a corner radius)
+const PICTURE = 0x50000000;
+let pictureSeq = 0;
+const isPicture = (id) => (id >>> 24) === (PICTURE >>> 24);
+/** A picture of w x h (each side 1024 at most): load() -> Uint8Array / Buffer of premultiplied RGBA. For Recorder.picture(). */
+function makePicture(w, h, load) {
+    const p = { id: (PICTURE | (++pictureSeq & 0xffffff)) >>> 0, w: w | 0, h: h | 0, load, soft: null };
+    imageById.set(p.id, p);
+    return p;
+}
+function dropPicture(p) { if (p) { imageById.delete(p.id); p.soft = null; } }
+/** a picture's pixels for the software path: the last few stay unpacked */
+const softPics = [];
+function pictureData(p) {
+    const i = softPics.indexOf(p);
+    if (i >= 0) softPics.splice(i, 1);
+    if (!p.soft) p.soft = p.load();
+    softPics.unshift(p);
+    while (softPics.length > 8) softPics.pop().soft = null;
+    return p.soft;
+}
+
 // cached layers (static parts of widgets): drawn once, used by id
 let layerSeq = 0;
 const layerById = new Map();
@@ -111,9 +135,10 @@ class Recorder {
     /**
      * Something on the page a tap (or the iDrive controller, turned onto it and pressed) runs: run().
      * key names it from frame to frame (the controller stays on it). Drawn by the caller; where the kit
-     * runs the screen (display.js) it rings the one the controller is on.
+     * runs the screen (display.js) it rings the one the controller is on; look 'line': an open row or a flat button,
+     * marked with lines of light instead of a ring.
      */
-    target(x, y, w, h, run, key, r) { this.targets.push({ x, y, w, h, run, key: String(key), r }); return this; }
+    target(x, y, w, h, run, key, r, look) { this.targets.push({ x, y, w, h, run, key: String(key), r, look }); return this; }
 
     /* ---------- canvas.js API ---------- */
     /** Draw pixel image `id` (see setImage) scaled into x, y, w, h (nearest pixel). */
@@ -123,6 +148,14 @@ class Recorder {
         this._grow(7); const f = this.f, i = this.n;
         this.u[i] = OP.IMAGE; this.u[i + 1] = id; this.u[i + 2] = im.ver; f[i + 3] = x; f[i + 4] = y; f[i + 5] = w; f[i + 6] = h;
         this.images.add(id);
+        this.n += 7; return this;
+    }
+    /** Draw a picture (makePicture) smoothly scaled into x, y, w, h, its corners rounded by r. */
+    picture(p, x, y, w, h, r) {
+        if (!p || !(w > 0 && h > 0)) return this;
+        this._grow(7); const f = this.f, i = this.n;
+        this.u[i] = OP.IMAGE; f[i + 1] = x; f[i + 2] = y; f[i + 3] = w; f[i + 4] = h; f[i + 5] = r || 0; this.u[i + 6] = p.id;
+        this.images.add(p.id);
         this.n += 7; return this;
     }
     clear(c) { this._grow(2); this.u[this.n++] = OP.CLEAR; this.u[this.n++] = pack(c || [0, 0, 0, 0]); return this; }
@@ -301,7 +334,7 @@ class Recorder {
 function makeLayer(w, h, draw, textScale) {
     const r = new Recorder(Math.ceil(w), Math.ceil(h), { textScale });
     draw(r);
-    const L = { layerId: ++layerSeq, w: r.w, h: r.h, words: r.words().slice(), soft: null, sublayers: r.layersUsed, atlases: r.atlases, ramps: r.ramps };
+    const L = { layerId: ++layerSeq, w: r.w, h: r.h, words: r.words().slice(), soft: null, sublayers: r.layersUsed, atlases: r.atlases, ramps: r.ramps, images: r.images };
     layerById.set(L.layerId, L);
     return L;
 }
@@ -390,7 +423,7 @@ function play(words, real) {
         }
         case OP.RRECT: cv.roundRect(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], col(u[i + 5])); i += 6; break;
         case OP.RSTROKE: cv.strokeRoundRect(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], f[i + 5], col(u[i + 6])); i += 7; break;
-        case OP.RAMPRECT: cv.rampRect(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], rampList[u[i + 5]] || ['#fff'], f[i + 6], f[i + 7]); i += 8; break;
+        case OP.RAMPRECT: cv.rampRect(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], alpha < 1 ? (rampList[u[i + 5]] || ['#fff']).map((c) => { const v = rgba(c); return [v[0], v[1], v[2], v[3] * alpha]; }) : rampList[u[i + 5]] || ['#fff'], f[i + 6], f[i + 7]); i += 8; break;
         case OP.ARC: {
             const flags = u[i + 7];
             const opts = { round: !!(flags & 1) };
@@ -429,16 +462,19 @@ function play(words, real) {
             i += k * 8; break;
         }
         case OP.LAYER: { const L = layerById.get(u[i]); if (L) cv.blit(softLayer(L), f[i + 1], f[i + 2]); i += 3; break; }
-        case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); i += 6; break; }
-        case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: ignored)
+        case OP.IMAGE: if (isPicture(u[i + 5])) {
+            const p = imageById.get(u[i + 5]);
+            if (p && cv.drawPicture) cv.drawPicture(pictureData(p), p.w, p.h, f[i], f[i + 1], f[i + 2], f[i + 3], alpha, clip);
+            i += 6; break;
+        } else { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); i += 6; break; }
+        case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: pictures only)
         case OP.NOCLIP: clip = null; break;
         case OP.ALPHA: alpha = f[i]; i += 1; break;
         case OP.XF: cv = f[i] > 0 ? NOP : real; i += 3; break;
         default: return real;
         }
     }
-    void clip;
     return real;
 }
 
-module.exports = { triangulate, stripTris, Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, imageById };
+module.exports = { triangulate, stripTris, Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, imageById, makePicture, dropPicture, isPicture };

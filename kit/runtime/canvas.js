@@ -80,6 +80,33 @@ class Canvas {
     }
 
     /**
+     * Draw a picture (premultiplied RGBA, sw x sh) smoothly scaled into x, y, w, h, times alpha, inside clip
+     * ([x, y, w, h] or null): out = picture + canvas * (1 - the picture's alpha), as the renderer blends it.
+     */
+    drawPicture(src, sw, sh, x, y, w, h, alpha, clip) {
+        let x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y)), x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
+        if (clip) { x0 = Math.max(x0, Math.floor(clip[0])); y0 = Math.max(y0, Math.floor(clip[1])); x1 = Math.min(x1, Math.ceil(clip[0] + clip[2])); y1 = Math.min(y1, Math.ceil(clip[1] + clip[3])); }
+        if (x1 <= x0 || y1 <= y0) return this;
+        const A = alpha == null ? 1 : alpha, d = this.d, fx = sw / w, fy = sh / h;
+        for (let py = y0; py < y1; py++) {
+            const v = Math.max(0, Math.min(sh - 1, (py - y + 0.5) * fy - 0.5)), v0 = v | 0, r0 = v0 * sw * 4, r1 = Math.min(sh - 1, v0 + 1) * sw * 4, tv = v - v0;
+            let di = (py * this.w + x0) * 4;
+            for (let px = x0; px < x1; px++, di += 4) {
+                const q = Math.max(0, Math.min(sw - 1, (px - x + 0.5) * fx - 0.5)), q0 = q | 0, tq = q - q0, a0 = q0 * 4, a1 = Math.min(sw - 1, q0 + 1) * 4;
+                const k00 = (1 - tq) * (1 - tv) * A, k10 = tq * (1 - tv) * A, k01 = (1 - tq) * tv * A, k11 = tq * tv * A;
+                const i00 = r0 + a0, i10 = r0 + a1, i01 = r1 + a0, i11 = r1 + a1, da = d[di + 3] / 255;
+                const pa = src[i00 + 3] * k00 + src[i10 + 3] * k10 + src[i01 + 3] * k01 + src[i11 + 3] * k11, k = 1 - pa / 255, oa = pa / 255 + da * k;
+                for (let c = 0; c < 3; c++) {
+                    const p = src[i00 + c] * k00 + src[i10 + c] * k10 + src[i01 + c] * k01 + src[i11 + c] * k11, o = p + d[di + c] * da * k;
+                    d[di + c] = oa > 0 && oa < 1 ? Math.min(255, o / oa) : Math.min(255, o);
+                }
+                d[di + 3] = Math.min(255, oa * 255);
+            }
+        }
+        return this;
+    }
+
+    /**
      * Draw another canvas (a pre-drawn layer) at (x, y), alpha-blended. Fully
      * transparent pixels are skipped and opaque ones copied, so blitting a cached
      * layer costs far less than drawing it again.
@@ -626,6 +653,7 @@ class ScaledCanvas {
     stroke(pts, width, c) { this.canvas.stroke(this._pts(pts), width * this.k, c); return this; }
     fillUnder(pts, baseY, c) { this.canvas.fillUnder(this._pts(pts), baseY * this.k, c); return this; }
     drawImage(src, sw, sh, x, y, w, h) { const k = this.k; this.canvas.drawImage(src, sw, sh, x * k, y * k, w * k, h * k); return this; }
+    drawPicture(src, sw, sh, x, y, w, h, alpha, clip) { const k = this.k; this.canvas.drawPicture(src, sw, sh, x * k, y * k, w * k, h * k, alpha, clip && clip.map((v) => v * k)); return this; }
     blit(src, x, y) { return this.drawImage(src.d, src.w, src.h, x, y, src.w, src.h); }
     text(str, x, y, size, c, opts) {
         const k = this.k, o = opts && opts.spacing ? Object.assign({}, opts, { spacing: opts.spacing * k }) : opts;

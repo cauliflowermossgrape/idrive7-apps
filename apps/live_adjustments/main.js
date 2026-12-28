@@ -1,17 +1,18 @@
 'use strict';
 /**
- * Live Adjustments - native live tweaks for the BMW MGU (iDrive 7), one tab each:
+ * Engine Config - native live tweaks for the BMW MGU (iDrive 7), one tab each (drawn by ui.js, look.js):
  *   Exhaust Flap - BMW's own 0x60FD on the DME, or MHD's flap setting with MHD picked (controller.js + adapters), always there;
- *   Engine Map / Max Cooling / Burbles / Active Sound - the tune picked in Settings
- *   ("Tuning software": Off, BM3, MHD) gets its own tabs (tune.js). Off sends nothing;
+ *   Engine Map / Burbles / Max Cooling / Active Sound / Valet - the tune picked in Settings
+ *   ("Tuning software": Off, BM3, MHD, MG Flasher) gets its own tabs (tune.js). Off sends nothing;
  *   xDrive - EXPERIMENTAL, xDrive off until the ignition cycle (xdrive.js), only with its setting on;
  *   xDrive by the steering wheel - EXPERIMENTAL, hold the cruise Cancel key 4 s: off / back on (cancel_hold.js),
  *     its own setting, only with xDrive on; the BDC's key status is read, nothing else is sent;
  *   xDrive live - read only: front / rear split, wheel slip, steering, yaw and g (xdrive_live.js), with that setting
- *   or once the car showed it has xDrive.
+ *   or once the car showed it has xDrive;
+ *   Data Log - read only: values of the engine unit, recorded, to a phone or a USB stick (datalog.js, logpage.js).
  *
  * Exhaust Flap modes: OEM (hand the flap back to the DME), OPEN (request it open) and
- * CLOSE (request it shut) — the bottom action buttons — and DRIVE MODE: the flap follows the
+ * CLOSE (request it shut), and DRIVE MODE: the flap follows the
  * driving mode (auto.js: Sport -> Open, Comfort / Adaptive -> OEM, Eco Pro -> Close; saved with the
  * settings). On top (auto.js): Hold (Open / Close sent again every 15 s, the DME lets a tester's
  * command go after ~20 s) and "Close: hand back above" (Close paused above that engine speed, and
@@ -37,20 +38,33 @@ const { rescan, EVERY_MS: RESCAN_MS } = require('./rescan');
 const Car = require('./kit/car');
 const { AutoFlap } = require('./auto');
 const { PinLock } = require('./pin');
+const { Motion } = require('./motion');
+const { Names } = require('./names');
+const { Meter } = require('./meter');
+const { Logger } = require('./logger');
+const { DataLog } = require('./datalog');
+const { execFile } = require('child_process');
+const path = require('path');
 
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const PIN_PAGES = ['Engine Map', 'Burbles'];   // behind the PIN when its setting is on (pin.js)
 const MHD_READ_MS = 2000;           // MHD: the shown tab's setting read again
+const FRAME_MS = 32, STILL_MS = 100;   // a frame while something on the page moves, and while nothing does
 const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed older than this is none
 
-/** The tabs this car gets: Exhaust Flap always, the picked tune's pages, xDrive when switched on, xDrive live with
- * it or on a car that showed it has xDrive. */
+/** The tabs this car gets: the picked tune's pages, Exhaust Flap always, xDrive when switched on, xDrive live with it or
+ * on a car that showed it has xDrive, Data Log always. */
 function pagesFor(f, xdrive, live) {
-    return ['Exhaust Flap'].concat(f.map ? ['Engine Map'] : [], f.cooling ? ['Max Cooling'] : [],
-        f.burbles ? ['Burbles'] : [], f.asd ? ['Active Sound'] : [], xdrive ? ['xDrive'] : [], xdrive || live ? ['xDrive live'] : []);
+    return [].concat(f.map ? ['Engine Map'] : [], f.burbles ? ['Burbles'] : [], f.cooling ? ['Max Cooling'] : [], ['Exhaust Flap'],
+        f.asd ? ['Active Sound'] : [], f.valet ? ['Valet'] : [], xdrive ? ['xDrive'] : [], xdrive || live ? ['xDrive live'] : [], ['Data Log']);
 }
 
-// eased valve angle toward the current state (0 = shut, 1 = open)
+/** whose car the pages show: the licence asks for it by name */
+const creditsSheet = () => require('./kit/sheet').cardSheet({ title: 'Credits', heading: '2021 BMW M3 (G80)', subtitle: '3D car by twr422 · CC BY 4.0',
+    rows: [['Changes', 'Colour changed, BMW logo removed']],
+    note: 'sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a · creativecommons.org/licenses/by/4.0' });
+
+// where the valves are for the current state (0 = shut, 1 = open); motion.js turns them there
 function targetAngle(v) {
     const s = v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested;
     if (s === 'OPEN') return 1;
@@ -88,16 +102,18 @@ async function runEngineConfig(ctx) {
         const controller = new Controller(ctx);
         // engine speed for Max Cooling's rpm threshold: live values only, never the demo drive
         // xDrive (experimental) also wants speed and the selector: live values only as well
-        const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition', 'accel']);
+        const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition', 'accel', 'temps']);
         const tune = new TuneControl(ctx, { rpm: () => { const d = car.data(); return d.demo ? null : d.rpm; } });
         const xdrive = new XDriveControl(ctx, car);
         const xlive = new XDriveLive(ctx, car);
-        let angle = 0.18;
-        let page = 'Exhaust Flap';          // by name: the tune's tabs come and go with the setting
+        const motion = new Motion();
+        let page = null;                    // by name: the tune's tabs come and go with the setting; null: the first
+        let drawn = 0, soon = true;         // when the last frame was, and whether something on it moves
+        let shown = false;                  // the page is on screen
         let loop = null;
         let nextRead = 0;
         let panicked = false;               // Stop all is on
-        const repaint = () => (loop && loop.kick ? loop.kick() : render());
+        const repaint = () => { drawn = 0; return loop && loop.kick ? loop.kick() : render(); };
         // the Close rpm guard's engine speed: live and fresh only, never the demo drive
         const rpm = () => {
             const d = car.data();
@@ -159,60 +175,97 @@ async function runEngineConfig(ctx) {
         const pin = new PinLock({ get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) });
         acts.pinDigit = (n) => () => { pin.digit(n); repaint(); };
         acts.pinBack = () => { pin.back(); repaint(); };
-        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; if (on) tune.opened(); else pin.lock(); });
+        acts.slot = (n) => tuneAct(() => tune.setSlot(n));
+        acts.valet = (on) => tuneAct(() => tune.setValet(on));
+        acts.aggSet = (n) => () => { tune.pickAggression(n); repaint(); };
+        // the maps' and slots' own names, typed on the page (names.js)
+        const names = new Names({ get: (k) => settings.get(k), set: (k, v) => settings.set(k, v) });
+        acts.names = () => {
+            const m = tune.view(), mgf = m.tuner === 'mgf';
+            if (at() === 'Burbles') names.open(m.tuner, 'burb', 6, 0); else names.open(m.tuner, 'map', m.maps, mgf ? 0 : 1);
+            repaint();
+        };
+        acts.namesPick = (i) => () => { names.pick(i); repaint(); };
+        acts.namesKey = (k) => () => { names.key(k); repaint(); };
+        acts.namesDone = () => { names.done(); repaint(); };
+        // the Data Log: the engine unit is asked with the ignition on and while no other request of the app is out
+        const isDemo = () => settings.get('demo') === 'on';
+        const data = new DataLog({
+            get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), demo: isDemo, changed: () => repaint(),
+            meter: new Meter({ log,
+                link: () => new (require('./kit/readonly-diag').ReadOnlyDiag)(ctx.signals, log, { gapMs: 10 }).init(),
+                may: () => { const d = car.data(); return !panicked && !d.demo && d.condition >= 7 && !tune.busy && !controller.view().busy && !xdrive.busy && !xdrive.reading && !hold.polling; } }),
+            logger: new Logger({ dir: path.join(ctx.dataDir || '.', 'logs'), log,
+                space: (cb) => execFile('df', ['-kP', ctx.dataDir || '.'], { timeout: 5000 }, (e, out) => { const m = e ? null : /\s(\d+)\s+\d+%\s/.exec(String(out).split('\n')[1] || ''); cb(m ? Number(m[1]) / 1024 : null); }) }),
+        });
+        acts.log = (k) => () => { data.act(k); repaint(); };
+        acts.logValue = (k) => () => { data.toggle(k); repaint(); };
+        setInterval(() => { if (data.active) data.tick(); }, 100);
+        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; shown = on; if (on) tune.opened(); else { pin.lock(); names.done(); data.show(false); } });
+        if (ui.isVisible && ui.isVisible('MAIN')) shown = true;
         const pages = () => pagesFor(tune.features(), xdrive.enabled, xlive.seen);
+        /** the tab shown: the first until one is picked, or when the picked one went away */
+        const at = () => { const l = pages(); return l.indexOf(page) < 0 ? l[0] : page; };
+        const go = (p) => { if (p !== at()) names.done(); page = p; repaint(); };
+        if (ctx.settingsRow) ctx.settingsRow({ label: 'Credits', value: '3D car', open: creditsSheet });
 
         const render = async () => {
+            const now = Date.now();
+            if (now - drawn < (soon ? FRAME_MS : STILL_MS) && now >= drawn) return;
+            drawn = now;
             const v = controller.view();
-            const tgt = auto.desired === null ? 0.5 : targetAngle(v);       // null: not known (MHD)
-            angle += (tgt - angle) * 0.25;            // simple ease per frame
-            if (Math.abs(tgt - angle) < 0.003) angle = tgt;
-            v.angle = angle;
+            const open = auto.desired === null ? 0.5 : targetAngle(v);       // null: not known (MHD)
             v.requested = auto.desired;          // the word when there is no read-back
-            v.selected = auto.selected();        // the button lit: DRIVE MODE, or the mode pressed (Close stays lit while paused)
+            v.selected = panicked ? 'OEM' : auto.selected();     // the row lit: Drive mode, or the mode pressed (Close stays lit while paused); Stop all: handed back
             v.note = auto.note();
             // the steering wheel's flap shortcut (#342): its state on this tab (learning too, when xDrive is off)
             const wv = hold.view();
             v.wheel = wv.mode === 'flap' || (wv.mode === 'learn' && !xdrive.enabled) ? wv : null;
-            const list = pages();
-            if (list.indexOf(page) < 0) page = list[0];   // a tab that went away (disarmed / not detected)
-            v.pages = list;
-            v.page = page;
+            v.pages = pages();
+            v.page = at();
+            data.show(shown && v.page === 'Data Log');
             // MHD: its own menu in the cluster changes the flap and the map too, so the tab shown keeps reading its one,
             // with the ignition on
             const live = car.data();
             if (!panicked && !live.demo && live.condition >= 7 && Date.now() >= nextRead) {
                 nextRead = Date.now() + MHD_READ_MS;
-                const r = page === 'Exhaust Flap' ? controller.readMhd().then((mode) => mode && auto.observe(mode))
-                    : page === 'Engine Map' ? tune.readMap().then((changed) => changed && repaint()) : null;
+                const r = v.page === 'Exhaust Flap' ? controller.readMhd().then((mode) => mode && auto.observe(mode))
+                    : v.page === 'Engine Map' ? tune.readMap().then((changed) => changed && repaint()) : null;
                 if (r) r.catch((e) => log.error('mhd', e));
             }
             v.tune = tune.view();
-            v.pin = pin.locked() && PIN_PAGES.indexOf(page) >= 0 ? pin.view(page) : null;
-            if (page === 'xDrive' || page === 'xDrive live') {
+            v.pin = pin.locked() && PIN_PAGES.indexOf(v.page) >= 0 ? pin.view(v.page) : null;
+            v.nameList = names.list(v.tune.tuner);
+            v.names = names.view();
+            v.demo = isDemo();
+            v.colour = settings.get('carColour');
+            if (v.page === 'Max Cooling') v.temps = live.demo && !v.demo ? {} : { coolant: live.coolant, oil: live.oil };
+            if (v.page === 'Data Log') v.log = data.view();
+            if (v.page === 'xDrive' || v.page === 'xDrive live') {
                 const r = xdrive.tick();             // DBE1 read now and then, only on this tab
                 if (r) r.then(repaint).catch((e) => log.error('xdrive', e));
                 v.xdrive = xdrive.view();
                 v.xdrive.wheel = hold.view();
-                if (page === 'xDrive live') v.xlive = xlive.view();
+                if (v.page === 'xDrive live') v.xlive = xlive.view();
             }
+            const m = motion.step(v, now, open, settings.get('carAnim') !== false);
+            v.fx = m.fx; v.angle = m.fx.angle; soon = m.soon || !!v.names || !!(v.log && v.log.rec);
             const t = ctx.theme();
             const cv = ctx.canvas(UI.W, UI.H) || new Canvas(UI.W, UI.H);
-            UI.draw(cv, G, t, v, acts);           // acts → the kit draws OEM/OPEN/CLOSE, active one red
+            UI.draw(cv, G, t, v, acts);
             await ui.image('MAIN_GFX', cv);
         };
 
         loop = ctx.loop('MAIN', 20, render);
 
-        // we draw the four mode buttons on the canvas (active = red, like the other
-        // apps), so take them off the HMI bottom bar; SETTINGS stays in the bar.
+        // the four modes are rows of the page, so their buttons leave the HMI bottom bar; SETTINGS stays in it
         ['BTN_OPEN', 'BTN_CLOSE', 'BTN_OEM', 'BTN_DRIVE'].forEach((b) => ctx.hideButton && ctx.hideButton(b));
         ui.onClick('BTN_OPEN', acts.open);        // kept as a fallback if the bar button shows
         ui.onClick('BTN_CLOSE', acts.close);
         ui.onClick('BTN_OEM', acts.oem);
         ui.onClick('BTN_DRIVE', acts.drive);
-        ui.onClick('BTN_PAGE', () => { const l = pages(); page = l[(l.indexOf(page) + 1) % l.length]; return render(); });
-        ctx.onTab((i) => { const l = pages(); if (l[i]) page = l[i]; return render(); });
+        ui.onClick('BTN_PAGE', () => { const l = pages(); go(l[(l.indexOf(at()) + 1) % l.length]); return null; });
+        ctx.onTab((i) => { const l = pages(); if (l[i]) go(l[i]); return null; });
         // the DME is looked at again when the flap's or the tune's setting changes, or (armed) while none was found
         // yet: it may have been asleep at start-up. A theme change with the DME found sends nothing.
         const lost = () => controller.armedSetting && !(controller.ident && controller.ident.present);

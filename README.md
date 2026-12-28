@@ -152,11 +152,14 @@ More in [How apps draw](#44-how-apps-draw-remote-hmi-rhmi) and [`kit/renderd`](k
 <td><img src="docs/screens/live_data_trips.png" alt="Live Data, trips"><br><b>Live Data</b>: the trip computer, distance, fuel and cost per trip</td>
 </tr>
 <tr>
-<td><img src="docs/screens/live_adjustments.png" alt="Engine Config, exhaust flap"><br><b>Engine Config</b>: exhaust flap open, closed, handed back to the car (OEM) or following the driving mode (Sport open, Eco Pro closed), held against the DME's timeout</td>
-<td><img src="docs/screens/live_adjustments_closed.png" alt="Engine Config, exhaust flap closed"><br><b>Engine Config</b>: flap closed, the selected mode in red; Close handed back to the car above a set engine speed</td>
+<td><img src="docs/screens/live_adjustments.png" alt="Engine Config, exhaust flap"><br><b>Engine Config</b>: exhaust flap open, closed, handed back to the car (OEM) or following the driving mode (Sport open, Eco Pro closed); the outer pipes' valves turn with it</td>
+<td><img src="docs/screens/live_adjustments_map.png" alt="Engine Config, engine map"><br><b>Engine Config</b> (tuned DME, experimental): the engine map, with names of your own, for bootmod3, MHD and MG Flasher</td>
 </tr>
 <tr>
-<td><img src="docs/screens/live_adjustments_map.png" alt="Engine Config, engine map"><br><b>Engine Config</b> (tuned DME, experimental): engine map 1–4, Max Cooling, burbles and Active Sound as tabs, for the tuning software picked in Settings (shown here without a car)</td>
+<td><img src="docs/screens/live_adjustments_burbles.png" alt="Engine Config, burbles"><br><b>Engine Config</b> (tuned DME, experimental): burbles 0–12 on bootmod3, slots 0–5 on MG Flasher</td>
+<td><img src="docs/screens/live_adjustments_log_saved.png" alt="Engine Config, a saved log"><br><b>Engine Config</b>: the Data Log records up to six engine values; a QR code takes the log to the phone</td>
+</tr>
+<tr>
 <td><img src="docs/screens/doom.png" alt="Doom"><br><b>Doom</b>: Freedoom in full resolution across the whole screen, on the iDrive controller, saves itself</td>
 </tr>
 </table>
