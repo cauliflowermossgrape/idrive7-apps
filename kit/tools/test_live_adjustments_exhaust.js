@@ -556,7 +556,7 @@ async function specTests() {
     const S = {};
     spec.settings.forEach((s) => { S[s.key] = s; });
     await t('app.json: Engine Config\'s settings kept (names, defaults, Disarmed), Hold and the Close limit after the arm switch', async () => {
-        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['arm', 'hold', 'openAtStart', 'closeLimit', 'tuner', 'carColour', 'carAnim', 'mapNames', 'logValues', 'mapPin', 'mapPinCode', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'theme', 'layout', 'renderer', 'demo']);
+        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['tuner', 'arm', 'hold', 'openAtStart', 'closeLimit', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'mapPin', 'carColour', 'carAnim', 'theme', 'layout', 'renderer', 'demo', 'mapNames', 'logValues', 'mapPinCode']);
         assert.deepStrictEqual([S.arm.label, S.arm.default, S.tuner.default, S.xdrive.default, S.xdriveWheel.default], ['Exhaust Flap', 'off', 'off', 'off', 'off']);
         assert.deepStrictEqual([S.hold.default, S.closeLimit.default], ['on', '4000']);
         assert.ok(spec.autostart === true && S.openAtStart.default === 'off', 'started with the car, Open after every start off');

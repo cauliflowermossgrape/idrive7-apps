@@ -30,7 +30,11 @@ const car = { data: () => d, onSample: (fn) => { sample = fn; } };
     d = Object.assign({}, d, { speed: 40 });
     const v = x.view();
     ok(near(v.wheels.RL, 10) && near(v.wheels.RR, -10) && near(v.wheels.FL, 0) && near(v.axle, 0), 'slip against the average, front against rear');
-    h.ActualSteeringAngleDriver({ actualValueSteeringAngleDriver: 32767 - 1000 });
+    // both fields of a car's log: the one with a CRC has its bytes swapped
+    const angle = (f, n) => { h[f]({ actualValueSteeringAngleDriver: n }); return x.view().steer; };
+    ok(near(angle('ActualSteeringAngleDriver', 7296), 32796 * 0.04395 - 1440.11), 'the angle with a CRC: bytes swapped');
+    ok(near(angle('actualSteeringAngleDriverNoCRC', 32767 - 1000), -43.95), 'the angle without one');
+    ok(near(angle('ActualSteeringAngleDriver', 54143), -43.95) && near(angle('actualSteeringAngleDriverNoCRC', 7296), -43.95) && near(angle('actualSteeringAngleDriverNoCRC', 65535), -43.95), 'no jump: the other field, a nonsense angle, no data');
     h.statusYawVelocityVehicle({ yawVelocityVehicle: 32768 + 1000 });
     ok(near(x.view().steer, -43.95) && near(x.view().yaw, 5), 'steering and yaw scaled');
     ok(near(x.view().gLat, 0.31), 'g from the car');

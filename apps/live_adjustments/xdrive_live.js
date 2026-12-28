@@ -21,7 +21,7 @@ const path = require('path');
 
 const BDS = 'de.bmw.infrastructure.analytics.BasicDataSet';
 const PT = 'de.bmw.powertrain.Powertrain';
-const STEER = 'de.bmw.chassis.SteeringAngle';
+const STEER = 'de.bmw.chassis.SteeringAngle', STEER_MOST = 900; // a wheel turns no further than this, in degrees
 const CDS2 = 'de.bmw.infotainment.vehicle.CDS2';
 const STALE_MS = 3000;
 const SLIP_KMH = 5;
@@ -61,11 +61,21 @@ class XDriveLive {
         const w = (i, h) => this.ctx.signals.watch(i, '1', h, this.log).then((s) => { if (s && s.error) this.log.warn('xdrive live: ' + i + ': ' + s.error); });
         await w(BDS, { basicDataSet: (v) => this.split(v) });
         await w(PT, { ActualValueRPMWheel: (v) => this.wheels(v) });
-        const steer = (v) => {
-            const r = v && v.actualValueSteeringAngleDriver;
-            if (typeof r === 'number' && r !== 65535) this.put('steer', r * 0.04395 - 1440.11);
+        // the angle comes in two fields; the one with a CRC has its two bytes swapped and counts only while the other is silent
+        let plainAt = 0;
+        const steer = (r) => {
+            const deg = r * 0.04395 - 1440.11;
+            if (typeof r !== 'number' || Math.abs(deg) > STEER_MOST) return false;
+            this.put('steer', deg);
+            return true;
         };
-        await w(STEER, { ActualSteeringAngleDriver: steer, actualSteeringAngleDriverNoCRC: steer });
+        await w(STEER, {
+            actualSteeringAngleDriverNoCRC: (v) => { if (steer(v && v.actualValueSteeringAngleDriver)) plainAt = Date.now(); },
+            ActualSteeringAngleDriver: (v) => {
+                const r = v && v.actualValueSteeringAngleDriver;
+                if (typeof r === 'number' && Date.now() - plainAt > STALE_MS) steer(((r & 255) << 8) | (r >> 8));
+            }
+        });
         await w(CDS2, { statusYawVelocityVehicle: (v) => { const r = v && v.yawVelocityVehicle; if (typeof r === 'number' && r !== 65535) this.put('yaw', r * 0.005 - 163.84); } });
     }
 
