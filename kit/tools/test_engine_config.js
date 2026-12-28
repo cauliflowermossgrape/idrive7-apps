@@ -212,14 +212,15 @@ function shot(page, tuner, more) {
     await t('Data Log: a recording from start to the saved page, its codes, delete asked twice', async () => {
         const set = {}; let vals = { rpm: 900, boost: 0.1 };
         const m = { want(k) { this.k = k; }, value: (k) => (vals && vals[k] !== undefined ? vals[k] : null), missing: () => false };
-        const d = new DataLog({ meter: m, logger, get: (k) => set[k], set: (k, v) => { set[k] = v; }, now: () => time });
-        assert.strictEqual(d.active, false); d.show(true); assert.deepStrictEqual(m.k, ['rpm', 'boost', 'lambda', 'ign', 'iat', 'coolant']);
+        let runs = false;
+        const d = new DataLog({ meter: m, logger, get: (k) => set[k], set: (k, v) => { set[k] = v; }, now: () => time, run: (on) => { runs = on; } });
+        assert.strictEqual(d.active, false); d.show(true); assert.strictEqual(runs, true); d.show(false); assert.strictEqual(runs, false, 'no timer while hidden'); d.show(true); assert.deepStrictEqual(m.k, ['rpm', 'boost', 'lambda', 'ign', 'iat', 'coolant']);
         vals = null; d.act('go'); assert.ok(!d.recording && /No values/.test(d.view().note)); vals = { rpm: 900, boost: 0.1 };
         ['lambda', 'ign', 'iat', 'coolant'].forEach((k) => d.toggle(k)); assert.deepStrictEqual(set.logValues, ['rpm', 'boost']);
-        d.act('go'); assert.ok(d.recording); d.show(false); assert.ok(d.active, 'goes on over the other pages');
+        d.act('go'); assert.ok(d.recording); d.show(false); assert.ok(d.active && runs, 'goes on over the other pages');
         for (let i = 0; i < 50; i++) { time += 100; vals = { rpm: 900 + i * 10, boost: i / 50 }; d.tick(); } d.show(true);
         assert.deepStrictEqual([d.view().vals[0].lo, d.view().vals[0].hi], ['900', '1390']); d.act('go');
-        let v = d.view(); assert.strictEqual(v.mode, 'done'); assert.strictEqual(v.saved, 5); assert.deepStrictEqual(v.log.vals[1], { name: 'Boost', u: 'bar', lo: '0.00', hi: '0.98' }); assert.deepStrictEqual(m.k, []);
+        let v = d.view(); assert.strictEqual(v.mode, 'done'); assert.strictEqual(v.saved, 5); assert.deepStrictEqual(v.log.vals[1], { name: 'Boost', u: 'bar', lo: '0.00', hi: '0.98' }); assert.deepStrictEqual(m.k, []); assert.strictEqual(runs, false);
         await new Promise((r) => setTimeout(r, 1500)); v = d.view(); assert.ok(v.codes && v.codes.qr.length === 1);
         const s = shot('Data Log', 'bm3', { log: v }); ['la_logNew', 'la_logDel', 'la_logUsb', 'la_logNext'].forEach((k) => assert.ok(s.targets[k], k));
         d.act('del'); assert.strictEqual(logger.list().length, 5); d.act('del'); assert.strictEqual(logger.list().length, 4);

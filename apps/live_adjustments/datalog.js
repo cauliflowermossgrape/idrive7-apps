@@ -6,7 +6,7 @@
  *
  *   const d = new DataLog({ meter, logger, get, set, demo, now, changed })     demo(): the demo setting is on
  *   d.show(on)      the page is on screen or not
- *   d.tick()        ~10 times a second: samples, writes the recording
+ *   d.tick()        ~10 times a second while o.run(true) was the last call: samples, writes the recording
  *   d.act(k)        what a button does: go, vals, saved, new, del, usb, prev, next, code
  *   d.toggle(key)   a value chosen or not (the choice of values)
  */
@@ -18,7 +18,7 @@ const QUIET_MS = 30000;                    // a recording with no value for so l
 
 class DataLog {
     constructor(o) {
-        this.meter = o.meter; this.logger = o.logger; this.get = o.get; this.set = o.set; this.demo = o.demo || (() => false); this.now = o.now || Date.now; this.changed = o.changed || (() => {});
+        this.meter = o.meter; this.logger = o.logger; this.get = o.get; this.set = o.set; this.demo = o.demo || (() => false); this.now = o.now || Date.now; this.run = o.run || (() => {}); this.changed = o.changed || (() => {});
         this.shown = false; this.mode = 'live'; this.at = 0; this.usb = 0; this.note = ''; this.codes = null; this.code = 0; this.sure = false;
         this.hist = {}; this.t0 = 0; this.lastValue = 0; this.busy = false;
         this.keys = this._keys();
@@ -35,7 +35,7 @@ class DataLog {
         if (!on && this.mode === 'vals') this.mode = 'live';
         this._want();
     }
-    _want() { this.meter.want(this.active && !this.demo() ? this.keys : []); }
+    _want() { this.meter.want(this.active && !this.demo() ? this.keys : []); this.run(this.active); }
 
     value(k) { return this.demo() ? demo(k, this.now()) : this.meter.value(k); }
 

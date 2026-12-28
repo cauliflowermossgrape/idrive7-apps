@@ -190,7 +190,12 @@ async function runEngineConfig(ctx) {
         acts.namesDone = () => { names.done(); repaint(); };
         // the Data Log: the engine unit is asked with the ignition on and while no other request of the app is out
         const isDemo = () => settings.get('demo') === 'on';
+        let ticking = null;             // Data Log's timer, only while its page shows figures or a recording runs
         const data = new DataLog({
+            run: (on) => {
+                if (on && ticking === null) ticking = setInterval(() => data.tick(), 100);
+                else if (!on && ticking !== null) { clearInterval(ticking); ticking = null; }
+            },
             get: (k) => settings.get(k), set: (k, v) => settings.set(k, v), demo: isDemo, changed: () => repaint(),
             meter: new Meter({ log,
                 link: () => new (require('./kit/readonly-diag').ReadOnlyDiag)(ctx.signals, log, { gapMs: 10 }).init(),
@@ -200,7 +205,6 @@ async function runEngineConfig(ctx) {
         });
         acts.log = (k) => () => { data.act(k); repaint(); };
         acts.logValue = (k) => () => { data.toggle(k); repaint(); };
-        setInterval(() => { if (data.active) data.tick(); }, 100);
         if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; shown = on; if (on) tune.opened(); else { pin.lock(); names.done(); data.show(false); } });
         if (ui.isVisible && ui.isVisible('MAIN')) shown = true;
         const pages = () => pagesFor(tune.features(), xdrive.enabled, xlive.seen);
