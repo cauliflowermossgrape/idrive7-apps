@@ -48,6 +48,7 @@ const path = require('path');
 
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const PIN_PAGES = ['Engine Map', 'Burbles'];   // behind the PIN when its setting is on (pin.js)
+const HIDDEN_KEEP_MS = 20000;       // off the screen: every signal read this much longer (opened again: nothing built anew)
 const MHD_READ_MS = 2000;           // MHD: the shown tab's setting read again
 const FRAME_MS = 32, STILL_MS = 100;   // a frame while something on the page moves, and while nothing does
 const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed older than this is none
@@ -106,6 +107,20 @@ async function runEngineConfig(ctx) {
         const tune = new TuneControl(ctx, { rpm: () => { const d = car.data(); return d.demo ? null : d.rpm; } });
         const xdrive = new XDriveControl(ctx, car);
         const xlive = new XDriveLive(ctx, car);
+        /* The car's signals read now: all of them on screen, and while the flap's rpm guard may have to act (Close asked
+         * for, Drive mode, the wheel shortcut); else in the background the ignition's state, and what the flap and xDrive
+         * need while they are switched on. The car stops sending the rest, so the app sleeps. A car that never sent the
+         * ignition's state: told by the engine speed. */
+        let hiddenAt = 0;
+        const readNow = () => {
+            const now = Date.now(), x = xdrive.enabled || settings.get('xdriveWheel') === 'learn', known = Number.isFinite(car.data().condition);
+            if (shown) hiddenAt = 0; else if (!hiddenAt) hiddenAt = now;
+            const on = shown || now - hiddenAt < HIDDEN_KEEP_MS;
+            const guard = controller.armedSetting && auto.limit && (auto.desired === 'CLOSED' || auto.linkOn || settings.get('xdriveWheel') === 'flap');
+            car.need(on || guard ? ['rpm', 'speed', 'gear', 'condition', 'accel', 'temps']
+                : ['condition'].concat(controller.armedSetting || x || !known ? 'rpm' : [], x || !known ? 'speed' : [], x ? 'gear' : []));
+            xlive.read(on);
+        };
         const motion = new Motion();
         let page = null;                    // by name: the tune's tabs come and go with the setting; null: the first
         let drawn = 0, soon = true;         // when the last frame was, and whether something on it moves
@@ -206,7 +221,7 @@ async function runEngineConfig(ctx) {
         });
         acts.log = (k) => () => { data.act(k); repaint(); };
         acts.logValue = (k) => () => { data.toggle(k); repaint(); };
-        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; shown = on; if (on) tune.opened(); else { pin.lock(); names.done(); data.show(false); } });
+        if (ui.onVisible) ui.onVisible((name, on) => { if (name !== 'MAIN') return; shown = on; readNow(); if (on) tune.opened(); else { pin.lock(); names.done(); data.show(false); } });
         if (ui.isVisible && ui.isVisible('MAIN')) shown = true;
         const pages = () => pagesFor(tune.features(), xdrive.enabled, xlive.seen);
         /** the tab shown: the first until one is picked, or when the picked one went away */
@@ -294,7 +309,9 @@ async function runEngineConfig(ctx) {
         await controller.start();        // read-only: detect DME + read state, no actuation
         await tune.start(controller.link);   // nothing at all while "Tuning software" is Off
         await xdrive.start(controller.link); // nothing at all while "xDrive (experimental)" is Off
-        await xlive.start();
+        xlive.start();
+        readNow();
+        setInterval(readNow, 1000);
         // the diagnostic link often comes up after the app started (at boot): detect again then
         // (the car came up: the DME starts on its own strategy, so what is wanted - Drive mode's - goes again)
         if (controller.link) controller.link.onAvailable((on) => controller.refresh().then(() => tune.refresh())

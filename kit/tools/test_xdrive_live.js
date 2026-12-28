@@ -12,14 +12,20 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL ' + msg)
 const near = (a, b) => Math.abs(a - b) < 0.01;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xdl-'));
 const h = {};
-const ctx = { log: { info() {}, warn() {} }, dataDir: dir, signals: { watch: async (i, inst, fns) => { Object.assign(h, fns); return {}; } } };
+const ctx = { log: { info() {}, warn() {} }, dataDir: dir, signals: { watch: async (i, inst, fns) => { Object.assign(h, fns); up.push(i.split('.').pop()); return { shutdown: () => { up.splice(up.indexOf(i.split('.').pop()), 1); } }; } } };
+const up = [], settle = () => new Promise((r) => setTimeout(r, 20));
 let d = { speed: 0, gLat: 0.31, gLong: -0.12 };
 let sample;
 const car = { data: () => d, onSample: (fn) => { sample = fn; } };
 
 (async () => {
     const x = new XDriveLive(ctx, car);
-    await x.start();
+    x.read(true);
+    x.start();
+    x.read(false); await settle();
+    ok(up.join() === 'BasicDataSet', 'in the background: only the split, until the car is known: ' + up);
+    x.read(true); x.read(false); x.read(true); await settle();
+    ok(up.slice().sort().join() === 'BasicDataSet,CDS2,Powertrain,SteeringAngle', 'on screen: all, each once: ' + up);
     h.basicDataSet({ valueDistributionLongitudinalTorqueRearAxisFrontAxis: 6000, qualifierValueDistributionLongitudinalTorqueRearAxisFrontAxis: 'SIGNALWERT_IST_UNGUELTIG' });
     ok(x.view().rear === null && !x.seen, 'an invalid split: none');
     h.basicDataSet({ valueDistributionLongitudinalTorqueRearAxisFrontAxis: 6000, qualifierValueDistributionLongitudinalTorqueRearAxisFrontAxis: 'SIGNALWERT_IST_GUELTIG' });
@@ -53,6 +59,8 @@ const car = { data: () => d, onSample: (fn) => { sample = fn; } };
     ok(x.view().max.slip === null && x.view().wheels, 'manoeuvring: slip shown, not kept');
     d = Object.assign({}, d, { demo: true });
     ok(x.view().gLat === null, 'never the demo drive');
+    x.read(false); await settle();
+    ok(!up.length, 'in the background again, an xDrive car: nothing: ' + up);
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('xdrive live: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);

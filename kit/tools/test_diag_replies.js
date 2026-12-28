@@ -23,7 +23,7 @@ fs.writeFileSync(path.join(src, 'kit/any.js'), any);
 fs.writeFileSync(path.join(src, 'kit/mgu.js'), 'module.exports = { run(app) { module.exports.app = app; } };\n');
 fs.writeFileSync(path.join(src, 'kit/gauges.js'), 'module.exports = require("./any")({ TOP: 60, BOTTOM: 500, MARGIN: 12, pageBottom: () => 500 });\n');
 fs.writeFileSync(path.join(src, 'kit/canvas.js'), 'class Canvas { constructor() { return require("./any")({ own: true }); } }\nmodule.exports = { Canvas, rgba: () => [0, 0, 0, 255] };\n');
-fs.writeFileSync(path.join(src, 'kit/car.js'), 'module.exports = class { data() { return { demo: true }; } onSample() {} };\n');
+fs.writeFileSync(path.join(src, 'kit/car.js'), 'module.exports = class { data() { return { demo: true }; } onSample() {} need() {} };\n');
 fs.writeFileSync(path.join(src, 'kit/record.js'), 'module.exports = { OP: {}, makePicture: () => ({}) };\n');           // the pictures (pics.js)
 fs.writeFileSync(path.join(src, 'kit/i18n.js'), 'module.exports = { t: (s) => s, getLanguage: () => "en" };\n');
 process.on('exit', () => fs.rmSync(src, { recursive: true, force: true }));

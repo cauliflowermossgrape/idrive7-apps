@@ -11,9 +11,10 @@
  *     lateral and longitudinal g (kit/car.js 'accel')
  *
  *   - the highest since the app started or reset(): lateral, accelerating and braking g, and one wheel's slip above
- *     PEAK_KMH (slower, a tight turn alone shows as slip); kept with the page closed too
+ *     PEAK_KMH (slower, a tight turn alone shows as slip); measured while the app is on screen, kept after
+ *   - read only while the app is on screen: read(on). The split goes on until the car is known to have xDrive
  *
- *   const x = new XDriveLive(ctx, car);  await x.start();  x.view() -> { rear, wheels: { FL, FR, RL, RR }, axle, steer, yaw, gLat, gLong, max }
+ *   const x = new XDriveLive(ctx, car);  x.start();  x.read(on)  x.view() -> { rear, wheels: { FL, FR, RL, RR }, axle, steer, yaw, gLat, gLong, max }
  *   max: { lat, acc, brake, slip }, each null until measured
  */
 const fs = require('fs');
@@ -56,11 +57,21 @@ class XDriveLive {
         if (g(d.gLong)) this.high(d.gLong < 0 ? 'brake' : 'acc', Math.abs(d.gLong));
     }
 
-    async start() {
+    start() {
         this.car.onSample((d) => this.sample(d));
-        const w = (i, h) => this.ctx.signals.watch(i, '1', h, this.log).then((s) => { if (s && s.error) this.log.warn('xdrive live: ' + i + ': ' + s.error); });
-        await w(BDS, { basicDataSet: (v) => this.split(v) });
-        await w(PT, { ActualValueRPMWheel: (v) => this.wheels(v) });
+        const at = {};
+        // each interface opened or let go after what it did before (one at a time)
+        const w = (i, h) => { at[i] = { h, on: false, chain: Promise.resolve(null) }; };
+        this.watch = (i, on) => {
+            const x = at[i];
+            if (x.on === on) return;
+            x.on = on;
+            x.chain = x.chain.then((s) => (on ? this.ctx.signals.watch(i, '1', x.h, this.log) : s && s.shutdown && s.shutdown()))
+                .then((s) => { if (on && s && s.error) this.log.warn('xdrive live: ' + i + ': ' + s.error); return on ? s : null; })
+                .catch((e) => { this.log.warn('xdrive live: ' + i + ': ' + (e && e.message || e)); return null; });
+        };
+        w(BDS, { basicDataSet: (v) => this.split(v) });
+        w(PT, { ActualValueRPMWheel: (v) => this.wheels(v) });
         // the angle comes in two fields; the one with a CRC has its two bytes swapped and counts only while the other is silent
         let plainAt = 0;
         const steer = (r) => {
@@ -69,14 +80,21 @@ class XDriveLive {
             this.put('steer', deg);
             return true;
         };
-        await w(STEER, {
+        w(STEER, {
             actualSteeringAngleDriverNoCRC: (v) => { if (steer(v && v.actualValueSteeringAngleDriver)) plainAt = Date.now(); },
             ActualSteeringAngleDriver: (v) => {
                 const r = v && v.actualValueSteeringAngleDriver;
                 if (typeof r === 'number' && Date.now() - plainAt > STALE_MS) steer(((r & 255) << 8) | (r >> 8));
             }
         });
-        await w(CDS2, { statusYawVelocityVehicle: (v) => { const r = v && v.yawVelocityVehicle; if (typeof r === 'number' && r !== 65535) this.put('yaw', r * 0.005 - 163.84); } });
+        w(CDS2, { statusYawVelocityVehicle: (v) => { const r = v && v.yawVelocityVehicle; if (typeof r === 'number' && r !== 65535) this.put('yaw', r * 0.005 - 163.84); } });
+    }
+
+    /** all of it read (the app on screen), or nothing but the split until the car is known to have xDrive */
+    read(on) {
+        if (!this.watch) return;        // not started yet
+        this.watch(BDS, on || !this.seen);
+        [PT, STEER, CDS2].forEach((i) => this.watch(i, on));
     }
 
     split(v) {
