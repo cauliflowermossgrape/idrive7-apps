@@ -1081,7 +1081,7 @@ Not in the repository, on purpose:
 BMW's interface generator (needed at install time) is likewise **loaded from the unit's own
 firmware** by `kit/tools/oapgen/gen.js`, so no BMW code is shipped here.
 
-### Doom, renderer and picture licences
+### Doom and renderer licences
 
 The repository is MIT-licensed, except three parts. The GPU renderer, `kit/renderd`, is
 [mgu-render](https://github.com/robertnisipeanu/mgu-store) by Robert Nisipeanu and IterioDev,
