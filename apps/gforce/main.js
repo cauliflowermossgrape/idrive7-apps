@@ -11,7 +11,7 @@
  *   - the last minute saved when it matters (the former Blackbox, #248), off until switched on (Settings > Save the
  *     last minute): then, with the car (app.json autostart), the last 60 s are kept in memory ten times a second and
  *     saved, with 15 s after, as a CSV file on a hard stop, through a Sport stretch, at full power (off by default) or
- *     with Save last 60 s (recorder.js); Last minute, Recordings and Replay show them (bbview.js). While it is off the
+ *     with Save last 60 s (recorder.js); the Recordings page shows and plays them (bbview.js). While it is off the
  *     background part watches nothing and writes nothing. Reads only what the car sends anyway; nothing is asked of
  *     or written to any control unit.
  *
@@ -22,6 +22,7 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const K = require('./kit/look');
 const { qrLogSheet } = require('./kit/qrlog');
 const { t: translate } = require('./kit/i18n');
 const Car = require('./kit/car');
@@ -33,7 +34,7 @@ const MPH = 1.609344;
 const SECT = 48;
 const GO = '#2fd27a';
 const G0 = 9.80665;
-const TABS = ['G-force', 'Records', 'Last minute', 'Recordings', 'Replay', 'How it works'];
+const PAGES = { live: 'G-force', records: 'Records', rec: 'Recordings' };
 const RATES = [0.25, 1, 4];
 
 /** The driving mode (FES actualValueModeDrivingExperience, a name or a wire number, as Redline reads it). */
@@ -164,113 +165,93 @@ mgu.run({
         }, () => { newSession(); smooth.length = 0; });
 
         /* ---------- drawing ---------- */
-        let page = 0;
+        let page = 'live';
+        // Recordings: only while the last minute is kept (Settings)
+        const pages = () => Object.keys(PAGES).filter((k) => k !== 'rec' || !!settings.get('bbRecord'));
         const mph = () => settings.get('speedUnit') === 'mph';
         const V = (k) => (mph() ? k / MPH : k);
 
         function circle(cv, t, cx, cy, r) {
-            const max = settings.get('scale');
-            cv.circle(cx, cy, r + 14, withAlpha(t.panelTop, 0.9));
-            for (let ring = 0.25; ring <= max + 1e-6; ring += 0.25) {
-                const rr = (ring / max) * r, major = Math.abs(ring % 0.5) < 1e-6;
-                cv.arc(cx, cy, rr - (major ? 1.5 : 0.75), rr + (major ? 1.5 : 0.75), 0, 360, major ? t.tick : withAlpha(t.tick, 0.35));
-                if (major) cv.text(ring.toFixed(1), cx + rr * 0.7071 + 6, cy - rr * 0.7071 - 4, 20, t.dim);
+            const max = settings.get('scale'), c = G.hue(t);
+            for (let ring = 0.5; ring <= max + 1e-6; ring += 0.5) {
+                const rr = (ring / max) * r, edge = ring > max - 1e-6;
+                cv.arc(cx, cy, rr - (edge ? 5 : 1), rr + (edge ? 5 : 1), 0, 360, withAlpha('#ffffff', edge ? 0.1 : 0.16));
+                cv.text(ring.toFixed(1), cx + rr * 0.7071 + (edge ? 12 : 6), cy - rr * 0.7071 - 4, 20, t.dim);
             }
-            cv.line(cx - r, cy, cx + r, cy, 2, withAlpha(t.tick, 0.5));
-            cv.line(cx, cy - r, cx, cy + r, 2, withAlpha(t.tick, 0.5));
+            cv.fillRect(cx - r, cy - 1, 2 * r, 2, withAlpha('#ffffff', 0.12));
+            cv.fillRect(cx - 1, cy - r, 2, 2 * r, withAlpha('#ffffff', 0.12));
             const flipLong = settings.get('flipLong');      // brake on top, accel at the bottom (issue #62)
             const ySign = flipLong ? 1 : -1;
-            const P = (lat, lon) => [cx - G.clamp(lat / max, -1.08, 1.08) * r, cy + ySign * G.clamp(lon / max, -1.08, 1.08) * r];
-            // grip envelope (left = positive lat drawn to the left)
-            const pts = S.env.map((g, i) => {
-                const a = (i + 0.5) * (360 / SECT) * Math.PI / 180;
-                return P(Math.sin(a) * g, Math.cos(a) * g);
-            });
+            const P = (lat, lon) => [cx - G.clamp(lat / max, -1.05, 1.05) * r, cy + ySign * G.clamp(lon / max, -1.05, 1.05) * r];
+            // the most this session reached in every direction (left = positive lat, drawn to the left)
             if (S.env.some((g) => g > 0.05)) {
-                pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; cv.line(p[0], p[1], q[0], q[1], 3, withAlpha(t.accent2, 0.8)); });
+                const pts = S.env.map((g, i) => { const a = (i + 0.5) * (360 / SECT) * Math.PI / 180; return P(Math.sin(a) * g, Math.cos(a) * g); });
+                cv.polyline(pts.concat([pts[0]]), 3, withAlpha('#ffffff', 0.4));
             }
-            // trail
-            const tr = S.trail, n = tr.length;
-            tr.forEach((s, i) => { if (i % 2) return; const [x, y] = P(s[1], s[2]); cv.circle(x, y, 4, withAlpha(t.accent, 0.08 + 0.55 * (i / n))); });
+            // where it was: at most 40 dots, however long the trail
+            const tr = S.trail, n = tr.length, step = Math.max(1, Math.ceil(n / 40));
+            for (let i = 0; i < n; i += step) { const [x, y] = P(tr[i][1], tr[i][2]); cv.circle(x, y, 5, withAlpha(c, 0.06 + 0.5 * (i / n))); }
             if (G.isNum(cur.long)) {
                 const [x, y] = P(cur.lat, cur.long);
-                cv.circle(x, y, 20, withAlpha(t.accent, 0.25));
-                cv.circle(x, y, 12, t.accent);
-                cv.circle(x, y, 5, t.text);
+                K.glow(cv, x, y, 60, c, 0.7);
+                cv.circle(x, y, 15, c); cv.circle(x, y, 8, '#ffffff');
             }
-            const [topLbl, botLbl] = flipLong ? ['Brake', 'Accel'] : ['Accel', 'Brake'];
-            cv.text(topLbl, cx, cy - r - 20, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
-            cv.text(botLbl, cx, cy + r + 38, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
-            cv.text('L', cx - r - 30, cy + 8, 22, t.dim, { align: 'center', font: 'bold' });
-            cv.text('R', cx + r + 30, cy + 8, 22, t.dim, { align: 'center', font: 'bold' });
+            const names = flipLong ? ['Braking', 'Accelerating'] : ['Accelerating', 'Braking'];
+            K.text(cv, names[0], cx, cy - r - 18, 23, t.dim, { align: 'center', bold: true });
+            K.text(cv, names[1], cx, cy + r + 34, 23, t.dim, { align: 'center', bold: true });
+            K.text(cv, 'Left', cx - r - 18, cy + 8, 23, t.dim, { align: 'right', bold: true });
+            K.text(cv, 'Right', cx + r + 18, cy + 8, 23, t.dim, { bold: true });
         }
 
-        function peakBox(cv, t, x, y, label, v, rec) {
-            cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-            const w = cv.text(v > 0.005 ? v.toFixed(2) : '-.--', x, y + 58, 64, v > 0.005 ? t.text : t.dim, { font: 'num' });
-            cv.text('g', x + w + 6, y + 58, 24, t.dim);
-            if (rec && rec.v > 0) cv.text('record ' + rec.v.toFixed(2), x, y + 88, 22, Math.abs(rec.v - v) < 1e-3 && v > 0.05 ? GO : t.dim, { font: 'bold' });
-        }
-
+        const speedText = (v) => Math.round(V(v)) + (mph() ? ' mph' : ' km/h');
         function drawLive(cv, t) {
-            const R = car.data().demo ? demoRec : rec;
-            // ex: how much lower the panels reach where the screen has room below the page (else 0)
-            const sh = G.panel(cv, t, 24, 44, 600, 468, null), ex = sh.y + sh.h - G.BOTTOM, mid = Math.floor(G.toMargin(ex, 11) / 2);
-            circle(cv, t, 324, 282 + mid, 182 + mid);       // a larger circle: it stays round, BRAKE ends G.MARGIN over the bottom
-            // live readout
-            G.panel(cv, t, 648, 44, 420, 468, 'Now');
+            const R = car.data().demo ? demoRec : rec, ex = G.pageBottom(cv) - G.BOTTOM, more = settings.get('moreData') === true;
+            K.tile(cv, 24, 44, 640, 468 + ex);
+            circle(cv, t, 344, 278 + ex / 2, 184 + ex / 2);
             // numbers at the G-force display rate (default 10 a second); the dot and trail stay at full rate
-            const gms = 1000 / (settings.get('gRate') || 10);
-            const hl = G.hold('glat', cur.lat, gms), hg = G.hold('glong', cur.long, gms);
-            const comb = G.isNum(hg) ? Math.sqrt(hl * hl + hg * hg) : null;
-            const cw = cv.text(G.fmt(comb, 2), 672, 199, 120, G.isNum(comb) ? (comb > 0.9 ? t.accent2 : t.text) : t.dim, { font: 'num' });
-            cv.text('g', 680 + cw, 199, 36, t.dim);
-            const bars = [['Lateral', G.isNum(hl) ? Math.abs(hl) : null, G.isNum(hl) ? (hl >= 0 ? 'L' : 'R') : ''],
-                ['Longitudinal', G.isNum(hg) ? Math.abs(hg) : null, G.isNum(hg) ? (hg >= 0 ? 'ACC' : 'BRK') : '']];
-            // OEM-style bars; the hang is this session's peak on the side it is pulling to now
-            // (the room spread over the gaps, the speed line at the panel's bottom)
-            const pk = [hl >= 0 ? S.peak.left : S.peak.right, hg >= 0 ? S.peak.acc : S.peak.brk];
-            bars.forEach(([l, v, side], i) => {
-                G.bar(cv, t, 672, 233 + i * 108 + Math.round((i + 1) * ex / 3), 372, 92, { label: l + '  ' + side, value: v, decimals: 2, max: settings.get('scale'), ramp: 'hot', peak: pk[i] });
+            const gms = 1000 / (settings.get('gRate') || 10), hl = G.hold('glat', cur.lat, gms), hg = G.hold('glong', cur.long, gms), has = G.isNum(hg);
+            const comb = has ? Math.sqrt(hl * hl + hg * hg) : null;
+            const w = cv.text(G.fmt(comb, 2), 712, 142, 104, has ? t.text : t.dim, { font: 'num' });
+            cv.text('g', 726 + w, 142, 36, t.dim);
+            K.text(cv, K.fill('Most {n} g', { n: S.peak.comb.toFixed(2) }), 1010, 142, 27, t.dim, { bold: true });
+            G.button(cv, t, 1406, 56, 150, 46, 'Reset', act, { key: 'reset', confirm: true });
+            // the four directions: the bar is now, its mark the most of this session, under the name the most ever
+            const max = settings.get('scale'), y0 = 164, h = ((more ? 296 : 340) + ex) / 4;
+            [['Accelerating', has ? Math.max(0, hg) : null, S.peak.acc, R.acc], ['Braking', has ? Math.max(0, -hg) : null, S.peak.brk, R.brk],
+                ['Left', has ? Math.max(0, hl) : null, S.peak.left, R.left], ['Right', has ? Math.max(0, -hl) : null, S.peak.right, R.right]].forEach(([name, v, pk, best], i) => {
+                const now = pk > 0.05 && best && Math.abs(best.v - pk) < 1e-3;
+                G.meter(cv, t, 688, y0 + i * h, 888, h, { name, sub: now ? 'New record' : best ? K.fill('Record {n}', { n: best.v.toFixed(2) }) : '', subColor: now ? GO : null, value: v, unit: 'g', decimals: 2, min: 0, max, peak: pk > 0.02 ? pk : null, last: i === 3 && !more, barX: 960, barW: 440 });
             });
-            const d = car.data();
-            cv.text(G.fmt(V(G.hold('speed', d.speed, gms)), 0) + (mph() ? ' mph' : ' km/h') + '   ·   ' + G.fmt(d.rpm, 0) + ' rpm', 672, 491 + G.toMargin(ex, 17), 22, t.dim, { font: 'bold', spacing: 0.3 });
-
-            // session peaks
-            G.panel(cv, t, 1092, 44, 484, 468, 'Session peaks');
-            G.button(cv, t, 1576 - 20 - 180, 56, 180, 40, 'Reset max', act, { key: 'reset', confirm: true });
-            peakBox(cv, t, 1116, 116, 'Accel', S.peak.acc, R.acc);
-            peakBox(cv, t, 1346, 116, 'Brake', S.peak.brk, R.brk);
-            // (the room spread over the gaps, the last line at the panel's bottom)
-            const e1 = Math.round(ex / 3), e2 = Math.round(ex * 2 / 3);
-            peakBox(cv, t, 1116, 255 + e1, 'Left', S.peak.left, R.left);
-            peakBox(cv, t, 1346, 255 + e1, 'Right', S.peak.right, R.right);
-            cv.fillRect(1116, 382 + e2, 436, 1, withAlpha(t.tick, 0.4));
-            cv.text('Combined  ' + (S.peak.comb ? S.peak.comb.toFixed(2) + ' g' : '--'), 1116, 421 + e2, 22, t.accent2, { font: 'bold', spacing: 0.3 });
-            cv.text('> 0.5 g  ' + S.over05.toFixed(0) + ' s', 1552, 421 + e2, 22, t.text, { align: 'right', font: 'bold' });
-            const mins = Math.floor((Date.now() - S.start) / 60000);
-            cv.text(translate('Top') + ' ' + Math.round(V(S.vmax)) + (mph() ? ' mph' : ' km/h') + '  ·  ' + Math.round(S.rpmMax) + ' rpm  ·  ' + mins + ' ' + translate('min'), 1116, 474 + G.toMargin(ex, 34), 22, t.dim, { font: 'bold', spacing: 0.3 });
+            if (more) {
+                const d = car.data(), mins = Math.floor((Date.now() - S.start) / 60000);
+                [['Speed', speedText(G.hold('speed', d.speed, gms) || 0)], ['Top', speedText(S.vmax)], ['Most revs', Math.round(S.rpmMax) + ' rpm'], ['Over 0.5 g', S.over05.toFixed(0) + ' s'], ['Time', mins + ' ' + translate('min')]].forEach(([n, v], i) => {
+                    const x = 712 + i * 172;
+                    K.text(cv, n, x, 478 + ex, 21, t.dim); cv.text(v, x, 506 + ex, 26, t.text, { font: 'bold' });
+                });
+            }
         }
 
         function drawRecords(cv, t) {
-            const R = car.data().demo ? demoRec : rec;
-            const sh = G.panel(cv, t, 24, 44, 1552, 468, 'All-time records'), ex = sh.y + sh.h - G.BOTTOM;
-            G.button(cv, t, 1576 - 20 - 200, 56, 200, 40, clearArmed ? 'Yes, clear' : 'Delete all', act, { key: 'clear', color: clearArmed ? t.crit : null });
-            const rows = [['acc', 'Hardest launch', 'g'], ['brk', 'Hardest stop', 'g'], ['left', 'Left-hander', 'g'], ['right', 'Right-hander', 'g'], ['comb', 'Combined', 'g'], ['vmax', 'Top speed', mph() ? 'mph' : 'km/h']];
-            rows.forEach(([k, label, u], i) => {
-                const col = i % 2, row = Math.floor(i / 2), x = 48 + col * 760, y = Math.round(135 + row * (123 + G.toMargin(ex, 60) / 2));     // the room spread over the gaps
-                const r = R[k], v = r ? (k === 'vmax' ? V(r.v) : r.v) : null;
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-                const w = cv.text(v === null ? '--' : v.toFixed(k === 'vmax' ? 0 : 2), x, y + 66, 64, v === null ? t.dim : t.text, { font: 'num' });
-                cv.text(u, x + w + 8, y + 66, 26, t.dim);
-                if (r) { const d = new Date(r.at), p = (n) => String(n).padStart(2, '0'); cv.text(p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear(), x + 300, y + 66, 22, t.dim); }
+            const R = car.data().demo ? demoRec : rec, ex = G.pageBottom(cv) - G.BOTTOM, max = settings.get('scale');
+            K.text(cv, 'Your best ever', 48, 90, 30, '#ffffff', { bold: true });
+            G.button(cv, t, 1356, 56, 200, 46, clearArmed ? 'Yes, clear' : 'Clear', act, { key: 'clear', color: clearArmed ? t.crit : null, primary: !!clearArmed });
+            const h = (392 + ex) / 6, two = (n) => String(n).padStart(2, '0');
+            [['acc', 'Hardest launch'], ['brk', 'Hardest stop'], ['left', 'Left-hander'], ['right', 'Right-hander'], ['comb', 'Combined'], ['vmax', 'Top speed']].forEach(([k, name], i) => {
+                const x = R[k], fast = k === 'vmax', y = 118 + i * h, mid = y + h / 2 + 9, d = x && new Date(x.at);
+                if (i < 5) K.hair(cv, 32, y + h, 1536, 0.17);
+                K.text(cv, name, 48, mid, 27, '#ffffff', { bold: true, max: 320 });
+                G.segBar(cv, t, 390, y + h / 2 - 13, 640, 22, { panel: false, value: x ? (fast ? V(x.v) : x.v) : null, min: 0, max: fast ? (mph() ? 200 : 320) : max, step: (fast ? (mph() ? 200 : 320) : max) / 10, color: G.hue(t) });
+                const u = fast ? (mph() ? 'mph' : 'km/h') : 'g';
+                cv.text(x ? (fast ? String(Math.round(V(x.v))) : x.v.toFixed(2)) : '--', 1210, mid + 5, 44, x ? t.text : t.dim, { align: 'right', font: 'num' });
+                cv.text(u, 1220, mid + 5, 25, t.dim);
+                if (d) cv.text(two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear(), 1552, mid, 23, t.dim, { align: 'right' });
             });
         }
 
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
             const busy = bb.rec && !bbDemo() && bb.rec.busy();
-            G.frame(cv, t, TABS, page, [car.data().demo && { text: 'DEMO' }, busy && { text: 'SAVING', color: t.crit }]);
+            G.frame(cv, t, pages().map((k) => PAGES[k]), pages().indexOf(page), [car.data().demo && { text: 'DEMO' }, busy && { text: 'SAVING', color: t.crit }]);
         }
 
         /* ---------- the last minute: recordings and replay (the former Blackbox, #248) ---------- */
@@ -305,10 +286,6 @@ mgu.run({
             if (cache.size > 6) cache.delete(cache.keys().next().value);
             return d;
         }
-        function liveRows(now) {
-            if (bbDemo()) { const out = []; for (let ms = now - 60000; ms <= now; ms += 200) out.push(demoAt(ms)); return out; }
-            return bb.rec.ring.map((r) => ({ t: r[0], rpm: r[1], speed: r[2], gLong: r[3], gLat: r[4], torque: r[5] }));
-        }
         /* Replay: the chosen recording played back, slower or faster. pos = seconds from the moment it was saved for. */
         const rp = { key: null, pos: 0, x0: 0, x1: 0, playing: false, rate: 0.25, last: 0 };
         // the time played so far is counted at the speed it played at, before a press changes anything
@@ -317,13 +294,14 @@ mgu.run({
             rp.last = now;
         };
         const replayPlay = () => {
-            page = 4; advance(Date.now());
+            advance(Date.now());
             if (!rp.playing && rp.pos >= rp.x1 - 0.05) rp.pos = rp.x0;
-            rp.playing = !rp.playing; rp.last = Date.now(); actionLabel();
+            rp.playing = !rp.playing; rp.last = Date.now();
             return render();
         };
-        const replayRate = (r) => { advance(Date.now()); rp.rate = r || RATES[(RATES.indexOf(rp.rate) + 1) % RATES.length]; page = 4; actionLabel(); return render(); };
-        const replayStart = () => { rp.pos = rp.x0; rp.last = Date.now(); page = 4; actionLabel(); return render(); };
+        const replayRate = (r) => { advance(Date.now()); rp.rate = r || RATES[(RATES.indexOf(rp.rate) + 1) % RATES.length]; return render(); };
+        const replayStart = () => { rp.pos = rp.x0; rp.last = Date.now(); return render(); };
+        ['BTN_PLAY', 'BTN_RATE', 'BTN_START'].forEach((id) => ctx.hideButton(id));
         ui.onClick('BTN_PLAY', replayPlay);
         ui.onClick('BTN_RATE', () => replayRate());
         ui.onClick('BTN_START', replayStart);
@@ -338,24 +316,26 @@ mgu.run({
             }
             advance(now);
             return { e, d, rows, pos: rp.pos, x0: rp.x0, x1: rp.x1, playing: rp.playing, rate: rp.rate, rates: RATES,
-                play: replayPlay, setRate: replayRate, start: replayStart };
+                play: replayPlay, setRate: replayRate, start: replayStart,
+                seek: (f) => { rp.pos = rp.x0 + f * (rp.x1 - rp.x0); rp.playing = false; return render(); } };
         }
-        function drawBlackbox(cv, t) {
-            const now = Date.now(), demo = bbDemo(), l = bbList();
+        /** a recording picked on the list */
+        const pick = (i) => { const l = bbList(); sel = i; pin = keyOf(l[i]); pinWait = false; return render(); };
+        function drawRecordings(cv, t) {
+            const l = bbList(), now = Date.now();
             choose(l);
-            const v = demo ? Object.assign(demoAt(now), { mode: 'comfort' }) : bb.v;
-            const kw = demo ? (v.torque * v.rpm / 9549) : bbSt.kw;
-            BB.draw(cv, t, page - 2, { v, rows: page === 2 ? liveRows(now) : [], list: l, sel, detail: page === 3 ? detail(l[sel]) : null,
-                replay: page === 4 ? replayState(l, now) : null, mph: mph(), on: !!settings.get('bbRecord'),
-                busy: demo ? null : bb.rec.busy(), settings, kw, peakKw: demo ? 250 : bbSt.peakKw, powerStable: demo || !!bbSt.powerStable, demo, now });
-            // the page's one job as a button where the kit runs the screen (the bar's button is left out there)
-            if (page === 2) G.button(cv, t, 1376, 380, 180, 40, 'Save last 60 s', act, { key: 'bb-mark', primary: true });
-            else if (page === 3 || page === 4) G.button(cv, t, (page === 3 ? 584 : 1024) - 20 - 220, 56, 220, 40, 'Next recording', act, { key: 'bb-next' });
-            if (page === 2 && !settings.get('bbRecord')) {
-                cv.roundRect(40, 196, 968, 88, 10, withAlpha(t.warn, 0.18));
-                cv.text('Recording is off until you switch it on', 524, 232, 24, t.warn, { align: 'center', font: 'bold' });
-                cv.text('Settings > Save the last minute. Until then nothing is read or saved.', 524, 266, 19, t.text, { align: 'center' });
+            BB.draw(cv, t, { list: l, sel, replay: replayState(l, now), mph: mph(), busy: bbDemo() ? null : bb.rec.busy(), settings, pick, save: mark });
+        }
+        /** Save last 60 s: a recording already being taken goes on and is the one that gets saved. */
+        function mark() {
+            if (bbDemo()) { demoList.unshift(demoEntry('mark', Date.now() - 15000)); pin = keyOf(demoList[0]); }
+            else if (settings.get('bbRecord')) {
+                bb.rec.event('mark');
+                const o = bb.rec.open;
+                pin = o ? o.at + ':' + o.kind : null; pinWait = !!o;
             }
+            sel = 0;
+            return render();
         }
         function recordingsText() {
             const l = bbList(), out = ['Recordings: ' + l.length + (bbDemo() ? ' (demo data)' : '')];
@@ -367,40 +347,24 @@ mgu.run({
 
         async function render() {
             const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
-            if (page >= 2) drawBlackbox(cv, t);
-            else (page === 0 ? drawLive : drawRecords)(cv, t);
+            if (pages().indexOf(page) < 0) page = 'live';
+            ({ live: drawLive, records: drawRecords, rec: drawRecordings })[page](cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);
         }
 
         let clearArmed = null;
         // the bar's action button does each page's one job
-        const ACTIONS = ['Reset max', null, 'Save last 60 s', 'Next recording', 'Next recording', 'Back to G-force'];
-        const actionLabel = () => ui.text('BTN_ACTION', page === 1 ? (clearArmed ? 'Yes, clear' : 'Delete all') : ACTIONS[page] || 'Reset max');
-        const go = (i) => { page = (i + TABS.length) % TABS.length; if (page !== 4) rp.playing = false; actionLabel(); return render(); };
-        ui.onClick('BTN_PAGE', () => go(page + 1));
-        ui.onClick('BTN_PREV', () => go(page - 1));
-        ctx.onTab((i) => i !== page && go(i));
-        // Reset max (G-force) / Delete all, pressed twice (Records) / Save last 60 s / Next recording: on the page, or the bar's button
+        const actionLabel = () => ui.text('BTN_ACTION', page === 'records' ? (clearArmed ? 'Yes, clear' : 'Delete all') : page === 'rec' ? 'Next recording' : 'Reset max');
+        const go = (i) => { const p = pages(); page = p[(i + p.length) % p.length]; if (page !== 'rec') rp.playing = false; actionLabel(); return render(); };
+        const at = () => pages().indexOf(page);
+        ui.onClick('BTN_PAGE', () => go(at() + 1));
+        ui.onClick('BTN_PREV', () => go(at() - 1));
+        ctx.onTab((i) => i !== at() && go(i));
+        // Reset max (G-force) / Delete all, pressed twice (Records) / Next recording: on the page, or the bar's button
         function act() {
-            if (page === 0) { newSession(); return render(); }
-            if (page === 2) {
-                if (bbDemo()) { demoList.unshift(demoEntry('mark', Date.now() - 15000)); pin = keyOf(demoList[0]); }
-                else if (settings.get('bbRecord')) {
-                    // a recording already being taken goes on and is the one that gets saved
-                    bb.rec.event('mark');
-                    const o = bb.rec.open;
-                    pin = o ? o.at + ':' + o.kind : null; pinWait = !!o;
-                }
-                sel = 0; return go(3);
-            }
-            if (page === 3 || page === 4) {
-                const l = bbList();
-                choose(l);
-                sel = l.length ? (sel + 1) % l.length : 0; pin = keyOf(l[sel]); pinWait = false;
-                return render();
-            }
-            if (page === 5) return go(0);
+            if (page === 'live') { newSession(); return render(); }
+            if (page === 'rec') { const l = bbList(); choose(l); return pick(l.length ? (sel + 1) % l.length : 0); }
             if (!clearArmed) { clearArmed = setTimeout(() => { clearArmed = null; actionLabel(); }, 5000); return actionLabel(); }
             clearTimeout(clearArmed); clearArmed = null;
             const R = car.data().demo ? demoRec : rec;
@@ -410,7 +374,7 @@ mgu.run({
         }
         ui.onClick('BTN_ACTION', act);
         ctx.hideButton('BTN_ACTION');
-        // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
+        // 30 times a second with the GPU renderer; 10 fps in software (PNG frames)
         /** Settings > Results as QR: the all-time records and this session as plain text a phone camera reads (kit/qrlog.js). */
         function resultsText() {
             const qrDate = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
@@ -434,7 +398,7 @@ mgu.run({
                     help: ['Point the phone camera at the code:', 'it reads as plain text, no app needed.', 'Several pages: one photo each.'] }),
             });
         }
-        ctx.loop('MAIN', 10, render);
+        ctx.loop('MAIN', 10, render, { maxFps: 30 });
         render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },
 });
