@@ -1081,16 +1081,16 @@ Not in the repository, on purpose:
 BMW's interface generator (needed at install time) is likewise **loaded from the unit's own
 firmware** by `kit/tools/oapgen/gen.js`, so no BMW code is shipped here.
 
-### Doom and renderer licences
+### Doom, renderer and picture licences
 
-The repository is MIT-licensed, except two parts. The GPU renderer, `kit/renderd`, is
+The repository is MIT-licensed, except three parts. The GPU renderer, `kit/renderd`, is
 [mgu-render](https://github.com/robertnisipeanu/mgu-store) by Robert Nisipeanu and IterioDev,
 GPL-3.0-or-later (`kit/renderd/LICENSE`); the parts it took from this repository's first renderer
 stay MIT too (`kit/renderd/LICENSE.mgu-renderd`), and the controller gate in
 `kit/renderd/inputgate` is MIT. It runs as its own program, so the apps that talk to it over its
 socket stay MIT. The emulator's build of its draw engine, `kit/emu/wasm` and `kit/emu/web/gfx`
 (WebAssembly, section 6.4), contains its code, so it is GPL-3.0-or-later too; the rest of the
-emulator, which only feeds it the socket's bytes, stays MIT. The other is the Doom app: `apps/doom` contains `doom.wasm`, the
+emulator, which only feeds it the socket's bytes, stays MIT. The second is the Doom app: `apps/doom` contains `doom.wasm`, the
 [doomgeneric](https://github.com/ozkl/doomgeneric) engine (GPL-2.0) compiled to WebAssembly, so
 the app as a whole is distributed under the GPL-2.0 (`apps/doom/LICENSE`, `apps/doom/NOTICE`).
 Its complete source, with the changes made for the app, is in `third_party/doomgeneric`;
@@ -1099,3 +1099,8 @@ binaryen 119). The game data, [Freedoom: Phase 1](https://freedoom.github.io) 0.
 licence, included in `NOTICE`), is not in the repository: `build.py` downloads it and checks its
 SHA-256. Doom is a trademark of id Software; Freedoom and this app are not affiliated with id
 Software.
+
+The third is the car in Engine Config (`apps/live_adjustments/car.pics`, and the pictures of the app in `docs`):
+"[2021 BMW M3 (G80)](https://sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a)" by
+[twr422](https://sketchfab.com/twr422), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), rendered to pictures,
+recoloured, BMW logo removed (`apps/live_adjustments/NOTICE`).
