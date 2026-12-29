@@ -137,7 +137,7 @@ More in [How apps draw](#44-how-apps-draw-remote-hmi-rhmi) and [`kit/renderd`](k
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/ambient_config.webp" alt="Ambient config: a finger on the colour ring, then the animations" width="100%"><br><b>Ambient config</b><br><sub>Any colour, for the whole car or upper and lower lights; driving-mode colours, animations, favourites</sub></td>
-<td width="50%" valign="top"><img src="docs/media/engine_config.webp" alt="Engine Config: the exhaust flap opening and closing, then the data log" width="100%"><br><b>Engine Config</b><br><sub>Exhaust flap open, closed, back to the car or by driving mode, with its valves turning. Engine map with names of your own, burbles, Max Cooling and a data log on a tuned DME (experimental)</sub></td>
+<td width="50%" valign="top"><img src="docs/media/engine_config.webp" alt="Engine Config: engine map and its names, burbles, Max Cooling, exhaust flap, valet, xDrive, xDrive live, data log and active sound" width="100%"><br><b>Engine Config</b><br><sub>Exhaust flap open, closed, back to the car or by driving mode. On a tuned DME: engine map with names of your own, burbles, Max Cooling, valet and active sound, as far as the tuning software has them. xDrive off and on, its live view, and a data log for your phone (experimental)</sub></td>
 </tr>
 </table>
 
@@ -176,7 +176,7 @@ More in [How apps draw](#44-how-apps-draw-remote-hmi-rhmi) and [`kit/renderd`](k
 
 <sub>Every animation is recorded offline from the app's built-in demo data through the engine's own
 drawing code (`mgu-renderd --replay`, see [6.3](#63-preview-build-deploy)), over the HMI's back arrow
-and status icons, in the default M Tricolour theme. Ambient config had a simulated set of a G20's lights to colour; Engine Config's flap is its simulation mode; the white dot is a finger. The gallery plays at 30 fps (Doom at its own 35) to keep the
+and status icons, in the default M Tricolour theme. Ambient config had a simulated set of a G20's lights to colour; Engine Config had a simulated car that answers its commands; the white dot is a finger. The gallery plays at 30 fps (Doom at its own 35) to keep the
 page light; the car shows 60. Every app also has M Red, Ice White and Night Amber themes. In the car
 the same screens show live data.</sub>
 
