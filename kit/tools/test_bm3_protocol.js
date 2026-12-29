@@ -59,7 +59,7 @@ function binaryMarker(token) {
 }
 
 function hashMarker(tag) {
-    // the S58 layout (G87, issue #175): BM3_, a binary block (synthetic here), the only '#' at byte 101, the tag
+    // the S58 layout (G87, issue #175): BM3_, a binary block (synthetic here), a '#' at byte 101, the tag
     const payload = Buffer.alloc(255, 0);
     payload.write('BM3_');
     for (let i = 4; i < 101; i++) payload[i] = ((i * 37 + 11) & 0xFF) === 0x23 ? 0x24 : (i * 37 + 11) & 0xFF;
@@ -104,7 +104,14 @@ async function markerDetectionChecks() {
     assert.strictEqual(markerRom(hashMarker('F4C9L8R02GGGJM_G87_RWD_USA_KOR_ULEV246_'), bundled), 'F4C9L8R02');
     assert.throws(() => markerRom(hashMarker('ZZZZZZZZZGGGJM_G87_RWD_USA_'), bundled), /no profile/);
     assert.throws(() => markerRom(hashMarker('F4C9L8R02'), bundled));                       // no build characters
-    { const two = hashMarker('F4C9L8R02GGGJM_G87_RWD_USA_'); two[3 + 50] = 0x23; assert.throws(() => markerRom(two, bundled)); }
+    { const two = hashMarker('F4C9L8R02GGGJM_G87_RWD_USA_'); two[3 + 50] = 0x23;       // a "#" in the binary block
+        assert.strictEqual(markerRom(two, bundled), 'F4C9L8R02'); }
+    assert.strictEqual(markerRom(hashMarker('F4C9L8R06GGGJM_F97-LCI_AWD_EUR_'), bundled), 'F4C9L8R06');     // any words after it
+    {   // two tags: neither; the log gets the words, not the block
+        const two = hashMarker('F4C9L8R02GGGJM_G87_#F4C9L8R06GGGJM_F97_');
+        assert.throws(() => markerRom(two, bundled), (e) => /marker absent/.test(e.message) && /starts 424D335F/.test(e.seen) && /F4C9L8R06/.test(e.seen));
+    }
+    assert.throws(() => markerRom([0x62, 0xF3, 1].concat(Array(255).fill(0xFF)), bundled), (e) => /0 of 255 bytes used, words: none/.test(e.seen));
 
     const captured = binaryMarker('R4C9H5V02OKLX0');
     assert.strictEqual(markerRom(captured, bundled), 'R4C9H5V02');

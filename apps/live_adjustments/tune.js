@@ -143,7 +143,7 @@ class TuneControl {
             } catch (e) {
                 this.note = 'BM3: ' + String(e && e.message || e);
                 this.noteType = 'warn';
-                this.log.info('tune detect (BM3): ' + this.note);
+                this.log.info('tune detect (BM3): ' + this.note + (e && e.seen ? ' (' + e.seen + ')' : ''));
             }
         }
         this.log.info('tune: ' + this.tuner + (this.verified ? ' (ROM ' + this.bm3.rom + ')' : ''));

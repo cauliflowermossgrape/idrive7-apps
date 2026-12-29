@@ -33,15 +33,24 @@ function binaryMarkerTag(data) {
     return null;
 }
 
+// The S58 tag: "#" + ROM (9) + build (5) + "_" (the car's chassis / drive / market follow).
+const S58_TAG = /#([A-Z0-9]{9})[A-Z0-9]{5}_[A-Z0-9]/g;
 function hashMarkerTag(data) {
-    // S58 marker (G87 M2, issue #175): "BM3_" and a binary block, then "#" + ROM (9) + build (5) + "_" + the car's
-    // chassis / drive / market, ended by a NUL. The "#" sits at byte 101 and is the marker's only one.
-    const text = data.toString('latin1'), hash = text.indexOf('#');
-    if (data.length !== MARKER_SIZE || !text.startsWith('BM3_') || hash !== 101 || text.lastIndexOf('#') !== hash) return null;
-    const nul = text.indexOf('\0', hash);
-    const tag = nul < 0 ? null : text.slice(hash + 1, nul);
-    if (!tag || tag.length < 15 || tag[14] !== '_' || !/^[A-Z0-9_]+$/.test(tag) || tag.slice(0, 14).indexOf('_') >= 0) return null;
-    return tag.slice(0, 9);
+    // S58 marker (G87 M2, issue #175): "BM3_", a binary block, then the tag. The block's bytes can be anything, a "#"
+    // too (in one car of three), so the tag is known by its shape, and there must be one.
+    const text = data.toString('latin1');
+    if (data.length !== MARKER_SIZE || !text.startsWith('BM3_')) return null;
+    const tags = [];
+    text.replace(S58_TAG, (all, rom) => { tags.push(rom); return all; });
+    return tags.length === 1 ? tags[0] : null;
+}
+
+/** What the marker's bytes look like, for the app's log when no ROM is found in them: how they start, how many are
+ * neither 00 nor FF, and the readable words of 6 characters or more (never the binary block). */
+function describe(data) {
+    const words = (data.toString('latin1').match(/[A-Z0-9_#~|.-]{6,}/g) || []).map((w) => w.replace(/_{4,}/g, '___')).join(' ');
+    const used = Array.from(data).filter((b) => b !== 0 && b !== 0xFF).length;
+    return 'starts ' + data.slice(0, 4).toString('hex').toUpperCase() + ', ' + used + ' of ' + data.length + ' bytes used, words: ' + (words.slice(0, 160) || 'none');
 }
 
 function markerRom(reply, profiles) {
@@ -66,7 +75,11 @@ function markerDataRom(data, profiles) {
         if (!Object.prototype.hasOwnProperty.call(profiles || {}, rom)) throw new Error('BM3 ROM ' + rom + ' has no profile');
         return rom;
     }
-    if (data.indexOf(Buffer.from('BM3_R')) < 0) throw new Error('BM3 CustomROM marker absent');
+    if (data.indexOf(Buffer.from('BM3_R')) < 0) {
+        const e = new Error('BM3 CustomROM marker absent');
+        e.seen = describe(data);
+        throw e;
+    }
     const keys = Object.keys(profiles || {}).filter((key) => text.includes('#' + key));
     if (keys.length !== 1) throw new Error('BM3 ROM key not uniquely matched in marker');
     return keys[0];
