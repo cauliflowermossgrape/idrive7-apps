@@ -4293,3 +4293,299 @@ Empty gauge	빈 게이지
 Fuel pressure	연료 압력
 Engine power	엔진 출력
 Choose a value	값 선택
+Everyday	일상
+Lights that say something	알림 조명
+Your car	내 차
+High beam strobe and light show	상향등 스트로브와 라이트 쇼
+Strobe (private property only)	스트로브 (사유지 전용)
+Lever starts the strobe while driving too	주행 중에도 레버로 시작
+Upper:	위:
+Lower:	아래:
+Shade	색조
+BMW's colour	BMW 기본색
+The car's lights did not answer. BMW's own colours:	차량 조명이 응답하지 않습니다. BMW 기본색:
+A steady colour	고정된 색
+Upper colour to lower and back	위 색에서 아래 색으로 왕복
+Rolling from side to side	좌우로 흐름
+As Sport	Sport와 같게
+Same as always	항상 같게
+Own colour	전용 색
+Save the look on now	현재 조명 저장
+3D cabin	3D 실내
+Rendered for this app; lights added, colours changed	이 앱용 렌더링, 조명 추가, 색상 변경
+From {n}	{n}부터
+As good as your best	최고 기록과 같음
+Get above {n}	{n} 이상으로 가속
+No slope read: as measured	경사 정보 없음: 측정값 그대로
+Flat road (slope {n} %)	평지 (경사 {n} %)
+Behind your best	최고 기록보다 느림
+Then brake hard to a stop	그다음 세게 밟아 정지
+To a full stop	완전히 정지할 때까지
+Again	다시
+Brakes fading	제동력 저하
+Brakes consistent	제동력 일정
+Engine and temperatures	엔진과 온도
+Yellow rev zone while the engine is cold	엔진이 차가울 때 노란색 회전 구간
+Tyre sensor battery	타이어 센서 배터리
+Page: Fuel & ignition	페이지: 연료와 점화
+Page: Fuel mix (E85 calculator)	페이지: 연료 혼합 (E85 계산기)
+Ice possible	결빙 주의
+Slow (easiest to steer)	느리게 (조작이 가장 쉬움)
+Sharpness	선명도
+Full (sharpest)	최고 (가장 선명)
+Low (least CPU)	낮음 (CPU 최소)
+Runs	주행 기록
+More data with each run (slope, trap speed, shifts)	기록별 추가 정보 (경사, 통과 속도, 변속)
+Best times page	최고 기록 페이지
+250-300 km/h window	250-300 km/h 구간
+More data with each run (wheel power, gear, slope)	측정별 추가 정보 (휠 출력, 기어, 경사)
+at {n} rpm	{n} rpm에서
+Keep it pinned	계속 밟으세요
+Your baseline	내 기준
+Ready for a pull	측정 준비 완료
+Stop comparing	비교 끝내기
+Compare with this	이것과 비교
+Hold a steady speed for 3 seconds	3초 동안 일정한 속도 유지
+It measures the slope of the road	도로 경사를 측정합니다
+From about 2000 rpm, on a flat road	약 2000 rpm부터, 평지에서
+Lift near the limiter	리미터 근처에서 발을 떼세요
+The power and torque curves appear here	출력과 토크 곡선이 여기에 표시됩니다
+Power ({n})	출력 ({n})
+Torque ({n})	토크 ({n})
+Wheels {n}	휠 {n}
+Gear {n}	{n}단
+Slope {n} %	경사 {n} %
+Slope unknown	경사 알 수 없음
+Loss by ECU torque {n} %	ECU 토크 기준 손실 {n} %
+Tap a pull to see its curves	측정을 누르면 곡선이 표시됩니다
+Newest	최신
+Page: Diagnostics	페이지: 진단
+Charge earlier	이전 충전량
+Climate costs	공조 소비
+of new	신품 대비
+Pulls page (ready check, verdict after each pull)	풀가속 페이지 (준비 확인, 결과 판정)
+Stations page (what their fuel really holds)	주유소 페이지 (실제 연료 함량)
+History page	기록 페이지
+Reading page (where the value comes from)	측정 페이지 (값의 출처)
+Sample data	예시 데이터
+Looking for the sensor	센서를 찾는 중
+No ethanol reading	에탄올 값 없음
+Reading not reliable	값을 신뢰할 수 없음
+The car says 0 %	차량 표시 0 %
+{n} % above target	목표보다 {n} % 높음
+{n} % below target	목표보다 {n} % 낮음
+Target E{n}	목표 E{n}
+If your flex gauge shows more, the tune keeps the reading to itself	게이지 값이 더 높다면 튠이 값을 공개하지 않는 것입니다
+Set it by hand once: the app then finds it by itself	한 번 직접 입력하면 앱이 스스로 찾습니다
+Is the ignition on?	시동 전원이 켜져 있나요?
+Check reading	값 확인 필요
+What your flex gauge shows	게이지에 표시된 값
+of {n}	/ {n}
+In the tank now	현재 연료량
+The tank is full	연료가 가득 찼습니다
+Ends at E{n}	결과 E{n}
+More than the tank holds ({n})	탱크 용량 초과 ({n})
+E85 first	E85 먼저
+{n} in the tank	탱크에 {n}
+With E85 only: E{n}	E85만: E{n}
+With pump fuel only: E{n}	일반 휘발유만: E{n}
+7 days	7일
+30 days	30일
+90 days	90일
+Where from	출처
+Find it	찾기
+All good	모두 정상
+No verdict	판정 없음
+Wait	대기
+Details show when the car stops	정차하면 자세히 표시됩니다
+Earlier pulls	이전 기록
+No pulls yet	아직 없음
+Nothing past its limit	한계를 넘은 값 없음
+Keep this app open	앱을 열어 두세요
+Full throttle above 2000 rpm, in 3rd or 4th gear	3단 또는 4단, 2000 rpm 이상에서 풀가속
+Lift: the verdict shows here	발을 떼면 결과가 표시됩니다
+Target dashed	점선: 목표
+Open this app before you fill up	주유 전에 앱을 여세요
+After it, pick the station here	주유 후 여기서 주유소를 선택하세요
+Drive a few minutes with the app open	앱을 연 채로 몇 분 주행하세요
+Pick the station	주유소 선택
+What you really got	실제 주유된 연료
+Drive about {n} min more with the app open	앱을 연 채로 약 {n}분 더 주행하세요
+Waiting for the reading to settle	값이 안정되기를 기다리는 중
+Stations you pick show here	선택한 주유소가 여기에 표시됩니다
+More data (top speed, revs, time over 0.5 g)	추가 정보 (최고 속도, 회전수, 0.5 g 초과 시간)
+Recordings page (save the last minute)	녹화 페이지 (최근 1분 저장)
+Speed ({n})	속도 ({n})
+Sideways (g)	횡방향 (g)
+Accelerating, braking (g)	가속, 제동 (g)
+No recordings yet	아직 기록이 없습니다
+Brake hard, or press Save:	급제동하거나 저장을 누르면
+the last minute is kept here	최근 1분이 여기에 저장됩니다
+Could not read it: {n}	읽을 수 없음: {n}
+Most {n} g	최대 {n} g
+New record	신기록
+Record {n}	기록 {n}
+Most revs	최고 회전수
+Over 0.5 g	0.5 g 초과
+Your best ever	역대 최고 기록
+Engine tuning	엔진 튜닝
+xDrive and steering wheel	xDrive와 스티어링 휠
+Hold Cancel on the steering wheel	스티어링 휠 Cancel 길게 누르기
+How long to hold it	누르는 시간
+Widget shows	위젯 표시 내용
+Home screen	홈 화면
+Widget picture	위젯 그림
+Head-up display	헤드업 디스플레이
+All HUD options here (else on the HUD page)	모든 HUD 옵션을 여기에 (아니면 HUD 페이지)
+More data on the tach (intake air, peak revs)	타코미터 추가 정보 (흡기 온도, 최고 회전수)
+Learned page (torque curve, shift points)	학습 페이지 (토크 곡선, 변속 시점)
+Shift times page (how fast the gearbox shifts)	변속 시간 페이지 (변속 속도)
+Pull page (how hard each gear pulls)	가속력 페이지 (기어별 가속력)
+Kickdown page	킥다운 페이지
+Cold vs hot page (shift time by oil temperature)	냉간/열간 페이지 (오일 온도별 변속 시간)
+Cold engine: shift by {n}	엔진 냉간: {n} 이전에 변속
+Oil cold: go easy	오일이 차갑습니다: 살살
+{n} shifts	변속 {n}회
+Shift up by hand near the redline to be graded	레드라인 근처에서 수동 변속하면 평가됩니다
+Everyday shifts	일상 변속
+You shift on the point	정확한 시점에 변속합니다
+You shift a bit early	조금 일찍 변속합니다
+You shift a bit late	조금 늦게 변속합니다
+{n} rpm from the shift point on average	변속 시점과 평균 {n} rpm 차이
+Last one at {n} rpm	마지막 {n} rpm
+Redline is not on the HUD yet	Redline이 아직 HUD에 없습니다
+Colours, gear font, labels and rpm	색상, 기어 글꼴, 라벨, rpm
+Lights and colours: also on the tach	조명과 색상: 타코미터에도 적용
+Up to four show, in this order	이 순서로 최대 4개 표시
+After a shift, on knock, after a launch	변속 후, 노킹 시, 출발 후
+Turn signals, Auto Hold and blind spot	방향지시등, 오토 홀드, 사각지대
+Shown big here	여기서는 크게 표시
+The part you edit is outlined	편집 중인 부분은 테두리로 표시됩니다
+Your best shift points	최적 변속 시점
+Still learning your engine	엔진을 학습하는 중
+From your engine: {n}	내 엔진 기준: {n}
+Full-throttle pulls up to {n} rpm fill it in	{n} rpm까지 풀가속하면 채워집니다
+No full-throttle pull yet	아직 풀가속 기록 없음
+learning {n}	학습 중 {n}
+Learned from the limiter	리미터에서 학습함
+One more limiter hit to learn it	리미터에 한 번 더 닿으면 학습됩니다
+Until the limiter is hit twice	리미터에 두 번 닿을 때까지
+Learned from {n} shifts	변속 {n}회로 학습함
+No shifts measured yet	아직 측정된 변속 없음
+Shifts in {n} ms	변속 시간 {n} ms
+Average of {n} shifts under load. Green: your best	부하 변속 {n}회 평균. 초록: 최고 기록
+No pull measured yet	아직 측정된 가속 없음
+Pull through the gears under load	부하를 걸고 단수를 올리며 가속하세요
+Strongest in gear {n}	{n}단에서 가장 강함
+Higher line: the car pushes you harder	선이 높을수록 가속력이 강합니다
+Most g in each gear	기어별 최대 g
+No kickdown seen yet	아직 킥다운 없음
+Floor it from part throttle above 15 km/h	15 km/h 이상에서 부분 가속 후 끝까지 밟으세요
+{n} drops a gear fastest	{n}에서 기어가 가장 빨리 내려갑니다
+Every kickdown kept its gear	모든 킥다운에서 기어 유지
+From flooring it to the lower gear, estimated from the engine torque	끝까지 밟은 순간부터 저단까지, 엔진 토크로 추정
+From flooring it to the lower gear. Green: your best	끝까지 밟은 순간부터 저단까지. 초록: 최고 기록
+Kept the gear {n}x	기어 유지 {n}회
+Stayed in {n}	{n}단 유지
+Cool	미지근함
+The car sends no gearbox oil temperature	차량이 미션오일 온도를 보내지 않습니다
+Shift time by oil temperature	오일 온도별 변속 시간
+Cold oil: shifts take {n} % longer	차가운 오일: 변속이 {n} % 느림
+Cold oil makes no difference	차가운 오일의 영향 없음
+Upshifts and kickdowns at each gearbox temperature	미션 온도별 업시프트와 킥다운
+Your own intervals	내 교환 주기
+Wheels page	휠 페이지
+12 V battery page	12 V 배터리 페이지
+Garage page (refuels, parts)	차고 페이지 (주유, 부품)
+How hard your driving is on it (estimate)	주행 습관에 따른 마모 (추정)
+Looking for the voltage	전압을 찾는 중
+Above: last start	위: 마지막 시동
+Pick the part or care in Settings, then Note it.	설정에서 부품이나 관리를 고른 뒤 기록하세요.
+Read at	읽은 시각
+My items	내 항목
+wheels on at	휠 장착 시점
+No odometer	주행거리 없음
+Odometer now	현재 주행거리
+Wear from driving	주행 마모
+Reset service again: done today	서비스 리셋 다시: 오늘 완료
+Reset service: mark it done	서비스 리셋: 완료로 표시
+Too few drives	주행 횟수 부족
+Extra wear since each service: an estimate, not BMW data	정비 이후 추가 마모: BMW 데이터가 아닌 추정치
+Choose the set that is on the car	차에 장착된 세트를 고르세요
+Since the swap	교체 이후
+Torque: owner's manual	조임 토크: 사용 설명서
+This season	이번 시즌
+In all	전체
+Not measured: Settings	측정 안 됨: 설정
+Put on	장착
+Again: on	다시: 장착
+months overdue	개월 지남
+Nothing due	예정된 정비 없음
+% left	% 남음
+Driven on it	사용 거리
+km left	km 남음
+Hot filter: keep driving	필터 고온: 계속 주행하세요
+Cold starts page	냉간 시동 페이지
+Compare drives, before and after a change	변경 전후 주행 비교
+Only the temperatures were recorded	온도만 기록되었습니다
+Needs an earlier drive to compare with	비교할 이전 주행이 필요합니다
+Average of {n} drives before	이전 주행 {n}회 평균
+After a service, new tyres or a new part: press Mark a change, then drive as usual.	정비, 타이어나 부품 교체 후: 변경 표시를 누르고 평소처럼 주행하세요.
+No drives before this mark	이 표시 이전 주행 없음
+Drive a few times: the change shows here	몇 번 주행하면 변화가 표시됩니다
+Nothing better or worse: normal variation	더 좋거나 나쁘지 않음: 정상 편차
+Gearbox oil: ease off	미션오일: 천천히
+Coolant: ease off	냉각수: 천천히
+Engine oil: ease off	엔진오일: 천천히
+OK to switch off	시동을 꺼도 됩니다
+All warm	모두 예열 완료
+Low:	부족:
+Then switch off	그다음 시동을 끄세요
+Warm at {n}	{n}에서 예열 완료
+warm start	온간 시동
+Low charge	충전 부족
+Fill up soon	곧 주유하세요
+Running low	부족해지고 있음
+Other gearboxes	다른 변속기
+Heat history page (hours at each temperature)	온도 기록 페이지 (온도별 시간)
+Details page (learning, faults, every record)	상세 페이지 (학습값, 고장, 모든 기록)
+Gears page (which clutch works in which gear)	기어 페이지 (단수별 작동 클러치)
+Cold maps on the Shifts page	변속 페이지에 냉간 맵 표시
+Heat history	온도 기록
+Slipping	슬립 중
+Closing	체결 중
+Cold 1	냉간 1
+Cold 2	냉간 2
+Waiting for the gearbox	변속기 응답 대기 중
+Drive gently and let it cool	부드럽게 주행하며 식히세요
+Give it a short rest	잠시 쉬게 하세요
+Shift gently until it is warm	예열될 때까지 부드럽게 변속하세요
+Warm and ready	예열 완료
+The oil is at its working temperature	오일이 정상 작동 온도입니다
+Into the gearbox	변속기 입력
+To the wheels	휠로 출력
+{n} rpm slip	슬립 {n} rpm
+Oil, this drive	오일, 이번 주행
+No maps in this list	목록에 맵이 없습니다
+Shift {n}	변속 {n}
+Times learned	학습 횟수
+This map could not be read	이 맵을 읽을 수 없습니다
+Reading this map	맵 읽는 중
+What the gearbox has learned	변속기 학습값
+Largest correction: {n}	최대 보정: {n}
+Pressure (mbar)	압력 (mbar)
+Filling time	충전 시간
+Mostly {n}	주로 {n}
+{n} h since new	신차 이후 {n}시간
+Hours at each temperature	온도별 시간
+Base point	기준점
+Into gear (D1 / D2 / R)	기어 체결 (D1 / D2 / R)
+Hours in use	사용 시간
+Oil level check at	오일량 점검 온도
+Learned at standstill	정차 중 학습
+Oil level check: engine at {n} rpm	오일량 점검: 엔진 {n} rpm
+No gearbox faults	변속기 고장 없음
+This gearbox is not on the checked list	확인된 목록에 없는 변속기입니다
+Its control unit: {n}	제어 유닛: {n}
+To read it anyway: Settings, Other gearboxes, Try any	그래도 읽으려면: 설정, 다른 변속기, 모두 시도
+Running	주행 중

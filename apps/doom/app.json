@@ -40,14 +40,22 @@
       "title": "Doom",
       "settings": true,
       "items": [
-    {"key": "run", "label": "Move speed", "type": "choice", "default": "slow", "options": [["slow", "Slow (easiest to steer)"], ["walk", "Walk"], ["run", "Run"]], "group": "Game"},
-    {"key": "skill", "label": "Difficulty (new game)", "type": "choice", "default": "3", "options": [["1", "I'm too young to die"], ["2", "Hey, not too rough"], ["3", "Hurt me plenty"], ["4", "Ultra-Violence"], ["5", "Nightmare!"]], "group": "Game"},
-    {"key": "episode", "label": "Episode (new game)", "type": "choice", "default": "1", "options": [["1", "1: Outpost Outbreak"], ["2", "2: Military Labs"], ["3", "3: Event Horizon"], ["4", "4: Double Impact"]], "group": "Game"},
-    {"key": "parkedOnly", "label": "Parked only (pauses while driving)", "type": "bool", "default": true, "group": "Game"},
-    {"key": "aim", "label": "Aim speed (controller turn)", "type": "choice", "default": "normal", "options": [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], "group": "Controller"},
-    {"key": "aimdir", "label": "Aim direction", "type": "choice", "default": "normal", "options": [["normal", "Normal"], ["reversed", "Reversed"]], "group": "Controller"},
-    {"key": "detail", "label": "Sharpness", "type": "choice", "default": "full", "options": [["full", "Full (sharpest)"], ["medium", "Medium"], ["low", "Low (least CPU)"]], "group": "Picture"}
-  ]
+        [
+          "button",
+          "BTN_PLAY",
+          "Play"
+        ],
+        [
+          "button",
+          "BTN_NEW",
+          "New game"
+        ],
+        [
+          "text",
+          "MENU_INFO",
+          ""
+        ]
+      ]
     },
     {
       "name": "GAME",
@@ -91,134 +99,12 @@
     }
   ],
   "settings": [
-    {"key": "parkedOnly", "label": "Parked only (pauses while driving)", "type": "bool", "default": true},
-    {
-      "key": "skill",
-      "label": "Difficulty (new game)",
-      "type": "choice",
-      "default": "3",
-      "options": [
-        [
-          "1",
-          "I'm too young to die"
-        ],
-        [
-          "2",
-          "Hey, not too rough"
-        ],
-        [
-          "3",
-          "Hurt me plenty"
-        ],
-        [
-          "4",
-          "Ultra-Violence"
-        ],
-        [
-          "5",
-          "Nightmare!"
-        ]
-      ]
-    },
-    {
-      "key": "episode",
-      "label": "Episode (new game)",
-      "type": "choice",
-      "default": "1",
-      "options": [
-        [
-          "1",
-          "1: Outpost Outbreak"
-        ],
-        [
-          "2",
-          "2: Military Labs"
-        ],
-        [
-          "3",
-          "3: Event Horizon"
-        ],
-        [
-          "4",
-          "4: Double Impact"
-        ]
-      ]
-    },
-    {
-      "key": "run",
-      "label": "Move speed",
-      "type": "choice",
-      "default": "slow",
-      "options": [
-        [
-          "slow",
-          "Slow (easiest to steer)"
-        ],
-        [
-          "walk",
-          "Walk"
-        ],
-        [
-          "run",
-          "Run"
-        ]
-      ]
-    },
-    {
-      "key": "aim",
-      "label": "Aim speed (controller turn)",
-      "type": "choice",
-      "default": "normal",
-      "options": [
-        [
-          "slow",
-          "Slow"
-        ],
-        [
-          "normal",
-          "Normal"
-        ],
-        [
-          "fast",
-          "Fast"
-        ]
-      ]
-    },
-    {
-      "key": "aimdir",
-      "label": "Aim direction",
-      "type": "choice",
-      "default": "normal",
-      "options": [
-        [
-          "normal",
-          "Normal"
-        ],
-        [
-          "reversed",
-          "Reversed"
-        ]
-      ]
-    },
-    {
-      "key": "detail",
-      "label": "Sharpness",
-      "type": "choice",
-      "default": "full",
-      "options": [
-        [
-          "full",
-          "Full (sharpest)"
-        ],
-        [
-          "medium",
-          "Medium"
-        ],
-        [
-          "low",
-          "Low (least CPU)"
-        ]
-      ]
-    }
+    {"key": "run", "label": "Move speed", "type": "choice", "default": "slow", "options": [["slow", "Slow (easiest to steer)"], ["walk", "Walk"], ["run", "Run"]], "group": "Game"},
+    {"key": "skill", "label": "Difficulty (new game)", "type": "choice", "default": "3", "options": [["1", "I'm too young to die"], ["2", "Hey, not too rough"], ["3", "Hurt me plenty"], ["4", "Ultra-Violence"], ["5", "Nightmare!"]], "group": "Game"},
+    {"key": "episode", "label": "Episode (new game)", "type": "choice", "default": "1", "options": [["1", "1: Outpost Outbreak"], ["2", "2: Military Labs"], ["3", "3: Event Horizon"], ["4", "4: Double Impact"]], "group": "Game"},
+    {"key": "parkedOnly", "label": "Parked only (pauses while driving)", "type": "bool", "default": true, "group": "Game"},
+    {"key": "aim", "label": "Aim speed (controller turn)", "type": "choice", "default": "normal", "options": [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], "group": "Controller"},
+    {"key": "aimdir", "label": "Aim direction", "type": "choice", "default": "normal", "options": [["normal", "Normal"], ["reversed", "Reversed"]], "group": "Controller"},
+    {"key": "detail", "label": "Sharpness", "type": "choice", "default": "full", "options": [["full", "Full (sharpest)"], ["medium", "Medium"], ["low", "Low (least CPU)"]], "group": "Picture"}
   ]
 }

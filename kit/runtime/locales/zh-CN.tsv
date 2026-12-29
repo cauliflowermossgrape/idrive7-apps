@@ -3922,3 +3922,300 @@ Empty gauge	空仪表
 Fuel pressure	燃油压力
 Engine power	发动机功率
 Choose a value	选择数值
+Everyday	日常
+Lights that say something	提示灯光
+Your car	你的车辆
+High beam strobe and light show	远光频闪与灯光秀
+Strobe (private property only)	频闪（仅限私人场地）
+Lever starts the strobe while driving too	行驶时拨杆也可启动频闪
+Upper:	上部：
+Lower:	下部：
+Shade	色调
+BMW's colour	BMW 颜色
+The car's lights did not answer. BMW's own colours:	车灯没有应答。BMW 自带颜色：
+A steady colour	固定颜色
+Upper colour to lower and back	上下颜色来回变化
+Rolling from side to side	左右流动
+As Sport	与 Sport 相同
+Same as always	保持不变
+Own colour	单独颜色
+Save the look on now	保存当前灯光
+3D cabin	3D 车内
+Rendered for this app; lights added, colours changed	为本应用渲染；增加灯光，更改颜色
+From {n}	从 {n}
+As good as your best	与最佳成绩相同
+Get above {n}	加速到 {n} 以上
+No slope read: as measured	未读取坡度：按实测
+Flat road (slope {n} %)	平路（坡度 {n} %）
+Behind your best	落后于最佳成绩
+Then brake hard to a stop	然后用力制动到停车
+To a full stop	直到完全停车
+Again	再来一次
+Brakes fading	制动力衰减
+Brakes consistent	制动稳定
+Engine and temperatures	发动机与温度
+Yellow rev zone while the engine is cold	冷车时显示黄色转速区
+Tyre sensor battery	胎压传感器电池
+Page: Fuel & ignition	页面：燃油与点火
+Page: Fuel mix (E85 calculator)	页面：燃油混合（E85 计算器）
+Ice possible	可能结冰
+Slow (easiest to steer)	慢（最好控制）
+Sharpness	清晰度
+Full (sharpest)	完整（最清晰）
+Low (least CPU)	低（CPU 占用最少）
+Runs	测试
+More data with each run (slope, trap speed, shifts)	每次测试的更多数据（坡度、终速、换挡）
+Best times page	最佳成绩页面
+250-300 km/h window	250-300 km/h 区间
+More data with each run (wheel power, gear, slope)	每次测量的更多数据（轮上功率、挡位、坡度）
+at {n} rpm	在 {n} rpm
+Keep it pinned	保持全油门
+Your baseline	你的基准
+Ready for a pull	可以开始测量
+Stop comparing	停止对比
+Compare with this	与此对比
+Hold a steady speed for 3 seconds	保持车速 3 秒
+It measures the slope of the road	用来测量道路坡度
+From about 2000 rpm, on a flat road	从约 2000 rpm 起，在平路上
+Lift near the limiter	接近断油转速时松油门
+The power and torque curves appear here	功率和扭矩曲线显示在这里
+Power ({n})	功率（{n}）
+Torque ({n})	扭矩（{n}）
+Wheels {n}	轮上 {n}
+Gear {n}	{n} 挡
+Slope {n} %	坡度 {n} %
+Slope unknown	坡度未知
+Loss by ECU torque {n} %	按 ECU 扭矩计损耗 {n} %
+Tap a pull to see its curves	点按一次测量查看曲线
+Newest	最新
+Page: Diagnostics	页面：诊断
+Charge earlier	之前的电量
+Climate costs	空调耗电
+of new	相比全新
+Pulls page (ready check, verdict after each pull)	全力加速页面（准备检查与结果）
+Stations page (what their fuel really holds)	加油站页面（燃油实际含量）
+History page	历史页面
+Reading page (where the value comes from)	读数页面（数值来源）
+Sample data	示例数据
+Looking for the sensor	正在查找传感器
+No ethanol reading	没有乙醇读数
+Reading not reliable	读数不可靠
+The car says 0 %	车辆显示 0 %
+{n} % above target	高于目标 {n} %
+{n} % below target	低于目标 {n} %
+Target E{n}	目标 E{n}
+If your flex gauge shows more, the tune keeps the reading to itself	如果你的仪表显示更高，说明调校程序未提供读数
+Set it by hand once: the app then finds it by itself	手动设置一次，之后应用会自动找到
+Is the ignition on?	点火开关是否打开？
+Check reading	请检查读数
+What your flex gauge shows	你的仪表显示的数值
+of {n}	/ {n}
+In the tank now	油箱现有
+The tank is full	油箱已满
+Ends at E{n}	结果为 E{n}
+More than the tank holds ({n})	超过油箱容量（{n}）
+E85 first	先加 E85
+{n} in the tank	油箱中 {n}
+With E85 only: E{n}	只加 E85：E{n}
+With pump fuel only: E{n}	只加普通汽油：E{n}
+7 days	7 天
+30 days	30 天
+90 days	90 天
+Where from	来源
+Find it	查找
+All good	一切正常
+No verdict	无结果
+Wait	请等待
+Details show when the car stops	停车后显示详情
+Earlier pulls	之前的记录
+No pulls yet	暂无记录
+Nothing past its limit	没有超限
+Keep this app open	请保持应用打开
+Full throttle above 2000 rpm, in 3rd or 4th gear	3 挡或 4 挡，2000 rpm 以上全油门
+Lift: the verdict shows here	松开油门后显示结果
+Target dashed	虚线为目标
+Open this app before you fill up	加油前打开本应用
+After it, pick the station here	加油后在此选择加油站
+Drive a few minutes with the app open	保持应用打开行驶几分钟
+Pick the station	选择加油站
+What you really got	实际加到的燃油
+Drive about {n} min more with the app open	保持应用打开再行驶约 {n} 分钟
+Waiting for the reading to settle	等待读数稳定
+Stations you pick show here	你选择的加油站显示在这里
+More data (top speed, revs, time over 0.5 g)	更多数据（最高车速、转速、超过 0.5 g 的时间）
+Recordings page (save the last minute)	记录页面（保存最近一分钟）
+Speed ({n})	车速（{n}）
+Sideways (g)	横向（g）
+Accelerating, braking (g)	加速、制动（g）
+No recordings yet	暂无记录
+Brake hard, or press Save:	用力制动或按保存：
+the last minute is kept here	最近一分钟会保存在这里
+Could not read it: {n}	无法读取：{n}
+Most {n} g	最大 {n} g
+New record	新纪录
+Record {n}	纪录 {n}
+Most revs	最高转速
+Over 0.5 g	超过 0.5 g
+Your best ever	历史最佳
+Engine tuning	发动机调校
+xDrive and steering wheel	xDrive 与方向盘
+Hold Cancel on the steering wheel	长按方向盘 Cancel
+How long to hold it	长按时间
+Widget shows	小组件显示
+Home screen	主屏幕
+Widget picture	小组件画面
+Head-up display	HUD 显示
+All HUD options here (else on the HUD page)	在此显示全部 HUD 选项（否则在 HUD 页面）
+More data on the tach (intake air, peak revs)	转速页更多数据（进气温度、最高转速）
+Learned page (torque curve, shift points)	学习页面（扭矩曲线、换挡点）
+Shift times page (how fast the gearbox shifts)	换挡时间页面（变速箱换挡速度）
+Pull page (how hard each gear pulls)	加速力页面（各挡加速力）
+Kickdown page	强制降挡页面
+Cold vs hot page (shift time by oil temperature)	冷热对比页面（按油温的换挡时间）
+Snowflake at 3 °C or colder	3 °C 及以下显示低温图标
+Cold engine: shift by {n}	冷车：{n} 前换挡
+Oil cold: go easy	机油未热：请温和驾驶
+{n} shifts	{n} 次换挡
+Shift up by hand near the redline to be graded	接近红线时手动升挡即可评分
+Everyday shifts	日常换挡
+You shift on the point	换挡时机准确
+You shift a bit early	换挡稍早
+You shift a bit late	换挡稍晚
+{n} rpm from the shift point on average	平均偏离换挡点 {n} rpm
+Last one at {n} rpm	上次在 {n} rpm
+Redline is not on the HUD yet	Redline 尚未显示在 HUD 上
+Colours, gear font, labels and rpm	颜色、挡位字体、标签和转速
+Lights and colours: also on the tach	灯光与颜色：转速页同样适用
+Up to four show, in this order	按此顺序最多显示四个
+After a shift, on knock, after a launch	换挡后、爆震时、起步后
+Turn signals, Auto Hold and blind spot	转向灯、自动驻车和不可见区域
+Shown big here	此处放大显示
+The part you edit is outlined	正在修改的部分有边框
+Your best shift points	你的最佳换挡点
+Still learning your engine	仍在学习你的发动机
+From your engine: {n}	来自你的发动机：{n}
+Full-throttle pulls up to {n} rpm fill it in	全油门加速到 {n} rpm 即可完成
+No full-throttle pull yet	暂无全油门加速
+learning {n}	学习中 {n}
+Learned from the limiter	已从断油转速学习
+One more limiter hit to learn it	再触及一次断油即可学习
+Until the limiter is hit twice	直到两次触及断油
+Learned from {n} shifts	已从 {n} 次换挡学习
+No shifts measured yet	尚未测得换挡
+Shifts in {n} ms	换挡用时 {n} ms
+Average of {n} shifts under load. Green: your best	{n} 次负载换挡的平均值。绿色：最佳
+No pull measured yet	尚未测得加速
+Pull through the gears under load	带负载逐挡加速
+Strongest in gear {n}	{n} 挡最强
+Higher line: the car pushes you harder	曲线越高，推背感越强
+Most g in each gear	各挡最大 g
+No kickdown seen yet	尚未出现强制降挡
+Floor it from part throttle above 15 km/h	15 km/h 以上从部分油门踩到底
+{n} drops a gear fastest	{n} 降挡最快
+Every kickdown kept its gear	每次踩到底都未降挡
+From flooring it to the lower gear, estimated from the engine torque	从踩到底至降挡完成，按发动机扭矩估算
+From flooring it to the lower gear. Green: your best	从踩到底至降挡完成。绿色：最佳
+Kept the gear {n}x	{n} 次未降挡
+Stayed in {n}	保持 {n} 挡
+Cool	微温
+The car sends no gearbox oil temperature	车辆未提供变速箱油温
+Shift time by oil temperature	按油温的换挡时间
+Cold oil: shifts take {n} % longer	冷油时换挡慢 {n} %
+Cold oil makes no difference	冷油没有影响
+Upshifts and kickdowns at each gearbox temperature	各变速箱温度下的升挡与强制降挡
+Your own intervals	你的保养间隔
+Wheels page	车轮页面
+12 V battery page	12 V 电池页面
+Garage page (refuels, parts)	车库页面（加油、配件）
+How hard your driving is on it (estimate)	驾驶方式引起的磨损（估算）
+Looking for the voltage	正在读取电压
+Above: last start	上方：上次启动
+Pick the part or care in Settings, then Note it.	在设置中选择配件或养护，然后记录。
+Read at	读取于
+My items	我的项目
+wheels on at	车轮安装于
+No odometer	无里程数据
+Odometer now	当前里程
+Wear from driving	驾驶磨损
+Reset service again: done today	再按一次重置：今天完成
+Reset service: mark it done	重置保养：标记完成
+Too few drives	行程太少
+Extra wear since each service: an estimate, not BMW data	每次保养后的额外磨损：估算值，非 BMW 数据
+Choose the set that is on the car	选择车上安装的一套
+Since the swap	换装后
+Torque: owner's manual	拧紧力矩：见车主手册
+This season	本季
+In all	总计
+Not measured: Settings	未测量：设置
+Put on	安装
+Again: on	再按一次：已安装
+months overdue	个月逾期
+Nothing due	无需保养
+% left	% 剩余
+Driven on it	已行驶
+km left	km 剩余
+Hot filter: keep driving	滤清器高温：请继续行驶
+Cold starts page	冷启动页面
+Compare drives, before and after a change	对比改动前后的行程
+Only the temperatures were recorded	仅记录了温度
+Needs an earlier drive to compare with	需要之前的行程才能对比
+Average of {n} drives before	之前 {n} 次行程的平均值
+After a service, new tyres or a new part: press Mark a change, then drive as usual.	保养、换胎或换件后：按标记改动，然后照常驾驶。
+No drives before this mark	此标记前没有行程
+Drive a few times: the change shows here	行驶几次后，变化会显示在这里
+Nothing better or worse: normal variation	没有变好或变差：正常波动
+Gearbox oil: ease off	变速箱油：请放缓
+Coolant: ease off	冷却液：请放缓
+Engine oil: ease off	机油：请放缓
+OK to switch off	可以熄火
+All warm	全部已热车
+Low:	不足：
+Then switch off	然后熄火
+Warm at {n}	{n} 为热车
+warm start	热启动
+Low charge	电量低
+Fill up soon	请尽快加油
+Running low	即将不足
+Other gearboxes	其他变速箱
+Heat history page (hours at each temperature)	温度历史页面（各温度小时数）
+Details page (learning, faults, every record)	详情页面（学习值、故障、全部记录）
+Gears page (which clutch works in which gear)	挡位页面（各挡工作的离合器）
+Cold maps on the Shifts page	在换挡页面显示冷态图
+Heat history	温度历史
+Slipping	打滑
+Closing	正在接合
+Cold 1	冷态 1
+Cold 2	冷态 2
+Waiting for the gearbox	等待变速箱
+Drive gently and let it cool	温和驾驶，让其冷却
+Give it a short rest	让它稍作休息
+Shift gently until it is warm	热车前请温和换挡
+Warm and ready	已热车，可以使用
+The oil is at its working temperature	油温已达工作温度
+Into the gearbox	变速箱输入
+To the wheels	输出到车轮
+{n} rpm slip	滑差 {n} rpm
+Oil, this drive	油温，本次行程
+No maps in this list	此列表中没有图
+Shift {n}	换挡 {n}
+Times learned	学习次数
+This map could not be read	无法读取此图
+Reading this map	正在读取此图
+What the gearbox has learned	变速箱的学习值
+Largest correction: {n}	最大修正：{n}
+Pressure (mbar)	压力（mbar）
+Filling time	充油时间
+Mostly {n}	多为 {n}
+{n} h since new	累计 {n} 小时
+Hours at each temperature	各温度小时数
+Base point	基准点
+Into gear (D1 / D2 / R)	入挡（D1 / D2 / R）
+Hours in use	使用小时数
+Oil level check at	油位检查温度
+Learned at standstill	静止时学习
+Oil level check: engine at {n} rpm	油位检查：发动机 {n} rpm
+No gearbox faults	变速箱无故障
+This gearbox is not on the checked list	此变速箱不在已验证列表中
+Its control unit: {n}	控制单元：{n}
+To read it anyway: Settings, Other gearboxes, Try any	仍要读取：设置，其他变速箱，尝试任意
+Running	运转中
