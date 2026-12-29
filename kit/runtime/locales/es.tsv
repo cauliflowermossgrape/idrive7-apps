@@ -2806,3 +2806,28 @@ Battery, oil and service in the report	Batería, aceite y servicio en el informe
 Raw data in fault details	Datos en bruto en los detalles del fallo
 Bus page	Página Bus
 Read and clear the faults of every control unit: the most important first, new ones and those that came back marked	Lee y borra los fallos de todas las unidades de control: primero los más importantes, con los nuevos y los que volvieron marcados
+Log page	Página de registro
+Log	Registro
+Values	Valores
+Pull	Aceleración
+Car signals page	Página de señales del coche
+Control units page	Página de centralitas
+Battery page (12 V, 48 V)	Página de batería (12 V, 48 V)
+All engine values	Todos los valores del motor
+The first trip starts with the engine	El primer viaje empieza con el motor
+No fuel figure	Sin dato de combustible
+Fuel while standing	Combustible en parado
+Today	Hoy
+Since	Desde
+Not set	Sin definir
+not answering	no responde
+No values chosen: make a screen on the Gauges tab first	Sin valores: crea antes una pantalla en Indicadores
+Direct engine link (beta): quicker reads over the car's network	Enlace directo al motor (beta): lecturas más rápidas por la red del coche
+Overview	Resumen
+Most used	Más usados
+Oil and fuel	Aceite y combustible
+Trip	Viaje
+Empty gauge	Indicador vacío
+Fuel pressure	Presión de combustible
+Engine power	Potencia del motor
+Choose a value	Elegir un valor

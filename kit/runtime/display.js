@@ -527,7 +527,7 @@ class Display {
                 }
                 if (this.sheet && this.sheet.scroll && !bar && this.downAt) {
                     if (!this.dragging && Math.abs(y - this.downAt.y) > 14) this.dragging = true;
-                    if (this.dragging) { this.sheet.scroll(this.lastY - y); this._paintSheet(); }
+                    if (this.dragging) { this.sheet.scroll(this.lastY - y, this.downAt.x); this._paintSheet(); }
                 }
                 this.lastY = y;
             } else if (phase === 3) {

@@ -3901,3 +3901,24 @@ Battery, oil and service in the report	报告中包含电池、机油和保养
 Raw data in fault details	故障详情中的原始数据
 Bus page	总线页面
 Read and clear the faults of every control unit: the most important first, new ones and those that came back marked	读取和清除各控制单元的故障：重要故障在前，并标出新增和再次出现的故障
+Log page	记录页面
+Log	记录
+Values	数值
+Car signals page	车辆信号页面
+Control units page	控制单元页面
+Battery page (12 V, 48 V)	电池页面 (12 V, 48 V)
+All engine values	全部发动机数值
+The first trip starts with the engine	发动机启动后开始第一次行程
+No fuel figure	无油耗数据
+Fuel while standing	停车油耗
+Today	今天
+not answering	无应答
+No values chosen: make a screen on the Gauges tab first	未选择数值：请先在仪表页创建屏幕
+Direct engine link (beta): quicker reads over the car's network	发动机直连（测试版）：通过车载网络更快读取
+Most used	常用
+Oil and fuel	机油与燃油
+Trip	行程
+Empty gauge	空仪表
+Fuel pressure	燃油压力
+Engine power	发动机功率
+Choose a value	选择数值
