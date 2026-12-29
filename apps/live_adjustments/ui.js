@@ -122,7 +122,7 @@ const PAGE = {
         const m = v.tune, fx = v.fx, want = m.want || {}, mgf = m.tuner === 'mgf';
         const level = mgf ? (m.slot || 0) * 2.4 : isNum(m.targetAgg) ? m.targetAgg : 0;
         L.car(cv, 'burb', v.colour);
-        if (fx.animate) L.flames(cv, fx.s, level);
+        if (fx.burning) L.flames(cv, fx.s, level);
         L.logo(cv, m.tuner);
         if (mgf) {
             pick(cv, v, act, X0, 104, 760, 344);

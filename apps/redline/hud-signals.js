@@ -552,7 +552,8 @@ function draw(cv, w, st) {
     if (cv.clear) cv.clear();           // (a scaled surface on the HUD looks page has none: drawn over the preview)
     if (!w) return;
     st = st || styleOf(null);
-    const W = st.w || SW, m = st.mark, top = m ? m.top : 0, H = st.coreH || SH, cy = top + H / 2, col = COLOURS[st.colour] || GREEN, idle = w.turn && IDLE[st.idle], pad = m ? m.pad : 0;
+    const W = st.w || SW, m = st.mark, top = m ? m.top : 0, H = st.coreH || SH, cy = top + H / 2, col = COLOURS[st.colour] || GREEN, idle = (w.turn || w.blindL || w.blindR) && IDLE[st.idle], pad = m ? m.pad : 0;
+    // (the other arrow's colour with a blind spot mark too: both arrows then tell which side it is, #323)
     [['left', 18 + pad, -1], ['right', W - 18 - pad, 1]].forEach(([side, x, dir]) => {
         if (w[side]) arrow(cv, x, cy, dir, col);
         else if (idle) arrow(cv, x, cy, dir, idle);

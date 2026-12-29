@@ -120,7 +120,7 @@ says that it may not have changed. A busy DME is asked again for 2 s. Independen
 **V8 and V12: no map or burbles changes** (`one_unit.js`, all three tunes). They have two engine units, `0x12` and `0x13`,
 one for each bank, and the commands here go to `0x12` only. Before the first change after a start the app makes sure there is only one: the DME's
 index (`22 F1 50`) has to be one of BMW's single units, `0x13` has to stay silent twice, and the DME has to answer
-again after that. Whatever isn't certain is not sent, and the tab says why.
+again after that. Whatever isn't certain is not sent, and the tab says why. MG Flasher's valet and Max Cooling on are held to the same; Max Cooling off always goes out.
 
 **Validated on a car** (one MG1 with MHD multi-map): Engine Map and Max Cooling work from the
 app. Over ENET, `2F 01 01` was echoed and the engine note changed (map 2), and `2F 01 02` made

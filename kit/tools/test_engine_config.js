@@ -24,7 +24,7 @@ Module._load = function (req, parent, isMain) {
 };
 const app = (f) => require(path.join(APP, f));
 const UI = app('ui'), PICS = app('pics'), phonelog = app('phonelog');
-const { Motion } = app('motion'), { Names, MAX } = app('names'), { Meter, VALUES, RAW } = app('meter'), { Logger, KEEP } = app('logger'), { DataLog } = app('datalog');
+const { Motion, BURN_MS } = app('motion'), { Names, MAX } = app('names'), { Meter, VALUES, RAW } = app('meter'), { Logger, KEEP } = app('logger'), { DataLog } = app('datalog');
 const G = require(path.join(KIT, 'gauges')), { theme } = require(path.join(KIT, 'themes')), { Recorder } = require(path.join(KIT, 'record'));
 const { check } = require(path.join(KIT, 'readonly-diag'));
 
@@ -131,6 +131,20 @@ function shot(page, tuner, more) {
         assert.deepStrictEqual([r.fx.pos, r.fx.sweep, r.fx.lamp, r.soon], [3, 0, 0, false]);
         r = m.step(v(2), 3100, 0, false); assert.deepStrictEqual([r.fx.pos, r.soon, r.fx.lamp], [1, false, 0], 'animations off');
         r = m.step(v(2, 'Exhaust Flap'), 3132, 1, true); r = m.step(v(2, 'Exhaust Flap'), 3532, 1, true); assert.ok(r.fx.angle > 0.2 && r.fx.angle < 0.8 && r.soon); r = m.step(v(2, 'Exhaust Flap'), 4200, 1, true); assert.strictEqual(r.fx.angle, 1);
+    });
+    await t('motion: the flames on Burbles rest after a while, and play again with another choice', () => {
+        const m = new Motion(), v = (slot) => ({ page: 'Burbles', tune: { tuner: 'mgf', maps: 5, slot } });
+        let r; for (let i = 1000; i <= 1000 + BURN_MS - 100; i += 100) r = m.step(v(3), i, 0, true);
+        assert.ok(r.soon && r.fx.burning);
+        r = m.step(v(3), 1100 + BURN_MS, 0, true); assert.deepStrictEqual([r.soon, r.fx.burning], [false, false]);
+        for (let i = 1200; i < 4000; i += 100) r = m.step(v(4), i + BURN_MS, 0, true); assert.ok(r.soon && r.fx.burning);
+        assert.strictEqual(new Motion().step(v(0), 1000, 0, true).fx.burning, false, 'slot 0: none');
+    });
+    await t('meter: a round of reads no more than ten times a second', async () => {
+        let clock = 0; const waits = [], m = new Meter({ link: async () => ({}), log: quiet, now: () => clock, sleep: async (ms) => { waits.push(ms); clock += ms; if (waits.length > 5) m.want([]); } });
+        m.once = async () => { m.reads++; clock += waits.length === 3 ? 180 : 30; };
+        m.want(['rpm']); await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(waits, [70, 70, 70, 5, 70, 70]);
     });
     await t('motion: the first map read at start is no change', () => { const m = new Motion(), v = (map) => ({ page: 'Engine Map', tune: { tuner: 'bm3', maps: 4, map } }); m.step(v(null), 1, 0, true); const r = m.step(v(2), 40, 0, true); assert.strictEqual(r.fx.lamp, 0); assert.strictEqual(m.step(v(2), 500, 0, true).fx.lamp, 0); });
 

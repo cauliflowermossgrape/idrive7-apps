@@ -1019,6 +1019,10 @@ async function xdriveChecks() {
                 await m.tune.setMap(2);
                 assert(re.test(m.tune.note), tuner + ' ' + name + ': ' + m.tune.note); assert.strictEqual(m.tune.noteType, 'warn');
                 if (tuner === 'bm3') { await m.tune.applyBurbles(false); assert(re.test(m.tune.note)); await m.tune.applyBurbles(true); }
+                if (tuner === 'mgf') {
+                    m.tune.rpm = () => 900;
+                    for (const go of [() => m.tune.setSlot(2), () => m.tune.setCooling(true), () => m.tune.setValet(true)]) { m.tune.note = ''; await go(); assert(re.test(m.tune.note), name + ': ' + m.tune.note); }
+                }
                 assert(!m.d.calls.some((c) => WRITES.test(c)), tuner + ' ' + name + ': written all the same');
             }
         }

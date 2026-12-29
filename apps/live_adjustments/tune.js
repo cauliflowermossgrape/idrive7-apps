@@ -31,8 +31,8 @@
  *     burbles 2E 69 46 <slot 0..5>, max cooling 2E 69 47 <0 | 1>, valet 2E 69 4A <0 | 1>, sent, summed and answered the
  *       same way (identifiers as published in inotbarnacle/iDriveDeck, not yet seen working from the head unit either).
  *
- * Map and burbles, whatever the tune: only on an engine that certainly has one engine unit (one_unit.js), as they go to
- * 0x12 only and a V8's or V12's second bank would stay on the old map.
+ * Map and burbles, whatever the tune, and MG Flasher's Max Cooling on and valet: only on an engine that certainly has one
+ * engine unit (one_unit.js), as they go to 0x12 only and a V8's or V12's second bank would stay as it was.
  */
 const { Bm3Protocol } = require('./bm3_protocol');
 const bm3Profiles = require('./bm3_profiles');
@@ -298,6 +298,7 @@ class TuneControl {
         }
         return this._run('cooling', 'cooling ' + (on ? 'on' : 'off'), async () => {
             if (this.tuner === 'mgf') {
+                if (on) await oneUnit(this.link.diag, this.log);        // (Off always goes out)
                 this.cooling = null;
                 await this._setMgf(MGF.COOLING, on ? 1 : 0, 'max cooling ' + (on ? 'on' : 'off'));
             } else {

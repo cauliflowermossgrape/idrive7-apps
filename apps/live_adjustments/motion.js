@@ -7,10 +7,11 @@
 const { choices } = require('./ui');
 
 const MAP_MS = 1300, TURN_MS = 900;
+const BURN_MS = 8000;       // the flames on Burbles: this long after the page opened or the choice changed, then the page rests
 const ease = (p) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 
 class Motion {
-    constructor() { this.t = 0; this.page = null; this.pos = 0; this.show = 0; this.angle = null; this.from = 0; this.to = 0; this.turnT = 0; this.map = undefined; this.mapT = -1e9; }
+    constructor() { this.t = 0; this.page = null; this.pos = 0; this.show = 0; this.angle = null; this.from = 0; this.to = 0; this.turnT = 0; this.map = undefined; this.mapT = -1e9; this.level = null; this.burnT = 0; }
 
     /** open: where the valves should be, 0..1 */
     step(v, now, open, animate) {
@@ -36,10 +37,12 @@ class Motion {
             this.map = map;
         }
         const q = (now - this.mapT) / MAP_MS, on = v.page === 'Engine Map' && q >= 0 && q < 1;
-        const m = v.tune || {}, burning = v.page === 'Burbles' && animate && (m.tuner === 'mgf' ? m.slot > 0 : m.targetAgg > 0);
+        const m = v.tune || {}, level = m.tuner === 'mgf' ? m.slot : m.targetAgg;
+        if (fresh || level !== this.level) { this.level = level; this.burnT = now; }
+        const burning = v.page === 'Burbles' && animate && level > 0 && now - this.burnT < BURN_MS;
         soon = soon || (turning && v.page === 'Exhaust Flap') || on || burning || !!(m.busy || v.busy || (v.xdrive && v.xdrive.busy) || (v.log && v.log.busy));
-        return { soon, fx: { s: now / 1000 % 3600, pos: this.pos, show: this.show, angle: this.angle, moving: turning ? Math.sin(Math.PI * p) : 0, sweep: on ? q : 0, lamp: on ? Math.pow(Math.sin(Math.PI * ease(q)), 0.7) : 0, animate } };
+        return { soon, fx: { s: now / 1000 % 3600, pos: this.pos, show: this.show, angle: this.angle, moving: turning ? Math.sin(Math.PI * p) : 0, sweep: on ? q : 0, lamp: on ? Math.pow(Math.sin(Math.PI * ease(q)), 0.7) : 0, animate, burning } };
     }
 }
 
-module.exports = { Motion, MAP_MS, TURN_MS };
+module.exports = { Motion, MAP_MS, TURN_MS, BURN_MS };
