@@ -1100,7 +1100,4 @@ licence, included in `NOTICE`), is not in the repository: `build.py` downloads i
 SHA-256. Doom is a trademark of id Software; Freedoom and this app are not affiliated with id
 Software.
 
-The third is the car in Engine Config (`apps/live_adjustments/car.pics`, and the pictures of the app in `docs`):
-"[2021 BMW M3 (G80)](https://sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a)" by
-[twr422](https://sketchfab.com/twr422), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), rendered to pictures,
-recoloured, BMW logo removed (`apps/live_adjustments/NOTICE`).
+The third is Engine Config's car pictures, which have their own licence: `apps/live_adjustments/NOTICE`.
