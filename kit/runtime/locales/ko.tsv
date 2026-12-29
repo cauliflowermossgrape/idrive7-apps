@@ -4234,3 +4234,41 @@ Active Sound Off	가상 엔진음 꺼짐
 Max Cooling On	최대 냉각 켜짐
 Max Cooling Off	최대 냉각 꺼짐
 Max slip	최대 슬립
+# Fault Scanner 2.16
+Send to phone	휴대폰으로 보내기
+New	신규
+Came back	재발생
+Ready to scan	진단 준비 완료
+Switch the ignition on first	먼저 점화를 켜세요
+{n} active	활성 {n}
+{n} came back	재발생 {n}
+{n} new	신규 {n}
+{n} gone	해소 {n}
+{n} control units checked	제어기 {n}개 확인
+{n} gone since the last scan	지난 진단 이후 {n}건 해소
+Clear this fault?	이 고장을 삭제할까요?
+Clear all {n} faults?	고장 {n}건을 모두 삭제할까요?
+{n} active, can come back	활성 {n}건은 다시 나타날 수 있음
+Cancel	취소
+Raw data	원시 데이터
+{n} control units	제어기 {n}개
+{n} with faults	고장 {n}개
+Warning	경고
+Same	동일
+Warning light	경고등
+Since last scan	지난 진단 이후
+BMW says this one can be ignored.	BMW에 따르면 무시해도 되는 고장입니다.
+BMW: can be ignored.	BMW: 무시 가능.
+Clearing all control units...	모든 제어기 삭제 중...
+The cause is still there. Clearing will not help until it is repaired.	원인이 아직 남아 있습니다. 수리 전에는 삭제해도 소용없습니다.
+The unit asks for a warning light. Have it checked.	제어기가 경고등을 요청합니다. 점검을 받으세요.
+Seen once, not confirmed yet. It can go away by itself.	한 번 감지되었으나 아직 확정되지 않았습니다. 저절로 사라질 수 있습니다.
+It happened before but is not there right now. Clear it and see if it comes back.	이전에 발생했으나 지금은 없습니다. 삭제 후 다시 나타나는지 확인하세요.
+An old entry. It is not there right now.	이전 기록입니다. 지금은 없습니다.
+A note the unit kept, not a fault.	제어기가 남긴 기록이며 고장이 아닙니다.
+Check Control page	Check Control 화면
+More pages and data	추가 화면 및 데이터
+Battery, oil and service in the report	보고서에 배터리, 오일, 정비 포함
+Raw data in fault details	고장 상세에 원시 데이터 표시
+Bus page	버스 화면
+Read and clear the faults of every control unit: the most important first, new ones and those that came back marked	모든 제어기의 고장을 읽고 삭제합니다. 중요한 고장을 먼저 보여 주고 신규 및 재발생 고장을 표시합니다

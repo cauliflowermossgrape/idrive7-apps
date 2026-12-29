@@ -133,6 +133,7 @@ class Timing {
         this.open = [];                // our requests waiting: { t0, sid, target, done: Set }
         this.sent = [];                // when each request went (ms), the last 60 s
         this.total = 0;
+        this.off = false;              // (set while nobody wants the times: nothing kept)
     }
 
     /** diag.send and its 'frame' events watched (once per Diag). */
@@ -147,6 +148,7 @@ class Timing {
     }
 
     request(target, sid) {
+        if (this.off) return;
         const t = this.now();
         this.total++;
         this.sent.push(t);
@@ -155,7 +157,7 @@ class Timing {
     }
 
     frame(ecu, uds) {
-        if (!uds || !uds.length) return;
+        if (this.off || !uds || !uds.length) return;
         const t = this.now();
         this.trim(t);
         const sid = uds[0] === 0x7F ? uds[1] : uds[0] - 0x40;

@@ -104,13 +104,13 @@ ok(new Sanity(saved).events.length === saved.events.length, 'and they load back'
     const { Recorder } = require(path.join(KIT, 'record'));
     const themes = require(path.join(KIT, 'themes'));
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    ok(spec.settings.some((x) => x.key === 'plausibility' && x.default === true), 'Settings: Plausibility checks, on by default');
+    ok(spec.settings.some((x) => x.key === 'plausibility' && x.default === false && x.reset === 1), 'Settings: Plausibility checks, off by default (also where it was on before)');
     ['de.bmw.infotainment.vehicle.Vehicle2', 'de.bmw.infotainment.vehicle.CDS2', 'de.bmw.infrastructure.EnvironmentalInformation'].forEach((i) =>
         ok(spec.signals[i] && spec.signals[i]._optional, i.split('.').pop() + ' declared, optional'));
     ok(spec.signals['de.bmw.infotainment.vehicle.CDS'].statusEngineSpeed2 === 'rs', 'CDS rpm declared');
     require(path.join(APP, 'main.js'));
     const S = {}; spec.settings.forEach((x) => { S[x.key] = x.default; });
-    S.demo = 'on'; S.autoScan = false;
+    S.demo = 'on'; S.autoScan = false; S.plausibility = S.checkControl = S.health = S.bus = true;
     const noop = () => {}, watching = new Map(), onChange = [], vis = [];
     let frame = null, tab = null, texts = [], frameSel = null, frameTabs = null;
     const G = require(path.join(KIT, 'gauges')), gFrame = G.frame;
@@ -132,7 +132,7 @@ ok(new Sanity(saved).events.length === saved.events.length, 'and they load back'
     ok(on().length === 0 && diags === 0, 'app running, page not shown: nothing watched, no diagnostic link (' + on().join(', ') + ')');
     vis.forEach((f) => f('MAIN', true));
     await new Promise((r) => setTimeout(r, 30));
-    ok(PL.every((i) => on().indexOf(i) >= 0) && watching.get('de.bmw.infotainment.vehicle.CDS') === 2, 'page shown: the four passive Plausibility watches, beside Check Control\'s (' + on().join(', ') + ')');
+    ok(PL.every((i) => on().indexOf(i) >= 0) && watching.get('de.bmw.infotainment.vehicle.CDS') === 2, 'page shown, all switched on: the four passive Plausibility watches, beside Check Control\'s (' + on().join(', ') + ')');
     await frame(); let all = texts.join(' | ');
     ok(frameTabs && frameTabs.length === 5 && /^Plausibility/.test(frameTabs[4]) && frameTabs[0].indexOf('Faults') === 0, 'five tabs, Plausibility last (' + frameTabs + ')');
     ok(frameSel === 0, 'opens on the faults');
@@ -147,12 +147,14 @@ ok(new Sanity(saved).events.length === saved.events.length, 'and they load back'
     ok(/1\/3/.test(frameTabs[4]), 'and round to Checks');
     await tab(3); await frame();
     ok(frameSel === 3, 'Bus tab still the Bus page');
-    await tab(1); await frame();
-    ok(frameSel === 1, 'Check Control tab still Check Control');
+    await tab(2); await frame();
+    ok(frameSel === 2, 'Check Control tab still Check Control');
     await tab(0); await frame();
     ok(frameSel === 0, 'back to the faults');
     S.plausibility = false; onChange.forEach((f) => f());
     await new Promise((r) => setTimeout(r, 30));
+    await frame();
+    ok(frameTabs.length === 4 && !/Plausibility/.test(frameTabs.join()), 'Plausibility off: its tab gone too (' + frameTabs + ')');
     ok(JSON.stringify(on()) === JSON.stringify(CC) && watching.get('de.bmw.infotainment.vehicle.CDS') === 1, 'Plausibility checks off: its watches shut down, Check Control\'s stay (' + on().join(', ') + ')');
     S.plausibility = true; onChange.forEach((f) => f());
     await new Promise((r) => setTimeout(r, 30));

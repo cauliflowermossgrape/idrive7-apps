@@ -89,7 +89,7 @@ async function main(){
    ['brake_test','Brake Test',['Brake test','History','Settings'],[demo]],
    ['car_vitals','M Vitals',['Engine','Thermals','Fuel & ignition','Chassis','Settings'],[demo]],
    ['draggy','Drag Timer',['Drag timer','Best times','Settings'],[demo,rollout]],
-   ['dtc_scanner','Fault Scanner',['Faults  1/2','Check Control','Control units','Settings'],[demo]],
+   ['dtc_scanner','Fault Scanner',['Faults  1/2','Control units','Check Control','Bus','Plausibility  1/3','Settings'],[demo]],
    ['dyno','Virtual Dyno',['Virtual dyno','Saved runs','Settings'],[demo]],
    ['edrive hybrid','eDrive',['Range','Energy','Battery','Charge log','Diagnostic','Settings'],[demo]],
    ['edrive 12 V','eDrive',['12 V battery','History','Diagnostic','Settings'],[demo]],

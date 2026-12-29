@@ -43,6 +43,7 @@ const THEMES = {
     },
 };
 
+Object.keys(THEMES).forEach((id) => { THEMES[id].id = id; });
 function theme(id) { return THEMES[id] || THEMES.m_tricolour; }
 const ids = () => Object.keys(THEMES);
 

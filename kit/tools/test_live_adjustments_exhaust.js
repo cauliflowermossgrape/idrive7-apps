@@ -502,11 +502,11 @@ const glyphs = (f) => new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(R
 /** ui.js as a fixed-language build loads it (build.py --language: kit/locale.json is that language's catalogue). */
 function uiIn(lang) {
     const loc = path.join(KIT, 'locale.json'), strings = lang === 'en' ? {} : JSON.parse(fs.readFileSync(path.join(KIT, 'locales', lang + '.json'), 'utf8'));
-    [loc, path.join(KIT, 'i18n.js'), path.join(APP, 'look.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
+    [loc, path.join(KIT, 'i18n.js'), path.join(KIT, 'look.js'), path.join(APP, 'look.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
     require.cache[loc] = { id: loc, filename: loc, loaded: true, exports: { language: lang, strings } };
     const ui = require(path.join(APP, 'ui'));
     const { t: tr } = require(path.join(KIT, 'i18n'));
-    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(APP, 'look.js')]; delete require.cache[path.join(APP, 'ui.js')];
+    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(KIT, 'look.js')]; delete require.cache[path.join(APP, 'look.js')]; delete require.cache[path.join(APP, 'ui.js')];
     return { ui, tr, strings };
 }
 
