@@ -51,7 +51,7 @@ function today(cv, t, s) {
     const runNow = c.runs && c.runs.length ? c.runs.slice().sort((a, b) => a - b)[c.runs.length >> 1] : null;
     reading(cv, t, 0, 'Resting', 'rest', from ? from.rest : c.rest);
     reading(cv, t, 1, 'Starting', 'crank', from ? from.crank : c.crank);
-    reading(cv, t, 2, 'Engine running', 'run', from ? from.run : runNow);
+    reading(cv, t, 2, 'Running', 'run', from ? from.run : runNow);
     const ex = G.pageBottom(cv) - G.BOTTOM, y = 384 + ex / 2, tr = s.trace || [], now = s.now, span = 10 * 60;
     K.text(cv, 'Now', 48, y + 40, 22, t.dim); K.text(cv, isNum(live.v) ? V(live.v) + ' V' : s.source ? '-- V' : 'Looking for the voltage', 48, y + 84, 40, isNum(live.v) ? '#ffffff' : t.dim, { bold: true, max: 250 });
     const more = from ? K.pieces('Above: last start') + ' ' + dd(from.at) : isNum(live.soc) ? K.pieces('Charge') + ' ' + Math.round(live.soc) + ' %' : '';

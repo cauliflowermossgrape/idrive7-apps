@@ -38,8 +38,8 @@
  * from the second unit (0x13) too.
  * Your own (more.js, recorded by extras.js with the car, also with the screen closed): your own intervals next to
  * BMW's, listed on the Service page under the car's items as "<name> (own)" once one is marked done (marked with
- * "Mark done", never Reset: Reset service on the Service page only ever means the car's item), and the Intervals,
- * Wheels, Battery and Garage (with Fuel) pages, with How it works. They never change the car's own service display;
+ * "Mark done", never Reset: Reset service on the Service page only ever means the car's item), and the My items
+ * page; the Wheels, Battery and Garage (with Fuel) pages are options (Settings, off by default, nothing read for them then). They never change the car's own service display;
  * the CBS items, their cards and resets above work as before.
  * Diagnostic links: every read (CBS records, the Engine page, the Battery page's 12 V voltage) goes through one
  * read-only link (kit/readonly-diag.js), made when a page first needs it; a plain link is made only for the cluster's
@@ -99,9 +99,8 @@ function parseDue(s, now) {
     };
 }
 
-Pages.useDue(parseDue);
-
 const W = 1600, H = 520;
+Pages.useDue(parseDue);
 const GO = '#2fd27a';
 const KOMBI = 'de.bmw.infotainment.KombiInterface_2';
 const COLORS = { DEFAULT: 0, RED: 1, YELLOW: 2, GREEN: 3, ORANGE: 4 };
@@ -793,7 +792,7 @@ mgu.run({
             if (more.has(pageName())) { more.act(pageName()); return; }
             if (pageName() !== 'Service') { showMsg(pageName() + ' is read-only'); return; }
             const row = rows()[sel];
-            // your own row: Reset service never marks it (it is the car's reset); Mark done is on its card and on Intervals
+            // your own row: Reset service never marks it (it is the car's reset); Mark done is on its card and on My items
             if (row && row.own) { reset = null; showMsg(row.name + ': your own item, not the car\'s. Mark it done on the My items page'); return; }
             resetPress();
         });

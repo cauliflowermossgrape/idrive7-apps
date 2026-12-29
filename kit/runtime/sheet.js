@@ -311,6 +311,8 @@ function cardSheet(spec) {
             return a && a.run ? a.run() : null;
         },
         back() { return 'close'; },
+        /** drawn again once a second, and after a press or a turn */
+        moving() { return false; },
         /** on Close: pushed up, the controller goes to the header's tabs */
         top() { return this.focus === -1; },
     };

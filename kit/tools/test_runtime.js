@@ -313,10 +313,16 @@ test('settings: a number kept in kW / °C shown in the unit chosen ("unitBy", is
     const { listSheet } = require(path.join(__dirname, '..', 'runtime', 'sheet.js'));
     const sh = listSheet(st, null, {});
     sh.focus = 2; sh.choose();
-    assert.deepStrictEqual(sh.rows().map((r) => r.label), ['272 PS', '292 PS'], 'the value list in the unit chosen');
+    // (the values are drawn beside the settings)
+    const { Recorder } = require(path.join(__dirname, '..', 'runtime', 'record.js')), rec = new Recorder(1600, 520), seen = [], text = rec.text.bind(rec);
+    rec.text = (s, ...rest) => { seen.push(String(s)); return text(s, ...rest); };
+    sh.draw(rec, require(path.join(__dirname, '..', 'runtime', 'themes.js')).theme('m_tricolour'));
+    assert.ok(seen.includes('272 PS') && seen.includes('292 PS'), 'the value list in the unit chosen: ' + seen.join(', '));
     sh.back();
     sh.focus = 3; sh.choose();
-    assert.deepStrictEqual(sh.rows().map((r) => r.label), ['Low', '257 °F'], 'a value\'s own label stays');
+    seen.length = 0;
+    sh.draw(rec, require(path.join(__dirname, '..', 'runtime', 'themes.js')).theme('m_tricolour'));
+    assert.ok(seen.includes('Low') && seen.includes('257 °F'), 'a value\'s own label stays: ' + seen.join(', '));
 });
 
 test('a new scale keeps the uploads (the renderer keeps them), a new size sends them again', async () => {

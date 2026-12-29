@@ -67,22 +67,17 @@
     }
   ],
   "settings": [
-    {"key": "scope", "label": "Faults to read", "type": "choice", "default": "current",
-     "options": [["current", "Current"], ["all", "Incl. history"]]},
-    {"key": "info", "label": "Also read info memory", "type": "bool", "default": false},
-    {"key": "autoScan", "label": "Scan when opened", "type": "bool", "default": true},
-    {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour",
-     "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]]},
-    {"key": "checkControl", "label": "Check Control page", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "scope", "label": "Faults to read", "type": "choice", "default": "current", "options": [["current", "Current"], ["all", "Incl. history"]], "group": "Scan"},
+    {"key": "autoScan", "label": "Scan when opened", "type": "bool", "default": true, "group": "Scan"},
+    {"key": "info", "label": "Also read info memory", "type": "bool", "default": false, "group": "Scan"},
     {"key": "health", "label": "Battery, oil and service in the report", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "checkControl", "label": "Check Control page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "rawData", "label": "Raw data in fault details", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "plausibility", "label": "Plausibility checks", "type": "bool", "default": false, "reset": 1, "group": "More pages and data"},
     {"key": "bus", "label": "Bus page", "type": "bool", "default": false, "group": "More pages and data"},
-    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full",
-     "options": [["full", "Full screen"], ["standard", "Standard"]]},
-    {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto",
-     "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]]},
-    {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto",
-     "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]]}
+    {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
+    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"},
+    {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto", "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]], "group": "Look"},
+    {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]], "group": "Look"}
   ]
 }

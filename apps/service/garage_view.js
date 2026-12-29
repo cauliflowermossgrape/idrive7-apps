@@ -54,7 +54,7 @@ function fuel(cv, t, s) {
     if (!shown.length) { lines(cv, t, ['Two refuels are needed for the first number.', 'Each tank: litres put in against the km since the refuel before.'], 624, 140, 32); return; }
     const top = Math.max(10, Math.ceil(Math.max.apply(null, shown.map((r) => r.perHundred)) + 1));
     const c = G.chart(cv, t, 616, 108, 600, 330, { padTop: 22, xMin: 0, xMax: shown.length, xStep: shown.length, xFmt: () => '', yMin: 0, yMax: top, yStep: 2, series: [] });
-    cv.text('l/100 km', c.px - 8, c.py - 12, 17, t.dim, { align: 'right' });
+    cv.text('l/100 km', 624, c.py - 12, 17, t.dim);
     const slot = c.pw / shown.length, bw = Math.min(30, slot * 0.6), mean = shown.reduce((a, r) => a + r.perHundred, 0) / shown.length;
     shown.forEach((r, i) => {
         const x = c.px + slot * (i + 0.5) - bw / 2, y = c.Y(r.perHundred);
