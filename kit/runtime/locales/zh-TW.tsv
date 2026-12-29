@@ -224,7 +224,7 @@ CLIMATE & ON-BOARD	空調與車載用電
 CLIMATE OFF · ON-BOARD	空調關閉 · 車載用電
 CLIMATE OFF  ·  ON-BOARD	空調關閉 · 車載用電
 ENGINE ON  ·  battery	引擎運轉 · 電池
-CHARGING  (engine / DC-DC running)	正在充電（引擎 / DC-DC 運轉）
+Charging  (engine / DC-DC running)	正在充電（引擎 / DC-DC 運轉）
 KWH PER DAY, 14 DAYS	近 14 天每日充電量（kWh）
 Engine oil	引擎機油
 Engine speed	引擎轉速
@@ -468,9 +468,9 @@ your pace	你的駕駛節奏
 typical pace	典型駕駛節奏
 engine starts at	引擎介入電量
 last hour  ·  healthy at rest: 12.4-12.8 V	近一小時 · 靜置健康電壓：12.4–12.8 V
-GOOD  (about 75 %)	良好（約 75%）
-HALF  (about 50 %) - drive or charge soon	中等（約 50%），建議行駛或充電
-LOW - charge the battery	電量低，請充電
+Good  (about 75 %)	良好（約 75%）
+Half  (about 50 %) - drive or charge soon	中等（約 50%），建議行駛或充電
+Low - charge the battery	電量低，請充電
 Main page: demo data until the link answers	首頁在連線回應前顯示示範資料
 CAR SHOWS  (no power distribution from the car yet)	車輛顯示（暫無車輛功率分配資料）
 CAR SHOWS  drive	車輛顯示 · 驅動

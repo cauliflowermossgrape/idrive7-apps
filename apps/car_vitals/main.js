@@ -32,7 +32,7 @@ const TwinDme = require('./kit/twin_dme');
 const { watchCondition } = require('./kit/condition');
 
 const W = 1600, H = 520;
-const PAGES = ['engine', 'thermal', 'fuel', 'chassis'];
+const PAGES = { engine: 'Engine', thermal: 'Temperatures', chassis: 'Chassis', fuel: 'Fuel & ignition', mix: 'Fuel mix' };
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -494,7 +494,7 @@ mgu.run({
         const tpms = new Tpms(link, { config: (ctx.spec.config && ctx.spec.config.tpms) || {} });
         let chassisSeen = 0, lmvAt = 0;
         const fuelT = {}, fuelFail = {}, fuelTry = {};
-        let fuelSeen = 0, engineSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
+        let fuelSeen = 0, engineSeen = 0, thermalSeen = 0, fuelTimer = null, fuelBusy = false, fuelLast = 0;
         let baro = 101.3, baroT = 0;                                       // outside air pressure, kPa
         /*
          * Misfires per cylinder (OBD service 06 monitor results, MIDs A2.. = cylinder 1..; test
@@ -700,9 +700,11 @@ mgu.run({
             now = Date.now(); const needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
             const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
-            // a value set to Hide is not asked for at all
-            const want = (k) => settings.get(SHOW[k]) !== 'off' && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
-            const onFuelPage = now - fuelSeen < 1500;
+            // a value set to Hide is not asked for at all, nor are the Fuel & ignition page's without that page
+            const page = settings.get('fuelPage') === true;
+            const want = (k) => settings.get(SHOW[k]) !== 'off' && (page || k === 'iat' || k === 'egs') && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
+            const onFuelPage = now - fuelSeen < 1500, onThermal = now - thermalSeen < 1500;
+            const open = !ui.isVisible || ui.isVisible('MAIN');
             // transfer case: only on the Chassis page with the xDrive card shown, and only while the car's own split is missing
             const onChassis = now - chassisSeen < 1500 && xcfg.front.length > 0 && settings.get('xdrive') !== 'off'
                 && !(G.isNum(live.splitRear) && now - splitAt < SPLIT_STALE);
@@ -713,6 +715,7 @@ mgu.run({
             // bank 2 is compared with bank 1 from the same identifier, so the master's is read too
             const engineKeys = [(needBoost || needB2) && 'boost', needB2 && 'boost2'].filter(Boolean);
             fast = onFuelPage ? FUEL.filter(want) : now - engineSeen < 1500 && engineKeys.length ? engineKeys : onChassis ? ['lmv'] : null;
+            if (onThermal && !fast) pollFuel.slowAt = 0;
             // with tyre details on, the Chassis page needs its own ~2 s cadence; its slow DME round stays at 5 s
             const slowDue = !fast && now - (pollFuel.slowAt || 0) >= 5000;
             slowRound = !fast && (!tpmsMode || slowDue);
@@ -720,7 +723,7 @@ mgu.run({
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (fast ? (onFuelPage && pollFuel.n % 4 === 0) : slowRound);
             try {
-                if (link.available && (fast || engineRuns || carState >= 7)) {
+                if (link.available && open && (fast || engineRuns || carState >= 7)) {
                     const keys = (fast || (slowRound ? FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : []) : []))
                         .concat(misNow ? ['misfire'] : []);
                     if (tpmsStep) keys.push('tpms');
@@ -787,15 +790,17 @@ mgu.run({
         const V = (k) => (k == null ? null : settings.get('speedUnit') === 'mph' ? k * 0.621371 : k);
 
         /* ---------- drawing ---------- */
-        let page = PAGES.indexOf(settings.get('page'));
-        if (page < 0) page = 0;
+        const fuelOn = () => settings.get('fuelPage') === true;
+        const pages = () => ['engine', 'thermal', 'chassis'].concat(fuelOn() ? ['fuel'] : [], mixOn() ? ['mix'] : []);
+        const startPage = () => Math.max(0, pages().indexOf(settings.get('page')));
+        let page = 0;
         const trail = [];
 
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
-            G.frame(cv, t, ['Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
+            G.frame(cv, t, pages().map((k) => PAGES[k]), page, [usingDemo() && { text: 'DEMO' }]);
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
@@ -981,19 +986,32 @@ mgu.run({
             });
         }
 
+        /** A row per temperature: its scale with the parts to look out for tinted, how it stands and the highest of the last 5 minutes. */
         function drawThermal(cv, t, d) {
-            const oilWarn = settings.get('oilWarn'), unit = tU();
-            const tile = (k, label, zones, color, valueColor) => ({
-                label, value: T(d[k]), unit, zones, color, valueColor, history: hist[k].map(T),
-                sub: d[k] == null ? (usingDemo() ? 'no data' : k === 'egs' && !G.isNum(live.egs) ? fuelWhy('egs') : why(k)) : mm(hist[k], T, 0),
+            thermalSeen = Date.now();
+            kickFuel();
+            const oilWarn = settings.get('oilWarn'), fresh = usingDemo() || (fuelT.iat && Date.now() - fuelT.iat < 15000);
+            // k, name, scale, cold below, warm above, too hot from (warn, crit)
+            const rows = [
+                ['coolant', 'Coolant', 30, 130, 60, 80, null, 112],
+                ['oil', 'Engine oil', 30, 150, 70, 80, null, oilWarn],
+                shown('gearbox') && ['gearbox', 'Gearbox oil', 20, 140, 50, 60, 120, null],
+                shown('egs') && (!shown('gearbox') || settings.get('showEgs') === 'on') && ['egs', 'Gearbox (EGS)', 20, 140, 50, 60, 120, null],
+                shown('iat') && ['iat', 'Intake air', 0, 90, null, null, 50, 65],
+                ['ambient', 'Outside', -20, 50, 3, null, null, null],
+            ].filter(Boolean);
+            const room = G.pageBottom(cv) - G.BOTTOM, h = Math.min(110, Math.floor((G.BOTTOM - G.TOP + room) / rows.length));
+            rows.forEach(([k, name, lo, hi, cold, warm, warn, crit], i) => {
+                const v = k === 'iat' && !fresh ? null : d[k], has = G.isNum(v);
+                const top = Math.max.apply(null, hist[k].filter(G.isNum).concat(-99)), zones = [];
+                if (cold !== null) zones.push({ from: -999, to: T(cold), color: 'cold' });
+                if (warn !== null) zones.push({ from: T(warn), to: crit === null ? 999 : T(crit), color: 'warn' });
+                if (crit !== null) zones.push({ from: T(crit), to: 999, color: 'crit' });
+                const st = !has ? null : crit !== null && v >= crit ? ['Too hot', 'crit'] : warn !== null && v >= warn ? ['Hot', 'warn']
+                    : k === 'ambient' ? (v <= 3 ? ['Ice possible', 'cold'] : ['', 'dim']) : cold === null ? ['Normal', 'dim'] : v < cold ? ['Cold', 'cold'] : v < warm ? ['Warming up', 'dim'] : ['Warm', GO];
+                G.meter(cv, t, 24, G.TOP + i * h, 1552, h, { name, sub: st ? st[0] : usingDemo() ? 'no data' : k === 'iat' || (k === 'egs' && !G.isNum(live.egs)) ? fuelWhy(k) : why(k), subColor: st ? st[1] : 'dim',
+                    value: T(v), unit: tU(), min: T(lo), max: T(hi), zones, ramp: 'hot', limit: T(crit !== null ? crit : warn !== null ? warn : hi), peak: settings.get('peaks') && top > v ? T(top) : null, last: i === rows.length - 1 });
             });
-            drawTiles(cv, t, [
-                tile('coolant', 'Coolant', [{ from: T(112), to: 999, color: 'crit' }, { from: -99, to: T(60), color: 'cold' }]),
-                tile('oil', 'Engine oil', [{ from: T(oilWarn), to: 999, color: 'crit' }, { from: -99, to: T(70), color: 'cold', tintOnly: true }], 'oil'),
-                shown('gearbox') && tile('gearbox', 'Gearbox oil', [{ from: T(120), to: 999, color: 'warn' }, { from: -99, to: T(50), color: 'cold' }]),
-                shown('egs') && tile('egs', 'Gearbox (EGS)', [{ from: T(120), to: 999, color: 'warn' }, { from: -99, to: T(50), color: 'cold' }]),
-                tile('ambient', 'Ambient', [{ from: -99, to: T(3), color: 'cold' }], '#2fd27a', '#2fd27a'),
-            ].filter(Boolean));
         }
 
         /** Misfires this driving cycle, or since Reset: the total big, each cylinder below (from OBD service 06). */
@@ -1109,7 +1127,8 @@ mgu.run({
          * What is in the tank now and the target are kept in the settings; Filled in remembers the mix it reached.
          */
         const mixOn = () => settings.get('flexBlend') === true;
-        const pageCount = () => PAGES.length + (mixOn() ? 1 : 0);
+        const pageCount = () => pages().length;
+        page = startPage();
         const num = (k, d) => (G.isNum(Number(settings.get(k))) ? Number(settings.get(k)) : d);
         function drawMix(cv, t) {
             const tank = num('tankSize', 60), liveL = G.isNum(tankLive) && Date.now() - tankT < 120000 && tankLive <= tank + 5 ? Math.min(tankLive, tank) : null;
@@ -1306,7 +1325,7 @@ mgu.run({
             const t = ctx.theme(), d = data();
             const cv = G.page(ctx.canvas(W, H), t);
             if (page >= pageCount()) page = 0;
-            [drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
+            ({ engine: drawEngine, thermal: drawThermal, fuel: drawFuel, chassis: drawChassis, mix: drawMix })[pages()[page]](cv, t, d);
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
@@ -1320,7 +1339,7 @@ mgu.run({
         settings.onChange((k) => {
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }
             if (k === 'boostSource') { delete peak.boost; updBoost(); }
-            if (k === 'page') page = Math.max(0, PAGES.indexOf(settings.get('page')));
+            if (k === 'page') page = startPage();
         });
         log.info('first render');
         const t0 = Date.now();

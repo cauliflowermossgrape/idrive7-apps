@@ -233,7 +233,7 @@ CLIMATE & ON-BOARD	CLIMA Y RED DE A BORDO
 CLIMATE OFF · ON-BOARD	CLIMA APAGADO · RED DE A BORDO
 CLIMATE OFF  ·  ON-BOARD	CLIMA APAGADO  ·  RED DE A BORDO
 ENGINE ON  ·  battery	MOTOR ENCENDIDO  ·  batería
-CHARGING  (engine / DC-DC running)	CARGANDO  (motor / DC-DC en marcha)
+Charging  (engine / DC-DC running)	CARGANDO  (motor / DC-DC en marcha)
 KWH PER DAY, 14 DAYS	KWH POR DÍA, 14 DÍAS
 Engine oil	Aceite del motor
 Engine speed	Régimen del motor
@@ -477,9 +477,9 @@ your pace	tu ritmo
 typical pace	ritmo habitual
 engine starts at	el motor arranca al
 last hour  ·  healthy at rest: 12.4-12.8 V	última hora  ·  sana en reposo: 12.4-12.8 V
-GOOD  (about 75 %)	BUENA  (aprox. 75 %)
-HALF  (about 50 %) - drive or charge soon	MEDIA  (aprox. 50 %) - conduce o carga pronto
-LOW - charge the battery	BAJA - carga la batería
+Good  (about 75 %)	BUENA  (aprox. 75 %)
+Half  (about 50 %) - drive or charge soon	MEDIA  (aprox. 50 %) - conduce o carga pronto
+Low - charge the battery	BAJA - carga la batería
 Main page: demo data until the link answers	Página principal: datos demo hasta que responda la conexión
 CAR SHOWS  (no power distribution from the car yet)	EL COCHE MUESTRA  (aún sin reparto de potencia del coche)
 CAR SHOWS  drive	EL COCHE MUESTRA  propulsión

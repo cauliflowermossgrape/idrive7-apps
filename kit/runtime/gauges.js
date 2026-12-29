@@ -331,7 +331,7 @@ function dial(cv, t, cx, cy, r, g) {
             c.text(fmt(min, d), S + ex, ey, 19, t.dim, { align: 'center' }); c.text(fmt(max, d), S - ex, ey, 19, t.dim, { align: 'center' });
         }
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
-    const base = g.color ? t[g.color] || g.color : t.sel || t.accent;
+    const base = g.color ? t[g.color] || g.color : hue(t);
     let c = zoneColor(t, g, sv, base);
     if (isNum(sv)) {
         const ae = at(sv), hot = stops && c === base, a = ae * Math.PI / 180, rm = r - th / 2;
@@ -347,6 +347,8 @@ function dial(cv, t, cx, cy, r, g) {
     if (g.unit) cv.text(g.unit, cx, cy + r * 0.52, Math.max(20, r * 0.155), t.dim, { align: 'center' });
     if (g.sub) cv.text(g.sub, cx, cy + r * 0.8, Math.max(20, r * 0.14), g.subColor ? t[g.subColor] || g.subColor : t.dim, { align: 'center', font: 'bold' });
 }
+/** The theme's colour for bars and charts with no colour of their own. */
+function hue(t) { return t.hotRamp ? t.hotRamp[2] : t.ramp ? t.ramp[1] : t.accent; }
 const fades = new Map();
 /** a colour coming out of the dark (kept: the renderer knows a ramp by its stops) */
 function fade(c) {
@@ -360,7 +362,7 @@ function fade(c) {
  * own colours), set(0..1), less, more, key }.
  */
 function slider(cv, t, x, y, w, g) {
-    const c = g.color ? t[g.color] || g.color : t.sel || t.accent, f = clamp(g.value || 0, 0, 1), side = g.less ? 62 : 0;
+    const c = g.color ? t[g.color] || g.color : hue(t), f = clamp(g.value || 0, 0, 1), side = g.less ? 62 : 0;
     if (g.label) cv.text(labelName(g.label), x, y + 18, 22, t.dim, LABEL);
     if (g.text != null) cv.text(g.text, x + w, y + 20, 30, t.text, { align: 'right', font: 'num' });
     const h = 34, ty = y + 34, tx = x + side, tw = w - 2 * side, kx = tx + f * tw;
@@ -392,7 +394,7 @@ function spark(cv, t, x, y, w, h, vals, c, lo, hi) {
  * the blade), run, key, size, barX, barW, last (no line under it) }.
  */
 function item(cv, t, x, y, w, h, g) {
-    const c = g.color ? t[g.color] || g.color : t.sel || t.accent, z = g.size || (h > 66 ? 28 : 25), mid = y + h / 2;
+    const c = g.color ? t[g.color] || g.color : hue(t), z = g.size || (h > 66 ? 28 : 25), mid = y + h / 2;
     if (g.on) K.blade(cv, x, y + 3, w, h - 6); else if (!g.last) K.hair(cv, x + 16, y + h, w - 32, 0.17);
     const bx = g.barX || x + Math.round(w * 0.42), bw = g.barW || Math.round(w * 0.32), bar1 = isNum(g.frac);
     const nameW = (bar1 ? bx - x : w * 0.55) - 44, base = mid + z * 0.35;
@@ -408,6 +410,20 @@ function item(cv, t, x, y, w, h, g) {
     if (g.value) K.text(cv, g.value, x + w - 24, g.more ? base - 12 : base, z, g.valueColor ? t[g.valueColor] || g.valueColor : t.text, { align: 'right', bold: true, max: vw });
     if (g.more) K.text(cv, g.more, x + w - 24, base + 16, 20, t.dim, { align: 'right', max: vw });
     if (g.run && cv.own) cv.target(x, y + 2, w, h - 4, g.run, g.key, 0, 'line');
+}
+/**
+ * A reading as a row: its name (sub: a word under it), a thick bar with the parts to look out for tinted, its value large on
+ * the right. g = { name, sub, subColor, value, unit, decimals, min, max, zones, color, ramp, limit, peak, last, barX, barW, id }.
+ */
+function meter(cv, t, x, y, w, h, g) {
+    const mid = y + h / 2, z = h > 74 ? 28 : 25, bx = g.barX || x + Math.round(w * 0.27), bw = g.barW || Math.round(w * 0.53), bh = clamp(Math.round(h * 0.36), 20, 40);
+    if (!g.last) K.hair(cv, x + 8, y + h, w - 16, 0.17);
+    K.text(cv, g.name, x + 24, g.sub ? mid - 4 : mid + z * 0.35, z, '#ffffff', { bold: true, max: bx - x - 44 });
+    if (g.sub) K.text(cv, g.sub, x + 24, mid + 25, 21, g.subColor ? t[g.subColor] || g.subColor : t.dim, { max: bx - x - 44, lit: g.lit });
+    const min = g.min || 0;
+    segBar(cv, t, bx, Math.round(mid - bh / 2 - 3), bw, bh, { panel: false, value: g.value, min, max: g.max, step: (g.max - min) / 10, zones: g.zones, color: g.color || hue(t), ramp: g.ramp, limit: g.limit, peak: g.peak, id: g.id });
+    const uw = g.unit ? cv.text(' ' + g.unit, x + w - 24, mid + 17, 26, t.dim, { align: 'right' }) : 0;
+    cv.text(fmt(g.value, g.decimals), x + w - 24 - uw, mid + 17, Math.min(54, h * 0.62), isNum(g.value) ? zoneColor(t, g, g.value, t.text) : t.dim, { align: 'right', font: 'num' });
 }
 /** A name on the left, its value on the right, a fine line under them. */
 function fact(cv, t, x, y, w, name, value, c) {
@@ -427,7 +443,7 @@ function niceStep(max, n) {
  * the scale; g.color: fill colour (theme key or #hex).
  * g.origin: the fill runs from this value to the value, both ways (regen / use), with a white mark
  * on it; below it in g.negColor. g.head: false leaves out the label / value row (the bar at y).
- * g.track: the empty track's colour. g.ticks: the values marked on the scale line; g.labels:
+ * g.thick: the bar's height. g.track: the empty track's colour. g.ticks: the values marked on the scale line; g.labels:
  * [{ value, text, color, align }] in place of its numbers. g.text / g.valueColor: the value row's text and colour
  * in place of the formatted value. g.peakText: the peak as a number too ("Peak 312"), small, after the label
  * (left out where the label and the value leave no room for it).
@@ -450,7 +466,7 @@ function bar(cv, t, x, y, w, h, g) {
             if (px + cv.textWidth(ps, 20, po) <= x + w - uw - cv.textWidth(vs, 44, { font: 'num' }) - 18) cv.text(ps, px, y + 26, 20, t.hang || t.accent2 || t.dim, po);
         }
     }
-    const bh = 14, by = y + (head ? 47 : 4), bw = w;
+    const bh = g.thick || (head || h >= 44 ? 20 : 14), by = y + (head ? 42 : 4), bw = w;
     const X = (val) => x + clamp((val - min) / (max - min), 0, 1) * bw;
     cv.roundRect(x, by, bw, bh, 5, g.track ? withAlpha(t[g.track] || g.track, 0.5) : withAlpha('#ffffff', 0.1));
     const base = g.color ? t[g.color] || g.color : t.sel || t.accent, c = zoneColor(t, g, sv, base);
@@ -474,7 +490,7 @@ function bar(cv, t, x, y, w, h, g) {
     marks.forEach((a) => { if (a > min + 1e-9 && a < max - 1e-9) cv.fillRect(X(a) - 1, by + bh + 4, 2, 5, withAlpha('#ffffff', 0.35)); });
     if (h >= (head ? 80 : 50)) {
         (g.labels || marks.map((a) => ({ value: a, text: fmt(a, dec) }))).forEach((l) =>
-            cv.text(l.text, X(l.value), by + bh + 30, 20, l.color ? t[l.color] || l.color : t.dim, { align: l.align || (l.value <= min ? 'left' : l.value >= max ? 'right' : 'center'), font: 'label' }));
+            cv.text(l.text, X(l.value), by + bh + 29, 20, l.color ? t[l.color] || l.color : t.dim, { align: l.align || (l.value <= min ? 'left' : l.value >= max ? 'right' : 'center'), font: 'label' }));
     }
 }
 
@@ -1078,7 +1094,7 @@ function stripes(cv, t, x, y, w) {
 }
 
 module.exports = {
-    BAR_H, TOP, BOTTOM, page, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, dial, item, fact, edge, fade, slider, spark, stat, readout,
+    BAR_H, TOP, BOTTOM, page, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, dial, item, meter, fact, edge, fade, hue, slider, spark, stat, readout,
     shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

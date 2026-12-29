@@ -226,7 +226,7 @@ CLIMATE & ON-BOARD	КЛИМАТ И БОРТОВАЯ СЕТЬ
 CLIMATE OFF · ON-BOARD	КЛИМАТ ВЫКЛ. · БОРТОВАЯ СЕТЬ
 CLIMATE OFF  ·  ON-BOARD	КЛИМАТ ВЫКЛ. · БОРТОВАЯ СЕТЬ
 ENGINE ON  ·  battery	ДВИГАТЕЛЬ ВКЛ. · батарея
-CHARGING  (engine / DC-DC running)	ЗАРЯДКА (двигатель / DC-DC работает)
+Charging  (engine / DC-DC running)	ЗАРЯДКА (двигатель / DC-DC работает)
 KWH PER DAY, 14 DAYS	кВт·ч В ДЕНЬ, 14 ДНЕЙ
 Engine oil	Масло двигателя
 Engine speed	Обороты двигателя
@@ -470,9 +470,9 @@ your pace	ваш темп
 typical pace	типичный темп
 engine starts at	двигатель запускается при
 last hour  ·  healthy at rest: 12.4-12.8 V	последний час · норма в покое: 12,4–12,8 В
-GOOD  (about 75 %)	ХОРОШО (около 75%)
-HALF  (about 50 %) - drive or charge soon	ПОЛОВИНА (около 50%) — скоро нужна поездка или зарядка
-LOW - charge the battery	НИЗКИЙ — зарядите батарею
+Good  (about 75 %)	ХОРОШО (около 75%)
+Half  (about 50 %) - drive or charge soon	ПОЛОВИНА (около 50%) — скоро нужна поездка или зарядка
+Low - charge the battery	НИЗКИЙ — зарядите батарею
 Main page: demo data until the link answers	Главная: демоданные до ответа связи
 CAR SHOWS  (no power distribution from the car yet)	АВТОМОБИЛЬ ПОКАЗЫВАЕТ (распределения мощности пока нет)
 CAR SHOWS  drive	АВТОМОБИЛЬ ПОКАЗЫВАЕТ · движение

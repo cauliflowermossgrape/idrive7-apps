@@ -224,7 +224,7 @@ CLIMATE & ON-BOARD	空调与车载用电
 CLIMATE OFF · ON-BOARD	空调关闭 · 车载用电
 CLIMATE OFF  ·  ON-BOARD	空调关闭 · 车载用电
 ENGINE ON  ·  battery	发动机运行 · 电池
-CHARGING  (engine / DC-DC running)	正在充电（发动机 / DC-DC 运行）
+Charging  (engine / DC-DC running)	正在充电（发动机 / DC-DC 运行）
 KWH PER DAY, 14 DAYS	近 14 天每日充电量（kWh）
 Engine oil	发动机机油
 Engine speed	发动机转速
@@ -468,9 +468,9 @@ your pace	你的驾驶节奏
 typical pace	典型驾驶节奏
 engine starts at	发动机介入电量
 last hour  ·  healthy at rest: 12.4-12.8 V	近一小时 · 静置健康电压：12.4–12.8 V
-GOOD  (about 75 %)	良好（约 75%）
-HALF  (about 50 %) - drive or charge soon	中等（约 50%），建议行驶或充电
-LOW - charge the battery	电量低，请充电
+Good  (about 75 %)	良好（约 75%）
+Half  (about 50 %) - drive or charge soon	中等（约 50%），建议行驶或充电
+Low - charge the battery	电量低，请充电
 Main page: demo data until the link answers	主页在连接响应前显示演示数据
 CAR SHOWS  (no power distribution from the car yet)	车辆显示（暂无车辆功率分配数据）
 CAR SHOWS  drive	车辆显示 · 驱动

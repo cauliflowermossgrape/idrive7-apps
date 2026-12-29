@@ -438,7 +438,7 @@ CLIMATE & ON-BOARD	공조 및 전장
 CLIMATE OFF · ON-BOARD	공조 꺼짐 · 전장
 CLIMATE OFF  ·  ON-BOARD	공조 꺼짐 · 전장
 ENGINE ON  ·  battery	엔진 켜짐 · 배터리
-CHARGING  (engine / DC-DC running)	충전 중 (엔진 / DC-DC 작동)
+Charging  (engine / DC-DC running)	충전 중 (엔진 / DC-DC 작동)
 KWH PER DAY, 14 DAYS	일별 kWh, 최근 14일
 Engine oil	엔진오일
 Engine speed	엔진 회전수
@@ -682,9 +682,9 @@ your pace	주행 기준
 typical pace	일반 주행 기준
 engine starts at	엔진 시동 기준
 last hour  ·  healthy at rest: 12.4-12.8 V	최근 1시간 · 정지 시 정상: 12.4-12.8 V
-GOOD  (about 75 %)	양호 (약 75 %)
-HALF  (about 50 %) - drive or charge soon	절반 (약 50 %) - 주행 또는 충전 필요
-LOW - charge the battery	부족 - 배터리를 충전하세요
+Good  (about 75 %)	양호 (약 75 %)
+Half  (about 50 %) - drive or charge soon	절반 (약 50 %) - 주행 또는 충전 필요
+Low - charge the battery	부족 - 배터리를 충전하세요
 Main page: demo data until the link answers	메인 화면: 연결 전까지 데모 표시
 CAR SHOWS  (no power distribution from the car yet)	차량 표시값 (전력 배분 데이터 대기)
 CAR SHOWS  drive	차량 표시 주행값
