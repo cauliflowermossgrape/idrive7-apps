@@ -1,14 +1,14 @@
 {
   "id": "live_adjustments",
   "title": "Engine Config",
-  "description": "Engine Config for BMW MGU ID7. Exhaust Flap: OEM, OPEN and CLOSE over the car's own diagnostic link, or following the driving mode (Sport open, Eco Pro closed); held against the DME's timeout, Close handed back above a set engine speed. With BM3 or MHD picked in Settings: engine map switching, burbles, ASD and Max Cooling. Experimental: xDrive off until the ignition cycle (DSC LMV_FUNKTION), behind its own setting",
+  "description": "Engine Config for BMW MGU ID7. Exhaust Flap: OEM, OPEN and CLOSE over the car's own diagnostic link, or following the driving mode (Sport open, Eco Pro closed); held against the DME's timeout, Close handed back above a set engine speed. With BM3, MHD or MG Flasher picked in Settings: engine map switching with your own map names, burbles, ASD, Max Cooling and valet mode. Data Log: values of the engine unit recorded, to a phone by QR code or to a USB stick. Experimental: xDrive off until the ignition cycle (DSC LMV_FUNKTION), behind its own setting",
   "texts": {
     "zh-CN": {
       "title": "发动机配置",
-      "description": "适用于 BMW MGU ID7。可通过原车诊断连接开启或关闭排气阀门、交回原厂控制，或按驾驶模式控制（Sport 开启，Eco Pro 关闭）。持续保持设定以防 DME 超时恢复，超过设定转速时解除强制关闭。选用 BM3 或 MHD 后可切换发动机程序，调整排气回火、ASD 和最大冷却。实验性 xDrive 关闭功能有独立开关，重新点火后恢复。"
+      "description": "适用于 BMW MGU ID7。可通过原车诊断连接开启或关闭排气阀门、交回原厂控制，或按驾驶模式控制（Sport 开启，Eco Pro 关闭）。持续保持设定以防 DME 超时恢复，超过设定转速时解除强制关闭。选用 BM3、MHD 或 MG Flasher 后可切换发动机程序（可自定义名称），调整排气回火、ASD、最大冷却和代客模式。数据记录：记录发动机控制单元的数值，可通过二维码存到手机或复制到 U 盘。实验性 xDrive 关闭功能有独立开关，重新点火后恢复。"
     }
   },
-  "version": "0.9.35",
+  "version": "0.9.43",
   "vendor": "custom",
   "loggingId": "OAA0",
   "iconGlyph": "sliders",
@@ -26,7 +26,8 @@
       ]
     },
     "de.bmw.infotainment.vehicle.CDS": {
-      "statusEngineSpeed2": "rs"
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"
@@ -96,6 +97,30 @@
     }
   ],
   "settings": [
+    {
+      "key": "tuner",
+      "label": "Tuning software",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off · nothing is sent to the car (safe)"
+        ],
+        [
+          "bm3",
+          "BM3 · engine map, burbles, ASD"
+        ],
+        [
+          "mhd",
+          "MHD · engine map, Max Cooling"
+        ],
+        [
+          "mgf",
+          "MG Flasher · engine map, burbles, Max Cooling, valet (experimental)"
+        ]
+      ]
+    },
     {
       "key": "arm",
       "label": "Exhaust Flap",
@@ -190,50 +215,6 @@
       ]
     },
     {
-      "key": "tuner",
-      "label": "Tuning software",
-      "type": "choice",
-      "default": "off",
-      "options": [
-        [
-          "off",
-          "Off · nothing is sent to the car (safe)"
-        ],
-        [
-          "bm3",
-          "BM3 · engine map, burbles, ASD"
-        ],
-        [
-          "mhd",
-          "MHD · engine map, Max Cooling"
-        ],
-        [
-          "mgf",
-          "MG Flasher · engine map (experimental)"
-        ]
-      ]
-    },
-    {
-      "key": "mapPin",
-      "label": "PIN for Engine Map and Burbles",
-      "type": "bool",
-      "default": false,
-      "when": {
-        "tuner": [
-          "bm3",
-          "mhd",
-          "mgf"
-        ]
-      }
-    },
-    {
-      "key": "mapPinCode",
-      "label": "Engine Map and Burbles PIN",
-      "type": "object",
-      "default": {},
-      "hidden": true
-    },
-    {
       "key": "xdrive",
       "label": "xDrive (experimental)",
       "type": "choice",
@@ -292,6 +273,53 @@
           "4 s"
         ]
       ]
+    },
+    {
+      "key": "mapPin",
+      "label": "PIN for Engine Map and Burbles",
+      "type": "bool",
+      "default": false,
+      "when": {
+        "tuner": [
+          "bm3",
+          "mhd",
+          "mgf"
+        ]
+      }
+    },
+    {
+      "key": "carColour",
+      "label": "Car colour",
+      "type": "choice",
+      "default": "grey",
+      "options": [
+        [
+          "grey",
+          "Grey"
+        ],
+        [
+          "black",
+          "Black"
+        ],
+        [
+          "white",
+          "White"
+        ],
+        [
+          "blue",
+          "Blue"
+        ],
+        [
+          "red",
+          "Red"
+        ]
+      ]
+    },
+    {
+      "key": "carAnim",
+      "label": "Car animations",
+      "type": "bool",
+      "default": true
     },
     {
       "key": "theme",
@@ -368,6 +396,27 @@
           "Never"
         ]
       ]
+    },
+    {
+      "key": "mapNames",
+      "label": "Map names",
+      "type": "object",
+      "default": {},
+      "hidden": true
+    },
+    {
+      "key": "logValues",
+      "label": "Data Log values",
+      "type": "object",
+      "default": [],
+      "hidden": true
+    },
+    {
+      "key": "mapPinCode",
+      "label": "Engine Map and Burbles PIN",
+      "type": "object",
+      "default": {},
+      "hidden": true
     }
   ],
   "config": {

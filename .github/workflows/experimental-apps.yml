@@ -12,6 +12,7 @@ on:
       - 'kit/runtime/sheet.js'
       - 'kit/tools/sgbd_catalog.py'
       - 'kit/tools/test_live_data.js'
+      - 'kit/tools/test_live_data_start.js'
       - 'kit/tools/test_bm3_protocol.js'
       - 'kit/tools/test_live_log.js'
       - 'kit/tools/test_zf8hp.js'
@@ -33,6 +34,7 @@ on:
       - 'kit/runtime/sheet.js'
       - 'kit/tools/sgbd_catalog.py'
       - 'kit/tools/test_live_data.js'
+      - 'kit/tools/test_live_data_start.js'
       - 'kit/tools/test_bm3_protocol.js'
       - 'kit/tools/test_live_log.js'
       - 'kit/tools/test_zf8hp.js'
@@ -65,3 +67,4 @@ jobs:
       - run: node kit/tools/test_diag_options.js
       - run: node kit/tools/test_diag_replies.js
       - run: node kit/tools/test_live_data.js
+      - run: node kit/tools/test_live_data_start.js

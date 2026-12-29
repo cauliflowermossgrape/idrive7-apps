@@ -10,8 +10,9 @@
  *   lim: [lo, hi] a value outside is no data; s16: the raw value is a signed 16 bit number;
  *   e: { enum name or number: text } (null = no data; other names are shown in words);
  *   fn(struct) -> { n, u } / { text } / { bad }: the value from the whole struct instead of one member;
- *   alt: [{ i, f, m, fn, fb }] other fields that carry the same value (the newest one is shown); fb: a fallback, shown
+ *   alt: [{ i, f, m, fn, fb, sw }] other fields that carry the same value (the newest one is shown); fb: a fallback, shown
  *   only while the other fields give no readable value (one that comes far more often would always be the newest);
+ *   sw: that field's number comes with its two bytes swapped;
  *   calc(get) -> the value from other values (get(id) = their { n, u } or null);
  *   raw: BMW's scaling isn't known yet: the raw number is shown (x: as hex), the log has it for calibrating;
  *   q: the scaling is a best guess (marked "scale?" on screen) - check it against the engine unit or the
@@ -145,8 +146,8 @@ const GROUPS = [
         { id: 'yaw', name: 'Yaw rate', i: CDS2, f: 'statusYawVelocityVehicle', m: 'yawVelocityVehicle', k: 0.005, o: -163.84, u: '°/s', d: 1, bad: [65535], q: true },
         { id: 'roll', name: 'Roll rate', i: CDS, f: 'datenFahrdynamiksensorErweitert', m: 'wankgeschwindigkeitSchwerpunkt', k: 0.005, o: -163.84, u: '°/s', d: 1, bad: [65535], q: true },
         { id: 'pitch', name: 'Pitch rate', i: CDS, f: 'datenFahrdynamiksensorErweitert', m: 'nickgeschwindigkeitSchwerpunkt', k: 0.005, o: -163.84, u: '°/s', d: 1, bad: [65535], q: true },
-        { id: 'steer', name: 'Steering wheel angle', i: STEER, f: 'ActualSteeringAngleDriver', m: 'actualValueSteeringAngleDriver', s16: true, k: 0.04395, u: '°', d: 0, lim: [-900, 900], q: true,
-            alt: [{ i: STEER, f: 'actualSteeringAngleDriverNoCRC' }] },
+        { id: 'steer', name: 'Steering wheel angle', i: STEER, f: 'actualSteeringAngleDriverNoCRC', m: 'actualValueSteeringAngleDriver', k: 0.04395, o: -1440.11, bad: [65535], u: '°', d: 0, lim: [-900, 900], q: true,
+            alt: [{ i: STEER, f: 'ActualSteeringAngleDriver', sw: true, fb: true }] },
         { id: 'handbrake', name: 'Parking brake', i: CDS, f: 'statusHandBrake', m: 'statusContactHandBrake', e: { HANDBREMSE_ANGEZOGEN: 'applied', HANDBREMSE_GELOEST: 'released', NICHT_CODIERT: null, 1: 'released', 2: 'applied', 0: null, 3: null } },
         { id: 'outside', name: 'Outside temperature', i: ENV, f: 'ExteriorTemperature', m: 'temperatureExterior', k: 0.5, o: -40, u: '°C', d: 1, bad: [255] },
         { id: 'battery', name: '12 V battery charge', i: CDS, f: 'statusBattery2', m: 'conditionBatteryChargingCondition', u: '%', d: 0, max: 151 },
@@ -179,7 +180,7 @@ const GROUPS = [
 const ITEMS = {};
 GROUPS.forEach((g) => g.items.forEach((it) => { ITEMS[it.id] = it; }));
 /** where a value comes from: [{ i, f, m, fn }] (the first, then the alternatives) */
-const sourcesOf = (it) => (it.i ? [{ i: it.i, f: it.f, m: it.m, fn: it.fn }].concat((it.alt || []).map((a) => ({ i: a.i, f: a.f, m: a.m || it.m, fn: a.fn || (a.m ? null : it.fn), fb: !!a.fb }))) : []);
+const sourcesOf = (it) => (it.i ? [{ i: it.i, f: it.f, m: it.m, fn: it.fn }].concat((it.alt || []).map((a) => ({ i: a.i, f: a.f, m: a.m || it.m, fn: a.fn || (a.m ? null : it.fn), fb: !!a.fb, sw: !!a.sw }))) : []);
 /** every interface and field these values need: { iface: [field] } (what app.json "signals" must list) */
 function fields() {
     const out = {};
@@ -221,6 +222,7 @@ function value(it, src, v) {
         return { text: t !== undefined ? t : typeof raw === 'string' ? words(raw) : String(raw) };
     }
     if (typeof raw !== 'number') return { text: typeof raw === 'string' ? words(raw) : JSON.stringify(raw) };
+    if (src.sw) raw = ((raw & 255) << 8) | (raw >> 8);
     if ((it.bad && it.bad.indexOf(raw) >= 0) || (it.max !== undefined && raw >= it.max)) return { bad: true };
     if (it.raw) return { n: raw, raw: true, x: !!it.x };
     if (it.s16 && raw >= 32768) raw -= 65536;
@@ -311,7 +313,7 @@ function demo(s, t, st) {
         [TPMS, 'statusTyreTemperature', { actualValueTemperatureTyreFLH: 62, actualValueTemperatureTyreFRH: 63, actualValueTemperatureTyreRLH: 60, actualValueTemperatureTyreRRH: 61 }],
         [TPMS, 'statusTargetTyrePressure', { targetPressureTyreFLH: 25, targetPressureTyreFRH: 25, targetPressureTyreRLH: 27, targetPressureTyreRRH: 27 }],
         [PEDAL, 'AngleAcceleratorPedal', { actualValueAngleAcceleratorPedal: r(s.throttle * 100, 0.025) }],
-        [STEER, 'ActualSteeringAngleDriver', { actualValueSteeringAngleDriver: (Math.round(s.gLat * 120 / 0.04395) + 65536) % 65536 }],
+        [STEER, 'actualSteeringAngleDriverNoCRC', { actualValueSteeringAngleDriver: r(s.gLat * 120, 0.04395, -1440.11) }],
         [PT, 'ActualValueRPMWheel', { actualValueRPMWheelFLH: wheel, actualValueRPMwheelFRH: wheel, actualValueRPMWheelRLH: wheel + 3, actualValueRPMWheelRRH: wheel + 3 }],
         [VM, 'LaneSlope', { actualValueLongitudinalGradientRoadway: 32768, actualValueTransverseGradientRoadway: 32768 }],
         [DSC, 'StabilizationManagement', { qualifierFunctionABS: 0, qualifierFunctionASC: 0, qualifierFunctionFDR: 0, statusBrakingDriver: s.gLong < -0.3 ? 1 : 0 }],

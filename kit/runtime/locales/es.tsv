@@ -2643,3 +2643,118 @@ Outside air with each run	Aire exterior en cada pasada
 Show (pressure from the engine unit)	Mostrar (presión de la unidad del motor)
 Show, times corrected to standard air (SAE J1349)	Mostrar, tiempos corregidos a aire estándar (SAE J1349)
 Off (no engine unit requests)	Desactivado (sin consultas a la unidad del motor)
+# Engine Config 0.9.36: the pages, the Data Log, the credits
+Data Log	Registro de datos
+Valet	Valet
+Map {n}	Mapa {n}
+Slot {n}	Ranura {n}
+Edit names	Editar nombres
+Sending Map {n} to the DME	Enviando el mapa {n} a la DME
+Sending slot {n} to the DME	Enviando la ranura {n} a la DME
+Sending to the DME	Enviando a la DME
+read from the DME	leído de la DME
+read from the DSC	leído del DSC
+read from the transfer case	leído de la caja de transferencia
+DSC not read yet	DSC aún sin leer
+The engine light may flash while the map changes, that is normal	El testigo del motor puede parpadear al cambiar de mapa, es normal
+Experimental, check that the map really changed	Experimental, comprueba que el mapa ha cambiado
+Experimental, check that the burbles really changed	Experimental, comprueba que el petardeo ha cambiado
+Experimental, check that it really changed	Experimental, comprueba que ha cambiado
+Close paused above {rpm} rpm	Cierre en pausa por encima de {rpm} rpm
+the car has the flap	el coche controla la válvula
+OEM requested	OEM solicitado
+RPM signal lost	Señal de rpm perdida
+select CLOSE again	vuelve a elegir Cerrar
+Flap open	Válvula abierta
+Flap closed	Válvula cerrada
+Engine running	Motor en marcha
+Engine running · {rpm} rpm	Motor en marcha · {rpm} rpm
+Engine off · needs over {rpm} rpm	Motor apagado · necesita más de {rpm} rpm
+Start the engine first	Arranca primero el motor
+Less power	Menos potencia
+Sent, but no answer came back	Enviado, pero sin respuesta
+The DME did not confirm it	La DME no lo ha confirmado
+it may not have changed	puede que no haya cambiado
+The DME is busy	La DME está ocupada
+try again in a moment	vuelve a intentarlo en un momento
+press Apply to send	pulsa Aplicar para enviar
+Not sent	No enviado
+this engine has two engine units (V8 or V12)	este motor tiene dos unidades (V8 o V12)
+this engine is not known to have one engine unit only	no consta que este motor tenga una sola unidad
+All four wheels	Las cuatro ruedas
+Rear wheels only	Solo ruedas traseras
+Requested	Solicitado
+Press again to confirm	Pulsa otra vez para confirmar
+Press again	Pulsa otra vez
+Back after an ignition cycle	Vuelve tras apagar y encender el contacto
+xDrive on	xDrive activado
+Front axle torque	Par del eje delantero
+Front torque	Par delantero
+Front to rear	Delante a detrás
+Lateral	Lateral
+Longitudinal	Longitudinal
+Steering	Dirección
+Accepted by the VIP	Aceptado por el VIP
+Accepted by the DSC	Aceptado por el DSC
+the front-axle torque shows the effect	el par del eje delantero muestra el efecto
+not reported	sin datos
+not tested	sin probar
+Enter the PIN on the touchscreen	Introduce el PIN en la pantalla táctil
+Fuel pressure (rail)	Presión de combustible (rail)
+Knock retard	Retardo por picado
+Choose values	Elegir valores
+{n} of {m} chosen	{n} de {m} elegidos
+not in this car	no disponible en este coche
+Press to start	Pulsa para empezar
+Press Save log	Pulsa Guardar registro
+Save log	Guardar registro
+Saved logs	Registros guardados
+Log saved	Registro guardado
+New log	Registro nuevo
+Save to phone	Guardar en el móvil
+Save to USB	Guardar en USB
+Copy to USB	Copiar a USB
+Copying	Copiando
+Copied	Copiado
+Scan with the camera	Escanea con la cámara
+Open the link	Abre el enlace
+Works with CarPlay and Android Auto	Funciona con CarPlay y Android Auto
+The whole log is in the code	Todo el registro está en el código
+Code {n} of {m}: scan them all	Código {n} de {m}: escanéalos todos
+Next code	Código siguiente
+No code for this log: use the USB stick	Sin código para este registro: usa la memoria USB
+Put a USB stick in the car	Conecta una memoria USB al coche
+Press Copy to USB	Pulsa Copiar a USB
+Folder {name}	Carpeta {name}
+No USB stick found	No hay memoria USB
+The USB stick is full	La memoria USB está llena
+The USB stick cannot be written to	No se puede escribir en la memoria USB
+No values chosen	Ningún valor elegido
+No values from the engine unit	Sin valores de la unidad del motor
+Not started: the file cannot be written	No iniciado: no se puede escribir el archivo
+Not started: the head unit's storage is nearly full	No iniciado: la memoria de la unidad está casi llena
+Stopped: 30 minutes is the longest	Detenido: 30 minutos es el máximo
+Stopped: no values from the engine unit	Detenido: sin valores de la unidad del motor
+Stopped: the clock was set back	Detenido: el reloj se ha atrasado
+Stopped: the file cannot be written	Detenido: no se puede escribir el archivo
+Stopped: the file is full	Detenido: el archivo está lleno
+Stopped: the head unit's storage is nearly full	Detenido: la memoria de la unidad está casi llena
+Car colour	Color del coche
+Car animations	Animaciones del coche
+Black	Negro
+Grey	Gris
+Credits	Créditos
+3D car	Coche 3D
+3D car by twr422	Coche 3D de twr422
+Changes	Cambios
+Colour changed, BMW logo removed	Color cambiado, logotipo BMW eliminado
+engine map, burbles, Max Cooling, valet (experimental)	mapa motor, petardeo, Max Cooling, valet (experimental)
+MG Flasher · engine map, burbles, Max Cooling, valet (experimental)	MG Flasher · mapa motor, petardeo, Max Cooling, valet (experimental)
+Slot	Ranura
+Valet On	Valet activado
+Valet Off	Valet desactivado
+Active Sound On	Sonido activo activado
+Active Sound Off	Sonido activo desactivado
+Max Cooling On	Max Cooling activado
+Max Cooling Off	Max Cooling desactivado
+Max slip	Desliz. máx.

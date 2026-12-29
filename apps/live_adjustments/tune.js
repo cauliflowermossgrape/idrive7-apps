@@ -6,7 +6,7 @@
  *   Off (default)  nothing is sent at all and no tune tab is offered
  *   BM3            Engine Map, Burbles, Active Sound (ASD)
  *   MHD            Engine Map, Max Cooling
- *   MG Flasher     Engine Map (experimental)
+ *   MG Flasher     Engine Map, Burbles, Max Cooling, Valet (experimental)
  *
  * Other tuning software: add a choice to "tuner" in app.json, its features in FEATURES and
  * its commands below (the community is welcome to: see the README).
@@ -28,9 +28,11 @@
  *       Sent as tester F4: on the one car it was tried on as the head unit's own F2, every write was refused with 69.
  *       NOT yet seen working from the head unit. The active map isn't read back, so only a 6E counts; no answer (it may go to F4
  *       only) or a 69 leaves the map unknown and the page says so.
+ *     burbles 2E 69 46 <slot 0..5>, max cooling 2E 69 47 <0 | 1>, valet 2E 69 4A <0 | 1>, sent, summed and answered the
+ *       same way (identifiers as published in inotbarnacle/iDriveDeck, not yet seen working from the head unit either).
  *
- * Map and burbles, whatever the tune: only on an engine that certainly has one engine unit (one_unit.js), as they go to
- * 0x12 only and a V8's or V12's second bank would stay on the old map.
+ * Map and burbles, whatever the tune, and MG Flasher's Max Cooling on and valet: only on an engine that certainly has one
+ * engine unit (one_unit.js), as they go to 0x12 only and a V8's or V12's second bank would stay as it was.
  */
 const { Bm3Protocol } = require('./bm3_protocol');
 const bm3Profiles = require('./bm3_profiles');
@@ -39,14 +41,14 @@ const { oneUnit } = require('./one_unit');
 
 const TUNERS = ['off', 'bm3', 'mhd', 'mgf'];
 const MAPS = { mgf: 5 };         // maps on the page (others: 4)
-const MGF = { DID: [0x69, 0x45], TESTER: 0xF4, UNSURE: 0x69, BUSY: 0x21, TRIES: 10, RETRY_MS: 200 };
+const MGF = { MAP: 0x45, BURBLES: 0x46, COOLING: 0x47, VALET: 0x4A, SLOTS: 6, TESTER: 0xF4, UNSURE: 0x69, BUSY: 0x21, TRIES: 10, RETRY_MS: 200 };
 const SETTLE_MS = 1000;          // after a map command: what is read may still be the old map
 const MIN_COOLING_RPM = 500;     // Max Cooling: the engine must be running
 const FEATURES = {
-    off: { map: false, cooling: false, burbles: false, asd: false },
-    bm3: { map: true, cooling: false, burbles: true, asd: true },
-    mhd: { map: true, cooling: true, burbles: false, asd: false },
-    mgf: { map: true, cooling: false, burbles: false, asd: false },
+    off: { map: false, cooling: false, burbles: false, asd: false, valet: false },
+    bm3: { map: true, cooling: false, burbles: true, asd: true, valet: false },
+    mhd: { map: true, cooling: true, burbles: false, asd: false, valet: false },
+    mgf: { map: true, cooling: true, burbles: true, asd: false, valet: true },
 };
 
 class TuneControl {
@@ -75,6 +77,9 @@ class TuneControl {
         this.cooling = null;         // 'ON' | 'OFF' | null (accepted by the DME)
         this.burbles = null;         // DME state: 'off' | 'custom' | '4.5' | null (unknown)
         this.asd = null;             // true | false | null (last accepted)
+        this.slot = null;            // MG Flasher's burble slot 0..5 (last accepted)
+        this.valet = null;           // MG Flasher: true | false | null (last accepted)
+        this.want = null;            // what a command on its way asks for: { map | slot | cooling | asd | valet: value }
         this.note = null;            // the status line under the page
         this.noteType = 'dim';       // dim | go | warn
     }
@@ -188,17 +193,20 @@ class TuneControl {
 
     /** The one place a command leaves: a tune picked, the feature is that tune's, the link is up
      * and nothing else is running. */
-    async _run(feature, label, fn) {
+    async _run(feature, label, fn, want) {
         // one at a time: a press while a command runs is not sent (its note says so); during a refresh, say why
         if (this.busy) { if (this._refreshing || this._refreshRuns) this._waitNote = true; return; }
         if (!this.armed || !FEATURES[this.tuner][feature]) { this.note = 'Not available for this tune'; this.noteType = 'warn'; return; }
         if (!this.link || !this.link.available) { this.note = 'Waiting for the diagnostic link'; this.noteType = 'warn'; return; }
         this.note = 'Sending ' + label + '…'; this.noteType = 'dim';
+        this.want = want || null;
         return this._serial(async () => {
             try {
                 this.note = await fn();
                 this.noteType = 'go';
+                this.want = null;
             } catch (e) {
+                this.want = null;
                 this.note = String(e && e.message || e);
                 this.noteType = 'warn';
                 this.log.warn('tune ' + label + ': ' + this.note);
@@ -223,26 +231,56 @@ class TuneControl {
             this.map = n;
             this.mapConfirmed = false;
             return 'Map ' + n + ' · accepted by the DME';
-        });
+        }, { map: n });
     }
 
     async _setMgfMap(n) {
         if (!(n >= 1 && n <= MAPS.mgf)) throw new Error('Not available for this tune');
-        const req = MGF.DID.concat(n - 1);
-        req.push(req.reduce((a, b) => a + b, 0) & 0xFF);
         this.map = null; this.mapConfirmed = false;      // unknown until the DME takes it
+        await this._setMgf(MGF.MAP, n - 1, 'slot ' + (n - 1));
+        this.map = n;
+        return 'Slot ' + (n - 1) + ' · accepted by the DME';
+    }
+
+    /** One of MG Flasher's settings: 2E 69 <id> <value> <sum>. Only a 6E counts; anything else throws what to show. */
+    async _setMgf(id, value, what) {
+        const req = [0x69, id, value];
+        req.push(req.reduce((a, b) => a + b, 0) & 0xFF);
         let r = null;
         for (let i = 0; i < MGF.TRIES; i++) {
             if (i) await new Promise((res) => setTimeout(res, MGF.RETRY_MS));
             r = await this.link.sendToDme(0x2E, req, 3000, { source: MGF.TESTER });
             if (!r || r.nrc !== MGF.BUSY) break;
         }
-        this.log.info('MG Flasher map ' + n + ': ' + (r && r.ok ? 'accepted' : r && r.nrc != null ? 'NRC ' + r.nrc.toString(16) : 'no answer'));
-        if (r && r.ok && r.sid === 0x6E) { this.map = n; return 'Map ' + n + ' · accepted by the DME'; }
-        if (r && r.nrc === MGF.UNSURE) throw new Error('The DME did not confirm map ' + n + ' · it may not have changed');
+        this.log.info('MG Flasher ' + what + ': ' + (r && r.ok ? 'accepted' : r && r.nrc != null ? 'NRC ' + r.nrc.toString(16) : 'no answer'));
+        if (r && r.ok && r.sid === 0x6E) return;
+        if (r && r.nrc === MGF.UNSURE) throw new Error('The DME did not confirm it · it may not have changed');
         if (r && r.nrc === MGF.BUSY) throw new Error('The DME is busy · try again in a moment');
         if (r && r.nrc != null) throw new Error('Not available on this car');
-        throw new Error('Map ' + n + ' sent, but no answer came back · it may not have changed');
+        throw new Error('Sent, but no answer came back · it may not have changed');
+    }
+
+    /** MG Flasher's burble slot 0..5. */
+    setSlot(n) {
+        return this._run('burbles', 'burble slot ' + n, async () => {
+            if (this.tuner !== 'mgf' || !(n >= 0 && n < MGF.SLOTS)) throw new Error('Not available for this tune');
+            await oneUnit(this.link.diag, this.log);
+            this.slot = null;
+            await this._setMgf(MGF.BURBLES, n, 'burble slot ' + n);
+            this.slot = n;
+            return 'Slot ' + n + ' · accepted by the DME';
+        }, { slot: n });
+    }
+
+    /** MG Flasher's valet mode on / off. */
+    setValet(on) {
+        return this._run('valet', 'valet ' + (on ? 'on' : 'off'), async () => {
+            await oneUnit(this.link.diag, this.log);
+            this.valet = null;
+            await this._setMgf(MGF.VALET, on ? 1 : 0, 'valet ' + (on ? 'on' : 'off'));
+            this.valet = !!on;
+            return 'Valet ' + (on ? 'on' : 'off') + ' · accepted by the DME';
+        }, { valet: !!on });
     }
 
     /** Live engine speed, or null (no live value: unknown, or demo data). */
@@ -259,16 +297,23 @@ class TuneControl {
             return Promise.resolve();
         }
         return this._run('cooling', 'cooling ' + (on ? 'on' : 'off'), async () => {
-            const req = [0x03, on ? 0x01 : 0x00];
-            this._expectEcho(await this.link.sendToDme(0x2F, req), req);
+            if (this.tuner === 'mgf') {
+                if (on) await oneUnit(this.link.diag, this.log);        // (Off always goes out)
+                this.cooling = null;
+                await this._setMgf(MGF.COOLING, on ? 1 : 0, 'max cooling ' + (on ? 'on' : 'off'));
+            } else {
+                const req = [0x03, on ? 0x01 : 0x00];
+                this._expectEcho(await this.link.sendToDme(0x2F, req), req);
+            }
             this.cooling = on ? 'ON' : 'OFF';
             return 'Max Cooling ' + this.cooling.toLowerCase() + ' · accepted by the DME';
-        });
+        }, { cooling: on ? 'ON' : 'OFF' });
     }
 
-    /** -/+ only pick the aggression on screen; nothing is sent until Apply. */
-    stepAggression(delta) {
-        this.targetAgg = Math.max(0, Math.min(12, this.targetAgg + delta));
+    /** -/+ or a bar only pick the aggression on screen; nothing is sent until Apply. */
+    stepAggression(delta) { this.pickAggression(this.targetAgg + delta); }
+    pickAggression(v) {
+        this.targetAgg = Math.max(0, Math.min(12, v));
         this.note = 'Aggression ' + this.targetAgg.toFixed(1) + ' selected · press Apply to send';
         this.noteType = 'dim';
     }
@@ -277,6 +322,7 @@ class TuneControl {
     applyBurbles(off) {
         return this._run('burbles', off ? 'burbles off' : 'burbles ' + this.targetAgg.toFixed(1), async () => {
             await oneUnit(this.link.diag, this.log);
+            if (this.tuner !== 'bm3') throw new Error('Not available for this tune');
             await this._identifyBm3();
             const v = await this.bm3.setBurbles(off ? null : this.targetAgg);
             this.burbles = v === null ? 'off' : v.toFixed(1);
@@ -289,7 +335,7 @@ class TuneControl {
         return this._run('asd', 'ASD ' + (on ? 'on' : 'off'), async () => {
             this.asd = await this.bm3.setAsd(on);
             return 'ASD ' + (this.asd ? 'on' : 'off') + ' · accepted by the DME';
-        });
+        }, { asd: !!on });
     }
 
     /** The MHD press counts only when the DME echoes it; an untuned DME refuses it. */
@@ -316,6 +362,9 @@ class TuneControl {
             cooling: this.cooling,
             burbles: this.burbles,
             asd: this.asd,
+            slot: this.slot,
+            valet: this.valet,
+            want: this.busy ? this.want : null,
             rpm: this.rpm(),
             minCoolingRpm: MIN_COOLING_RPM,
             targetAgg: this.targetAgg,

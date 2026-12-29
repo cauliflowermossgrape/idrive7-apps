@@ -1,434 +1,348 @@
 'use strict';
 /**
- * ui.js - the Live Adjustments screen, a PURE draw(cv, G, t, v) so it renders both on the
- * car (main.js) and in the PC preview harness. v.pages = the tabs this car gets, v.page =
- * the one shown: 'Exhaust Flap' always; 'Engine Map', 'Max Cooling', 'Burbles', 'Active Sound'
- * for the tune picked in Settings (tune.js); 'xDrive' with the experimental setting (xdrive.js).
+ * ui.js - the Engine Config pages, a PURE draw(cv, G, t, v, act): the same on the car (main.js) and in the PC preview.
+ * v.pages = the tabs this car gets, v.page = the one shown, act = what the rows and buttons run. The choices are on the
+ * left, the car on the right (look.js); above, the tabs only: the top right corner is the HMI's (time, status icons).
  *
- * House style of the other apps: an "Exhaust Flap" title with the M→white underline up
- * top, the rear silencer in the middle (one silencer, two tailpipes; the flap is in the RIGHT
- * one, as on the car, its butterfly turning in the bore; smoke out of the left tailpipe always
- * and out of the right one as far as the flap is open), the big state word, the status line
- * (auto.js: the driving mode, the Close rpm guard, hold) and the four buttons (Open / Close /
- * OEM / Drive mode) across the bottom — the selected one filled red, like the other apps (drawn
- * with G.button; the HMI bar is hidden in main.js). A fifth arg `act` carries the press callbacks.
+ *   Engine Map, Burbles, Max Cooling, Exhaust Flap, Active Sound, Valet     what was picked in Settings offers (v.tune, tune.js)
+ *   xDrive, xDrive live                                                     v.xdrive, v.xlive
+ *   Data Log                                                                v.log (datalog.js)
+ *   over a page: the PIN (v.pin), the names of the maps and burble slots (v.names, names.js)
  *
- * GPU-safe: the silencer is a cached layer (muffler_img.js), the rest circle / roundRect /
- * strokeRoundRect / line / convex quad / text.
+ * v.fx (motion.js): what moves - s (seconds), pos / show (where the blade of the chosen row is), angle (the valves),
+ * sweep and lamp (a map changed), animate. choices(v) lists a page's rows and which one is chosen, for both files.
  */
-
-const IMG = require('./muffler_img');
-const { Canvas } = require('./kit/canvas');
+const L = require('./look');
 const { t: translate } = require('./kit/i18n');
 
-const W = 1600, H = 520;
+const { W, H, RED, DIM, SOFT, GREEN, ORANGE, BLUE, WHITE, cl, white, text, tile, says, fill, pieces } = L;
+const X0 = 40;
+const isNum = (n) => typeof n === 'number' && isFinite(n);
+const STILL = { s: 0, pos: 0, show: null, angle: null, moving: 0, sweep: 0, lamp: 0, animate: false };
 
-function draw(cv, G, t, v, act) {
-    cv.clear(t.bg);
-
-    // --- page tabs in the house style, one per adjustment. On the car G.frame pushes the
-    // tabs up into the HMI's title strip; in preview it's a slim tab bar. ---
-    const pages = v.pages || ['Exhaust Flap'];
-    const page = pages.indexOf(v.page) >= 0 ? v.page : pages[0];
-    G.frame(cv, t, pages, pages.indexOf(page), [v.simulated ? { text: 'SIM', color: t.warn || '#d29922' } : null]);
-
-    // --- the house content panel (grey card) over the whole content area, EXACTLY like
-    // the other apps (e.g. car_vitals). A panel that reaches the page bottom extends down
-    // by cv.extra to fill the screen's bottom, so there is no dark band under it — that's
-    // the "faixa" the other apps hide and we weren't drawing. ---
-    G.panel(cv, t, 24, G.TOP, W - 48, G.BOTTOM - G.TOP, null);
-    // the panel's real bottom: the word and buttons sit on it, the figure grows into the room above them;
-    // the buttons (where the kit runs the screen) end G.MARGIN over it, as the other apps' last lines
-    const bottom = G.pageBottom(cv) - (cv.own ? G.MARGIN : 0);
-
-    if (v.pin && (page === 'Engine Map' || page === 'Burbles')) return drawPin(cv, G, t, v.pin, act || {}, bottom);
-    if (page === 'Engine Map') return drawMap(cv, G, t, v.tune || {}, act || {}, bottom);
-    if (page === 'Max Cooling') return drawCooling(cv, G, t, v.tune || {}, act || {}, bottom);
-    if (page === 'Burbles') return drawBurbles(cv, G, t, v.tune || {}, act || {}, bottom);
-    if (page === 'Active Sound') return drawAsd(cv, G, t, v.tune || {}, act || {}, bottom);
-    if (page === 'xDrive') return drawXDrive(cv, G, t, v.xdrive || {}, act || {}, bottom);
-    if (page === 'xDrive live') return drawXDriveLive(cv, G, t, v.xlive || {}, v.xdrive || {}, bottom);
-
-    // --- the rear silencer, the flap's butterfly in the right tailpipe ---
-    drawMuffler(cv, G, t, 100, G.TOP + 12, W - 200, bottom - 142 - G.TOP, v);
-
-    // --- state word (big), centered below the figure (no DME/version clutter) ---
-    const word = v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested;
-    const col = word === 'OPEN' ? (t.accent2 || '#81c4ff') : word === 'CLOSED' ? (t.crit || '#ef2b2d') : t.text;
-    cv.text(G.nameCase(word || '–'), W / 2, bottom - 96, 48, col, { align: 'center', font: 'bold', spacing: 0.3 });
-
-    // only a genuine safety block speaks up; a timeout / no-answer (car asleep) shows
-    // NOTHING, and no "sending…" clutter either.
-    if (v.error) {
-        cv.text('! ' + v.error, W / 2, bottom - 64, 14, t.crit, { align: 'center', font: 'label' });
-    } else if (v.note) {
-        // Drive mode's driving mode, the Close rpm pause or the no-rpm fail-safe, hold: one line under the word
-        cv.text(noteText(v.note.text), W / 2, bottom - 64, 17, v.note.warn ? (t.warn || '#d29922') : t.dim,
-            { align: 'center', font: 'label', literal: true });
+/* ------------------------------------------------------------ the choices -- */
+/**
+ * A page's rows: { items: [{ k, n, a, lit, b, blit, run }], sel: the chosen one or null, send: the one a command is on
+ * its way for or null }, or null for a page without rows.
+ */
+function choices(v, act) {
+    act = act || {};
+    const m = v.tune || {}, want = m.want || {}, idle = !m.busy;
+    const run = (fn) => (idle && fn ? fn : null);
+    const onOff = (feature, now, act1, sub) => {
+        const w = want[feature], is = (x) => x === true || x === 'ON';
+        return { items: [true, false].map((on) => ({ k: 'la_' + feature + (on ? 'On' : 'Off'), a: on ? 'On' : 'Off', b: on ? sub : null, run: run(act1 && act1(on)) })),
+            sel: w != null ? (is(w) ? 0 : 1) : now == null ? null : is(now) ? 0 : 1, send: w != null ? (is(w) ? 0 : 1) : null };
+    };
+    if (v.page === 'Engine Map') {
+        const mgf = m.tuner === 'mgf', info = m.info || {}, names = (v.nameList && v.nameList.map) || [], n = m.maps || 4;
+        const at = want.map != null ? want.map : m.map;
+        return { items: Array.from({ length: n }, (_, i) => {
+            const p = info.maps && info.maps[i], name = names[i];
+            return { k: 'la_map' + i, n: mgf ? i : i + 1, a: name || fill(mgf ? 'Slot {n}' : 'Map {n}', { n: mgf ? i : i + 1 }), lit: true,
+                b: p ? p.fuel + ' · ' + p.power + ' %' : i === 0 && info.name ? info.name : null, blit: true, run: run(act.map && act.map(i + 1)) };
+        }), sel: at == null ? null : at - 1, send: want.map != null ? want.map - 1 : null };
     }
+    if (v.page === 'Burbles' && m.tuner === 'mgf') {
+        const names = (v.nameList && v.nameList.burb) || [], at = want.slot != null ? want.slot : m.slot;
+        return { items: Array.from({ length: 6 }, (_, i) => ({ k: 'la_slot' + i, n: i, a: names[i] || fill('Slot {n}', { n: i }), lit: true, run: run(act.slot && act.slot(i)) })),
+            sel: at == null ? null : at, send: want.slot != null ? want.slot : null };
+    }
+    if (v.page === 'Max Cooling') return onOff('cooling', m.cooling, act.cooling, null);
+    if (v.page === 'Active Sound') return onOff('asd', m.asd, act.asd, null);
+    if (v.page === 'Valet') return onOff('valet', m.valet, act.valet, 'Less power');
+    if (v.page === 'xDrive') {
+        const x = v.xdrive || {}, ask = 'Press again to confirm', w = x.busy ? null : x.confirmWhat;
+        const on = { k: 'la_xdOn', a: 'xDrive on', b: w === 'on' ? ask : 'All four wheels', run: x.onAvailable && !x.busy ? act.xdriveOn : null };
+        if (x.mode === 'RWD' && !x.onAvailable) on.b = 'Back after an ignition cycle';
+        return { items: [on, { k: 'la_xdOff', a: 'xDrive off', b: w === 'off' ? ask : x.mode === 'REQUESTED' ? 'Requested' : 'Rear wheels only', run: x.busy ? null : act.xdriveOff }],
+            sel: x.mode === 'AWD' ? 0 : x.mode === 'RWD' || x.mode === 'REQUESTED' ? 1 : null, send: null, untold: x.mode === 'REQUESTED' };
+    }
+    if (v.page === 'Exhaust Flap') {
+        const flap = v.confirmed && v.confirmed !== 'UNKNOWN' ? v.confirmed : v.requested, sel = v.selected || v.requested;
+        const now = flap === 'OPEN' ? 'Flap open' : flap === 'CLOSED' ? 'Flap closed' : null;
+        const list = [['OEM', 'OEM', act.oem], ['OPEN', 'Open', act.open], ['CLOSED', 'Close', act.close], ['DRIVE', 'Drive mode', act.drive]];
+        const i = list.findIndex((q) => q[0] === sel);
+        return { items: list.map(([k, a, fn]) => ({ k: 'la_' + k, a, b: k === sel && (k === 'DRIVE' || k === 'OEM') ? now : null,
+            run: v.busy && k !== 'OEM' ? null : fn || (() => {}) })),               // OEM stays pressable: it is queued, never dropped
+        sel: i < 0 ? null : i, send: v.busy && i >= 0 ? i : null };
+    }
+    return null;
+}
 
-    // the steering wheel's shortcut (#342), when it is on: a small line in the top left corner
-    if (v.wheel) cv.text('Steering wheel: ' + v.wheel.text, 24, G.TOP + 24, 15, v.wheel.mode === 'learn' ? (t.warn || '#d29922') : t.dim, { font: 'label' });
-
-    // --- the four mode buttons on the canvas, the selected one red — like the other
-    // apps (G.button draws when the app owns the screen; the HMI bar is hidden). ---
-    drawButtons(cv, G, t, v, act, bottom);
+/* --------------------------------------------------------------- the page -- */
+function draw(cv, G, t, v, act) {
+    act = act || {};
+    const pages = v.pages || ['Exhaust Flap'], page = pages.indexOf(v.page) >= 0 ? v.page : pages[0];
+    v = Object.assign({}, v, { page, tune: v.tune || {}, colour: v.colour || 'grey', fx: Object.assign({}, STILL, v.fx) });
+    L.stage(cv, t);
+    if (v.pin && (page === 'Engine Map' || page === 'Burbles')) drawPin(cv, v, act);
+    else if (v.names) drawNames(cv, G, v, act);
+    else (PAGE[page] || PAGE['Exhaust Flap'])(cv, G, v, act);
+    G.frame(cv, t, pages, pages.indexOf(page), [v.simulated && page === 'Exhaust Flap' ? { text: 'SIM', color: t.warn || ORANGE } : null, v.demo ? { text: 'DEMO', color: t.warn || ORANGE } : null]);
     return cv;
+}
+
+/** the page's rows, with the blade where fx has it (still: at the chosen one) */
+function pick(cv, v, act, x, y, w, h) {
+    const c = choices(v, act), fx = v.fx, still = fx.show == null;
+    L.rows(cv, c.items, x, y, w, h, { pos: still ? c.sel || 0 : fx.pos, show: still ? (c.sel == null ? 0 : 1) : fx.show, send: c.send, untold: c.untold, flash: fx.lamp, s: fx.s });
+    return c;
+}
+/** how much a two-row page is on: 1 on, 0 off, null while neither is known */
+function onness(v, act) {
+    const c = choices(v, act), fx = v.fx;
+    if (c.sel == null) return null;
+    return fx.show == null ? 1 - c.sel : 1 - cl(fx.pos);
+}
+
+/** what the DME said about the page's command: [line, type] */
+function answer(v, sending) {
+    const m = v.tune;
+    if (m.busy && sending) return [sending, 'busy'];
+    if (m.note) return [pieces(m.note), m.noteType === 'dim' && m.busy ? 'busy' : m.noteType || 'dim'];
+    return [null, 'dim'];
+}
+
+const PAGE = {
+    'Engine Map'(cv, G, v, act) {
+        const m = v.tune, fx = v.fx, want = m.want || {}, mgf = m.tuner === 'mgf', shownN = (n) => (mgf ? n - 1 : n), word = mgf ? 'Slot {n}' : 'Map {n}';
+        L.car(cv, 'map', v.colour); L.lamps(cv, 'map', fx.lamp); L.sweep(cv, 'map', v.colour, fx.sweep);
+        L.logo(cv, m.tuner);
+        pick(cv, v, act, X0, 104, 760, 344);
+        L.button(cv, G, X0 + 580, 50, 190, 44, 'Edit names', act.names, 'la_names');
+        let [line, type] = answer(v, want.map != null ? fill(mgf ? 'Sending slot {n} to the DME' : 'Sending Map {n} to the DME', { n: shownN(want.map) }) : null);
+        if (!line && m.map) { line = fill(word, { n: shownN(m.map) }) + ' · ' + translate(m.mapConfirmed ? 'read from the DME' : 'accepted by the DME'); type = 'go'; }
+        const more = m.tuner === 'mhd' ? 'The engine light may flash while the map changes, that is normal' : mgf ? 'Experimental, check that the map really changed' : null;
+        if (!line && more) says(cv, X0 + 4, 490, fx.s, pieces(more), 'dim', 860);
+        else says(cv, X0 + 4, more ? 478 : 490, fx.s, line, type, 860, more);
+    },
+
+    Burbles(cv, G, v, act) {
+        const m = v.tune, fx = v.fx, want = m.want || {}, mgf = m.tuner === 'mgf';
+        const level = mgf ? (m.slot || 0) * 2.4 : isNum(m.targetAgg) ? m.targetAgg : 0;
+        L.car(cv, 'burb', v.colour);
+        if (fx.animate) L.flames(cv, fx.s, level);
+        L.logo(cv, m.tuner);
+        if (mgf) {
+            pick(cv, v, act, X0, 104, 760, 344);
+            L.button(cv, G, X0 + 580, 50, 190, 44, 'Edit names', act.names, 'la_names');
+            const [line, type] = answer(v, want.slot != null ? fill('Sending slot {n} to the DME', { n: want.slot }) : null);
+            says(cv, X0 + 4, line ? 478 : 490, fx.s, line || pieces('Experimental, check that the burbles really changed'), line ? type : 'dim', 760, line ? 'Experimental, check that the burbles really changed' : null);
+            return;
+        }
+        const big = level ? level.toFixed(1) : translate('Off'), nw = text(cv, big, X0 + 36, 204, 92, WHITE, { bold: true, lit: true, max: 260 });
+        const now = m.burbles, state = now == null ? 'unknown' : now === 'off' ? 'off' : now === 'custom' ? 'custom value' : now;
+        const tx = X0 + 64 + Math.min(260, nw), room = X0 + 780 - tx;
+        text(cv, translate('Now on the DME:') + ' ' + translate(state), tx, 166, 24, DIM, { lit: true, max: room });
+        const [line, type] = answer(v, null);
+        says(cv, tx - 4, 202, fx.s, line, type, room);
+        // 1..12, a bar for each: touched, or the controller turned to it and pressed; the half steps with - and +
+        const n = 12, gx = X0 + 30, cw = 700 / n, by = 384;
+        for (let i = 0; i < n; i++) {
+            const h = 22 + i * 10, f = cl(level - i), x = Math.round(gx + i * cw + 4), w = Math.round(cw - 8), col = [255, L.lerp(150, 34, i / 11), L.lerp(50, 40, i / 11)], y = by - h;
+            cv.gradientRect(x, y, w, h, [[0, L.hex([195, 210, 234], 0.15)], [1, L.hex([195, 210, 234], 0.05)]]);
+            if (f > 0) {
+                cv.gradientRect(x, y, Math.max(3, w * f), h, [[0, L.hex(col, 0.78)], [0.5, L.hex(col, 0.32)], [1, L.hex(col, 0.16)]]);
+                cv.roundRect(x, y - 2, Math.max(4, w * f), 4, 2, L.hex(col.map((q) => L.lerp(q, 255, 0.35))));
+            } else cv.fillRect(x, y, w, 2, white(0.28));
+            const top = Math.ceil(level) === i + 1;
+            if (top) L.glow(cv, x + w / 2, y, 60, '#ff5a30', 0.5);
+            text(cv, i + 1, x + w / 2, by + 34, top ? 32 : 24, top ? WHITE : DIM, { align: 'center', bold: top, lit: true });
+        }
+        const y = 440, busy = !!m.busy;
+        L.button(cv, G, X0 + 36, y, 96, 48, '-', act.aggDown, 'la_burb0', { glyph: 'minus' });
+        L.button(cv, G, X0 + 146, y, 96, 48, '+', act.aggUp, 'la_burb1', { glyph: 'plus' });
+        L.button(cv, G, X0 + 364, y, 150, 48, 'Off', act.burblesOff, 'la_burb3', { busy });
+        L.button(cv, G, X0 + 524, y, 200, 48, 'Apply', act.burblesApply, 'la_burb2', { busy, main: now == null || String(now) !== level.toFixed(1) });
+        // (after the buttons: the controller comes to -, +, Off and Apply first)
+        if (act.aggSet) for (let i = 0; i < n; i++) cv.target(Math.round(gx + i * cw + 1), by - 142, Math.round(cw - 2), 184, act.aggSet(i + 1), 'la_agg' + (i + 1), 0, 'line');
+    },
+
+    'Exhaust Flap'(cv, G, v, act) {
+        const fx = v.fx, open = fx.angle != null ? fx.angle : v.angle != null ? v.angle : v.confirmed === 'OPEN' ? 1 : 0;
+        L.car(cv, 'flap', v.colour); L.valves(cv, open, fx.moving);
+        if (v.tune.tuner && v.tune.tuner !== 'off') L.logo(cv, v.tune.tuner);
+        pick(cv, v, act, X0, 104, 560, 344);
+        // a safety block or a refusal; else what the flap follows (the driving mode, hold, the rpm guard); else the wheel's shortcut
+        let line = v.error ? ['! ' + pieces(v.error), 'warn'] : v.note ? [noteText(v.note.text), v.note.warn ? 'warn' : 'dim'] : null;
+        // nothing to say: whether the DME took the last press, or the state was read back from it
+        const word = { OEM: 'OEM', OPEN: 'Flap open', CLOSED: 'Flap closed' }, known = word[v.confirmed] || (v.accepted && word[v.requested]);
+        if (!line && !v.busy && !v.simulated && known) line = [translate(known) + ' · ' + translate(word[v.confirmed] ? 'read from the DME' : 'accepted by the DME'), 'go'];
+        const wheel = v.wheel ? translate('Steering wheel') + ' · ' + pieces(v.wheel.text) : null;
+        if (line) says(cv, X0 + 4, wheel ? 478 : 490, fx.s, line[0], line[1], 640);
+        if (wheel) text(cv, wheel, X0 + 40, line ? 504 : 490, 21, v.wheel.mode === 'learn' ? ORANGE : DIM, { lit: true, max: 600 });
+    },
+
+    'Max Cooling'(cv, G, v, act) {
+        const m = v.tune, fx = v.fx, on = onness(v, act);
+        L.car(cv, 'cool', v.colour);
+        if (on != null) {
+            const [cx, cy] = [780 + 500 * 0.96, 44 + 288 * 0.96];
+            [-52, 52].forEach((dx) => { for (let q = 0; q < 4; q++) L.glow(cv, cx + (dx + (q % 2 - 0.5) * 36) * 0.96, cy + (q - 1.5) * 31, 74, on > 0.5 ? '#328cff' : '#ff601e', Math.abs(on - 0.5) * 0.44); });
+        }
+        L.logo(cv, m.tuner);
+        pick(cv, v, act, X0, 104, 700, 164);
+        const rpm = m.tuner !== 'mhd' ? null : m.rpm == null ? translate('Engine speed unknown') : m.rpm > (m.minCoolingRpm || 500)
+            ? fill('Engine running · {rpm} rpm', { rpm: Math.round(m.rpm) }) : fill('Engine off · needs over {rpm} rpm', { rpm: m.minCoolingRpm || 500 });
+        const [line, type] = answer(v, m.want && m.want.cooling ? translate('Sending to the DME') : null);
+        says(cv, X0 + 4, 306, fx.s, line || (m.tuner === 'mgf' ? pieces('Experimental, check that it really changed') : null), line ? type : 'dim', rpm ? 440 : 696);
+        if (rpm) text(cv, rpm, X0 + 696, 306, 21, DIM, { lit: true, align: 'right', max: 250 });
+        const T = v.temps || {};
+        [['Coolant', T.coolant], ['Oil', T.oil]].forEach(([name, c], i) => {
+            const x = X0 + i * 358, val = isNum(c) ? (T.f ? c * 1.8 + 32 : c) : null;
+            tile(cv, x, 330, 342, 170);
+            text(cv, name, x + 30, 368, 26, DIM);
+            text(cv, val == null ? '--' : Math.round(val) + (T.f ? '°F' : '°C'), x + 30, 436, 60, val == null ? DIM : WHITE, { bold: true, lit: true });
+            cv.roundRect(x + 30, 462, 282, 8, 4, white(0.13));
+            if (isNum(c) && c > 42) cv.roundRect(x + 30, 462, 282 * cl((c - 40) / 90), 8, 4, c > 105 ? '#ff6a2b' : BLUE);
+        });
+    },
+
+    'Active Sound'(cv, G, v, act) {
+        const on = onness(v, act) || 0, cx = 780 + 490 * 0.86;
+        for (let i = 0; i < 48; i++) {
+            const u = (i - 23.5) / 24, q = (Math.sin(i * 0.7) + Math.sin(i * 1.9) + Math.sin(i * 0.33) + 3) / 6, h = 3 + on * Math.pow(1 - u * u, 0.8) * (24 + 130 * q);
+            cv.roundRect(cx + u * 380 - 4, 236 - h, 8, h * 2, 4, L.hex([240, 43, 48], 0.1 + 0.42 * on * (1 - Math.abs(u) * 0.6)));
+        }
+        L.car(cv, 'snd', v.colour); L.logo(cv, v.tune.tuner);
+        pick(cv, v, act, X0, 104, 700, 190);
+        const [line, type] = answer(v, v.tune.want && v.tune.want.asd != null ? translate('Sending to the DME') : null);
+        says(cv, X0 + 4, 334, v.fx.s, line, type, 700);
+    },
+
+    Valet(cv, G, v, act) {
+        const on = onness(v, act);
+        L.car(cv, 'val', v.colour); L.lamps(cv, 'val', 0.9 * (on == null ? 0.6 : 1 - on)); L.logo(cv, v.tune.tuner);
+        pick(cv, v, act, X0, 104, 700, 190);
+        const [line, type] = answer(v, v.tune.want && v.tune.want.valet != null ? translate('Sending to the DME') : null);
+        says(cv, X0 + 4, 334, v.fx.s, line || pieces('Experimental, check that it really changed'), line ? type : 'dim', 700, line ? 'Experimental, check that it really changed' : null);
+    },
+
+    xDrive(cv, G, v, act) {
+        const x = v.xdrive || {}, on = onness(v, act);
+        L.car(cv, 'xd', v.colour); L.drive(cv, 'xd', on == null ? 0.3 : on, 1);
+        const dsc = (x.index ? (x.unit || 'DSC') + ' ' + x.index + ' · ' + translate(x.tested ? 'tested' : 'not tested') : translate('DSC not read yet')) + (x.path === 'vip' ? ' · VIP ' + x.vipIndex : '')
+            + (x.lmvIndex ? ' · ' + translate('transfer case') + ' ' + (x.lmvName || x.lmvIndex) : '');
+        text(cv, translate('Experimental') + ' · ' + dsc, X0 + 4, 80, 23, x.index && !x.tested ? ORANGE : DIM, { lit: true, max: 860 });
+        pick(cv, v, act, X0, 104, 690, 168);
+        (x.checks || []).slice(0, 6).forEach((c, i) => {
+            const cx = X0 + 4 + (i % 3) * 236, cy = 318 + Math.floor(i / 3) * 42;
+            if (c.ok === true) L.tick(cv, cx + 10, cy, 9, GREEN, 3.6); else if (c.ok === false) L.cross(cv, cx + 10, cy, 7, RED); else cv.circle(cx + 10, cy, 4, DIM);
+            text(cv, c.label, cx + 32, cy + 8, 23, c.ok === false ? WHITE : SOFT, { max: 196 });
+        });
+        const tq = x.torqueOk === false ? translate('not reported') : x.torque ? Math.round(x.torque.actual) + ' Nm' : '--', w = x.wheel && x.wheel.mode !== 'off' ? x.wheel : null;
+        tile(cv, X0, 394, 340, 82); text(cv, 'Front axle torque', X0 + 20, 426, 23, DIM, { max: 300 });
+        text(cv, tq, X0 + 20, 464, 36, x.torque ? WHITE : DIM, { bold: true, lit: true, max: 300 });
+        tile(cv, X0 + 356, 394, 334, 82); text(cv, 'Steering wheel', X0 + 376, 426, 23, DIM, { max: 294 });
+        text(cv, w ? w.text : 'Off', X0 + 376, 462, 26, w ? (w.mode === 'learn' ? ORANGE : WHITE) : DIM, { bold: true, max: 300 });
+        // the DSC's words; without any, what the mode shown is known from
+        const from = x.supported === false ? 'This DSC does not offer LMV_FUNKTION'
+            : x.mode === 'REQUESTED' ? (x.path === 'vip' ? 'Accepted by the VIP · the front-axle torque shows the effect' : 'Start the engine without switching the ignition off')
+            : x.mode === 'AWD' || x.mode === 'RWD' ? (x.modeFrom === 'lmv' ? 'read from the transfer case' : 'read from the DSC') : null;
+        const s = x.note || (from && (x.mode === 'AWD' || x.mode === 'RWD') ? translate(x.mode === 'AWD' ? 'xDrive on' : 'xDrive off') + ' · ' + translate(from) : from);
+        if (s) text(cv, s, X0 + 4, 507, 23, x.note ? (x.noteType === 'warn' ? ORANGE : x.noteType === 'go' ? '#8be8b4' : SOFT) : DIM, { max: 1490 });
+    },
+
+    'xDrive live'(cv, G, v, act) {
+        const x = v.xlive || {}, max = x.max || {}, xd = v.xdrive || {}, rear = isNum(x.rear) ? x.rear : null, front = rear == null ? null : 100 - rear;
+        L.car(cv, 'top', v.colour); L.drive(cv, 'top', front == null ? 0 : front / 50, rear == null ? 0 : rear / 60);
+        const pct = (n, d) => (isNum(n) ? (n > 0 && d ? '+' : '') + n.toFixed(d) + ' %' : '--'), slip = (n) => (!isNum(n) ? DIM : Math.abs(n) > 8 ? '#ff4a50' : Math.abs(n) > 3 ? ORANGE : WHITE);
+        ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => {
+            const [px, py] = L.point('top', 12 + i), n = x.wheels ? x.wheels[k] : null;
+            text(cv, pct(n, 1), px, i % 2 === 0 ? py + 80 : py - 52, 30, slip(n), { align: 'center', bold: true, lit: true });
+        });
+        text(cv, 'Front', X0 + 4, 258, 24, DIM); text(cv, pct(front, 0), X0 + 4, 306, 50, front == null ? DIM : WHITE, { bold: true, lit: true });
+        text(cv, 'Rear', 1010, 258, 24, DIM, { align: 'right' }); text(cv, pct(rear, 0), 1010, 306, 50, rear == null ? DIM : WHITE, { bold: true, lit: true, align: 'right' });
+        const bx = X0 + 4, bw = 966;
+        cv.roundRect(bx, 488, bw, 8, 4, white(0.12));
+        if (front != null) { const f = bw * front / 100; cv.roundRect(bx, 488, f - 3, 8, 4, BLUE); cv.roundRect(bx + f + 3, 488, bw - f - 3, 8, 4, RED); }
+        const X = 1056, w = 244, h = 111, g = 12, cx = X + 126, cy = 108 + h + g / 2, r = 100;
+        tile(cv, X, 108, 504, h * 2 + g);
+        cv.arc(cx, cy, r - 1, r + 1, 0, 360, white(0.2)); cv.arc(cx, cy, r / 2 - 1, r / 2 + 1, 0, 360, white(0.2));
+        cv.fillRect(cx - r, cy, 2 * r, 1, white(0.09)); cv.fillRect(cx, cy - r, 1, 2 * r, white(0.09));
+        if (isNum(x.gLat) && isNum(x.gLong)) {
+            const q = Math.min(1, 1 / Math.max(0.001, Math.hypot(x.gLat, x.gLong))), gx = cx + x.gLat * q * r, gy = cy - x.gLong * q * r;
+            L.glow(cv, gx, gy, 34, '#ff3c3c', 0.6); cv.circle(gx, gy, 10, '#ff5a5e');
+        }
+        const num = (n, d, u) => (isNum(n) ? n.toFixed(d).replace(/^-(0(\.0*)?)$/, '$1') + u : '--');
+        const m = (n) => num(n, 2, ''), most = translate('Max') + ' ';
+        [['Lateral', num(isNum(x.gLat) ? Math.abs(x.gLat) : null, 2, ' g'), most + m(max.lat)], ['Longitudinal', num(x.gLong, 2, ' g'), most + m(max.acc) + ' / ' + m(isNum(max.brake) ? -max.brake : null)]].forEach(([a, b, c], i) => {
+            const y = 108 + i * (h + g);
+            text(cv, a, X + 262, y + 34, 24, DIM, { max: 230 }); text(cv, b, X + 262, y + 76, 42, b === '--' ? DIM : WHITE, { bold: true, lit: true, max: 230 });
+            text(cv, c, X + 262, y + 103, 22, SOFT, { lit: true, max: 230 });
+        });
+        L.button(cv, G, X + w + 16, 353, w, 42, 'Reset', act.peaks, 'la_peaks');
+        [['Max slip', num(max.slip, 1, ' %'), slip(max.slip)], null, ['Steering', num(x.steer, 0, '°')], ['Yaw rate', num(x.yaw, 1, ' °/s')], ['Front torque', xd.torque ? num(xd.torque.actual, 0, ' Nm') : '--'], ['Front to rear', pct(x.axle, 1)]].forEach((q, i) => {
+            if (!q) return;
+            const [a, b, c] = q;
+            const px = X + (i % 2) * (w + 16), y = 350 + Math.floor(i / 2) * 54;
+            L.hair(cv, px, y, w, 0.4); text(cv, a, px + 4, y + 35, 23, DIM, { max: 124 }); text(cv, b, px + w - 6, y + 37, 30, b === '--' ? DIM : c || WHITE, { bold: true, lit: true, align: 'right', max: 118 });
+        });
+    },
+
+    'Data Log'(cv, G, v, act) { require('./logpage').draw(cv, G, v, act); },
+};
+
+/* ---------------------------------------------------------- over the page -- */
+/** the PIN: what to do and a dot for each digit on the left, the keypad on the right */
+function drawPin(cv, v, act) {
+    const p = v.pin, cx = X0 + 330;
+    if (v.tune.tuner) L.logo(cv, v.tune.tuner);
+    cv.arc(cx, 182, 22, 28, -90, 90, WHITE); cv.fillRect(cx - 28, 182, 6, 20, WHITE); cv.fillRect(cx + 22, 182, 6, 20, WHITE);
+    cv.roundRect(cx - 38, 200, 76, 58, 12, WHITE); cv.circle(cx, 226, 7, '#10141b'); cv.fillRect(cx - 2, 228, 5, 14, '#10141b');
+    text(cv, p.title, cx, 322, 42, WHITE, { align: 'center', bold: true, max: 660 });
+    for (let i = 0; i < p.len; i++) {
+        const x = cx + (i - (p.len - 1) / 2) * 58;
+        if (i < p.digits) { L.glow(cv, x, 370, 30, '#ff383a', 0.5); cv.circle(x, 370, 12, '#ff5a5e'); } else cv.arc(x, 370, 9.5, 12, 0, 360, white(0.45));
+    }
+    if (p.msg) text(cv, p.msg, cx, 434, 25, p.warn ? ORANGE : SOFT, { align: 'center', max: 760 });
+    if (!cv.own) { text(cv, 'Enter the PIN on the touchscreen', cx, 474, 21, DIM, { align: 'center', max: 760 }); return; }
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, 'del'].forEach((k, i) => {
+        if (k === null) return;
+        const run = k === 'del' ? act.pinBack : act.pinDigit && act.pinDigit(k);
+        key(cv, 880 + (i % 3) * 228, 108 + Math.floor(i / 3) * 101, 210, 88, k, p.wait > 0 && k !== 'del' ? null : run, 'la_pin_' + k, 42);
+    });
+}
+
+/** one key of a keypad; 'del' and 'shift' are drawn, 'space' is a line */
+function key(cv, x, y, w, h, k, run, name, size, lit) {
+    L.ramp(cv, x, y, w, h, lit ? L.R.red : L.R.pale, lit ? 0.35 : 0.1); L.ramp(cv, x, y + h - 2, w, 2, lit ? L.R.redLine : L.R.pale, lit ? 0.9 : 0.35);
+    const cx = x + w / 2, cy = y + h / 2, c = run ? WHITE : DIM, q = Math.min(1, h / 80);
+    if (k === 'del') {
+        cv.polyline([[cx - 26 * q, cy], [cx - 12 * q, cy - 15 * q], [cx + 24 * q, cy - 15 * q], [cx + 24 * q, cy + 15 * q], [cx - 12 * q, cy + 15 * q], [cx - 26 * q, cy]], 3, c);
+        cv.line(cx - 3 * q, cy - 6 * q, cx + 10 * q, cy + 6 * q, 3, c); cv.line(cx + 10 * q, cy - 6 * q, cx - 3 * q, cy + 6 * q, 3, c);
+    } else if (k === 'shift') cv.polyline([[cx - 14, cy + 2], [cx, cy - 13], [cx + 14, cy + 2], [cx + 7, cy + 2], [cx + 7, cy + 13], [cx - 7, cy + 13], [cx - 7, cy + 2], [cx - 14, cy + 2]], 2.5, c);
+    else if (k === ' ') cv.polyline([[cx - 40, cy - 3], [cx - 40, cy + 6], [cx + 40, cy + 6], [cx + 40, cy - 3]], 3, c);
+    else text(cv, k, cx, cy + size * 0.36, size, c, { align: 'center', bold: true, lit: true });
+    if (run) cv.target(x, y, w, h, run, name, 0, 'line');
+}
+
+/** the names: the maps or slots on the left, a keyboard on the right (names.js) */
+function drawNames(cv, G, v, act) {
+    const e = v.names, n = e.items.length;
+    L.logo(cv, v.tune.tuner);
+    L.button(cv, G, X0 + 400, 50, 150, 44, 'Done', act.namesDone, 'la_namesDone', { main: true });
+    L.rows(cv, e.items.map((a, i) => ({ k: 'la_name' + i, n: e.first + i, a: i === e.at ? e.text || ' ' : a, lit: true, run: act.namesPick(i) })), X0, 104, 550, 344, { pos: e.at, show: 1, s: v.fx.s, untold: true });
+    // the caret, after what is typed
+    const rh = 344 / n, z = Math.round((rh > 80 ? 40 : rh > 66 ? 36 : 31) * 1.1), q = { font: 'bold', literal: true }, w = Math.min(420, cv.textWidth(e.text, z, q) || 0);
+    if (v.fx.s % 1 < 0.6) cv.fillRect(X0 + 94 + w, 104 + (e.at + 0.5) * rh - z * 0.42, 3, z * 0.84, WHITE);
+    const kx = 640, kw = 920, h = 72, g = 8;
+    e.keys.forEach((row, j) => {
+        const unit = (kw - 9 * g) / 10, wide = (k) => (k === 'del' || k === 'shift' ? unit * 1.5 + g / 2 : k === ' ' ? unit * 5 + 4 * g : unit), total = row.reduce((s, k) => s + wide(k) + g, -g);
+        let x = kx + (kw - total) / 2;
+        row.forEach((k) => { key(cv, x, 104 + j * (h + g), wide(k), h, k, act.namesKey(k), 'la_key_' + k.toLowerCase(), 32, k === 'shift' && e.shift); x += wide(k) + g; });
+    });
 }
 
 /**
  * The status line, from the shared catalogues piece by piece ('Sport · holding'); the rpm guard's line as one
- * sentence with its rpm figure kept. Drawn literal: the pieces are already translated.
+ * sentence with its rpm figure kept.
  */
 const PAUSED = /^Close paused above (.+) rpm · the car has the flap$/;
 function noteText(s) {
     const m = PAUSED.exec(s);
-    if (m) return translate('Close paused above {rpm} rpm · the car has the flap').replace('{rpm}', m[1]);
-    const whole = translate(s);
-    return whole !== s ? whole : s.split(' · ').map((p) => translate(p)).join(' · ');
+    return m ? fill('Close paused above {rpm} rpm · the car has the flap', { rpm: m[1] }) : pieces(s);
 }
 
-/** OPEN · CLOSE · OEM · DRIVE MODE across the bottom; the selected one (v.selected, else v.requested) filled red. */
-function drawButtons(cv, G, t, v, act, bottom) {
-    act = act || {};
-    const modes = [
-        { k: 'OPEN', label: 'Open', run: act.open },
-        { k: 'CLOSED', label: 'Close', run: act.close },
-        { k: 'OEM', label: 'OEM', run: act.oem },
-        { k: 'DRIVE', label: 'Drive mode', run: act.drive },      // follow the driving mode (auto.js)
-    ];
-    const bw = 236, bh = 56, gap = 30, by = bottom - 56;
-    let bx = (W - (modes.length * bw + (modes.length - 1) * gap)) / 2;
-    for (const m of modes) {
-        const on = m.k === (v.selected || v.requested);
-        const busy = !!v.busy && m.k !== 'OEM';     // OEM stays pressable: it is queued, never dropped
-        const opts = on
-            ? { color: t.crit || '#ef2b2d', primary: true, key: 'la_' + m.k, busy }   // selected = red
-            : { key: 'la_' + m.k, busy };                                             // others = outline
-        G.button(cv, t, bx, by, bw, bh, m.label, m.run || (() => {}), opts);
-        bx += bw + gap;
-    }
-}
-
-/* ------------------------------------------------------- tune pages (tune.js) -- */
-
-const RED = (t) => t.crit || '#ef2b2d';
-
-/** The status line just above the buttons: what the DME said, or why nothing was sent. */
-function noteLine(cv, G, t, m, bottom) {
-    if (!m.note) return;
-    const c = m.noteType === 'warn' ? (t.warn || '#d29922') : m.noteType === 'go' ? (t.go || '#2fd27a') : t.dim;
-    cv.text(m.note, W / 2, bottom - 80, 18, c, { align: 'center', font: 'label' });
-}
-
-/** A row of equal buttons centred across the page bottom; spec = [label, run, selected]. */
-function buttonRow(cv, G, t, specs, bottom, bw, busy, keyPrefix) {
-    const bh = 56, gap = 26, by = bottom - 56;
-    let bx = (W - (specs.length * bw + (specs.length - 1) * gap)) / 2;
-    specs.forEach(([label, run, on], i) => {
-        const opts = { key: keyPrefix + i, busy: !!busy };
-        if (on) Object.assign(opts, { color: RED(t), primary: true });
-        G.button(cv, t, bx, by, bw, bh, label, run || (() => {}), opts);
-        bx += bw + gap;
-    });
-}
-
-/** Engine Map: the active map big, a bar for each map, MAP 1-4 or 1-5 (one press switches). */
-function drawMap(cv, G, t, m, act, bottom) {
-    const cy = G.TOP + (bottom - G.TOP - 96) / 2 - 20;
-    cv.text(m.map ? 'Map ' + m.map : 'Map –', W / 2, cy + 30, 112, m.map ? t.text : t.dim,
-        { align: 'center', font: 'bold', spacing: 0.3 });
-    cv.text(m.map ? (m.mapConfirmed ? 'Active map · read from the DME' : 'Selected map · accepted by the DME')
-        : 'Pick a map', W / 2, cy + 74, 18, t.dim, { align: 'center', font: 'label', spacing: 0.3 });
-    // MHD: each map's fuel and power (or the tune's name) under the bars, which then stand over their buttons
-    const info = m.info || {}, pw = info.maps ? 200 : 120, pg = info.maps ? 26 : 18, n = m.maps || 4, px0 = (W - (n * pw + (n - 1) * pg)) / 2;
-    for (let i = 0; i < n; i++) {
-        cv.roundRect(px0 + i * (pw + pg), cy + 96, pw, 8, 4, m.map === i + 1 ? RED(t) : G.withAlpha('#ffffff', 0.12));
-    }
-    const label = (s, x, y, i) => cv.text(s, x, y, 21, m.map === i + 1 ? t.text : t.dim, { align: 'center', font: 'label', literal: true });
-    (info.maps || []).forEach((p, i) => {
-        const x = px0 + i * (pw + pg) + pw / 2;
-        label(p.fuel, x, cy + 130, i); label(p.power + ' %', x, cy + 155, i);
-    });
-    if (info.name) label(info.name, W / 2, cy + 130);
-    // seen on the owner's MG1 (MHD): the DME flashes the engine light while it changes maps
-    if (m.tuner === 'mhd') {
-        cv.text('The engine light may flash while the map changes — that is normal', W / 2, cy + (info.maps ? 182 : info.name ? 160 : 134), 16,
-            t.dim, { align: 'center', font: 'label' });
-    }
-    if (m.tuner === 'mgf') {
-        cv.text('Experimental · check that the map really changed', W / 2, cy + 134, 16, t.dim, { align: 'center', font: 'label' });
-    }
-    noteLine(cv, G, t, m, bottom);
-    buttonRow(cv, G, t, Array.from({ length: n }, (_, i) => i + 1).map((k) => ['Map ' + k, act.map && act.map(k), m.map === k]),
-        bottom, 200, m.busy, 'la_map');
-    return cv;
-}
-
-/**
- * Engine Map / Burbles behind the PIN (pin.js): what to do, a dot for each digit, the message, and the keypad
- * (1-5 over 6-0 and Delete) where the kit runs the screen; elsewhere only the words (the tabs' buttons
- * aren't there either).
- */
-function drawPin(cv, G, t, p, act, bottom) {
-    const rowH = 56, rowGap = 18, padTop = bottom - 2 * rowH - rowGap;
-    const cy = G.TOP + (padTop - G.TOP) / 2 - 40;
-    cv.text(p.title, W / 2, cy, 30, t.text, { align: 'center', font: 'bold', spacing: 0.3 });
-    const r = 11, gap = 40, x0 = W / 2 - ((p.len - 1) * gap) / 2;
-    for (let i = 0; i < p.len; i++) {
-        if (i < p.digits) cv.circle(x0 + i * gap, cy + 46, r, t.text);
-        else cv.strokeRoundRect(x0 + i * gap - r, cy + 46 - r, 2 * r, 2 * r, r, 2, G.withAlpha('#ffffff', 0.4));
-    }
-    if (p.msg) cv.text(p.msg, W / 2, cy + 96, 18, p.warn ? (t.warn || '#d29922') : t.dim, { align: 'center', font: 'label' });
-    if (!cv.own) {
-        cv.text('Enter the PIN on the touchscreen', W / 2, cy + 130, 16, t.dim, { align: 'center', font: 'label' });
-        return cv;
-    }
-    const bw = 150, bg = 20, busy = p.wait > 0;
-    const row = (keys, y) => {
-        let bx = (W - (keys.length * bw + (keys.length - 1) * bg)) / 2;
-        keys.forEach((k) => {
-            const del = k === 'del';
-            G.button(cv, t, bx, y, bw, rowH, del ? 'Delete' : String(k), del ? act.pinBack : act.pinDigit && act.pinDigit(k),
-                { key: 'la_pin_' + k, busy: busy && !del });
-            bx += bw + bg;
-        });
-    };
-    row([1, 2, 3, 4, 5], padTop);
-    row([6, 7, 8, 9, 0, 'del'], padTop + rowH + rowGap);
-    return cv;
-}
-
-/** Max Cooling: a fan that lights up when on, ON / OFF. */
-function drawCooling(cv, G, t, m, act, bottom) {
-    const on = m.cooling === 'ON';
-    const ice = t.accent2 || '#81c4ff';
-    const r = Math.min(104, (bottom - G.TOP - 200) / 2);
-    drawFan(cv, G, t, W / 2, G.TOP + 24 + r + 10, r, on ? ice : G.withAlpha('#ffffff', 0.35));
-    cv.text(G.nameCase(m.cooling || 'OFF'), W / 2, bottom - 112, 48, on ? ice : t.text, { align: 'center', font: 'bold', spacing: 0.3 });
-    // ON needs the engine running (tune.js MIN_COOLING_RPM); shown under the fan
-    const rpmText = m.rpm == null ? 'Engine speed unknown' : m.rpm > (m.minCoolingRpm || 500)
-        ? 'Engine running · ' + Math.round(m.rpm) + ' rpm' : 'Engine off · needs over ' + (m.minCoolingRpm || 500) + ' rpm';
-    cv.text(rpmText, W / 2, bottom - 152, 16, t.dim, { align: 'center', font: 'label' });
-    noteLine(cv, G, t, m, bottom);
-    buttonRow(cv, G, t, [['On', act.cooling && act.cooling(true), on],
-        ['Off', act.cooling && act.cooling(false), m.cooling === 'OFF']], bottom, 236, m.busy, 'la_cool');
-    return cv;
-}
-
-/** Burbles: the DME's state and the picked aggression; -/+ pick, Apply sends, Off disables. */
-function drawBurbles(cv, G, t, m, act, bottom) {
-    const cy = G.TOP + (bottom - G.TOP - 96) / 2 - 20;
-    const agg = typeof m.targetAgg === 'number' ? m.targetAgg : 0;
-    cv.text(agg.toFixed(1), W / 2, cy + 30, 112, t.text, { align: 'center', font: 'bold', spacing: 0.3 });
-    cv.text('Aggression 0.0 – 12.0', W / 2, cy + 74, 18, t.dim, { align: 'center', font: 'label', spacing: 0.3 });
-    const state = m.burbles === null || m.burbles === undefined ? 'unknown'
-        : m.burbles === 'off' ? 'off' : m.burbles === 'custom' ? 'custom value' : m.burbles;
-    cv.text('Now on the DME: ' + state, W / 2, cy + 104, 18, t.dim, { align: 'center', font: 'label' });
-    noteLine(cv, G, t, m, bottom);
-    buttonRow(cv, G, t, [['–', act.aggDown, false], ['+', act.aggUp, false],
-        ['Apply', act.burblesApply, false], ['Off', act.burblesOff, m.burbles === 'off']],
-        bottom, 200, m.busy, 'la_burb');
-    return cv;
-}
-
-/** Active Sound (ASD): the interior engine sound on / off; the DME does not report its state. */
-function drawAsd(cv, G, t, m, act, bottom) {
-    const cy = G.TOP + (bottom - G.TOP - 96) / 2 - 20;
-    const word = m.asd === true ? 'ON' : m.asd === false ? 'OFF' : '–';
-    cv.text(G.nameCase(word), W / 2, cy + 30, 112, m.asd == null ? t.dim : t.text, { align: 'center', font: 'bold', spacing: 0.3 });
-    cv.text('Active Sound Design · the last setting the DME accepted', W / 2, cy + 74, 18, t.dim,
-        { align: 'center', font: 'label', spacing: 0.3 });
-    noteLine(cv, G, t, m, bottom);
-    buttonRow(cv, G, t, [['On', act.asd && act.asd(true), m.asd === true],
-        ['Off', act.asd && act.asd(false), m.asd === false]], bottom, 236, m.busy, 'la_asd');
-    return cv;
-}
-
-/** xDrive (experimental, xdrive.js): the mode the transfer case / DSC reports, the conditions it wants, the button(s). */
-function drawXDrive(cv, G, t, x, act, bottom) {
-    const cy = G.TOP + 30;
-    const word = x.mode === 'AWD' ? 'AWD' : x.mode === 'RWD' ? 'RWD' : x.mode === 'REQUESTED' ? 'RWD REQUESTED' : '–';
-    const col = x.mode === 'RWD' ? RED(t) : x.mode === 'AWD' ? t.text : x.mode === 'REQUESTED' ? (t.warn || '#d29922') : t.dim;
-    cv.text(G.nameCase(word), W / 2, cy + 64, x.mode === 'REQUESTED' ? 64 : 96, col, { align: 'center', font: 'bold', spacing: 0.3 });
-    const from = x.modeFrom === 'lmv' ? 'read from the transfer case' : 'read from the DSC';
-    const back = x.onAvailable ? 'xDrive on brings it back' : 'back after an ignition cycle';
-    const sub = x.mode === 'AWD' ? 'xDrive active · ' + from
-        : x.mode === 'RWD' ? 'xDrive off · ' + from + ' · ' + back
-        : x.mode === 'REQUESTED' ? (x.path === 'vip' ? 'Accepted by the VIP · the front-axle torque shows the effect'
-            : 'Start the engine without switching the ignition off')
-        : x.supported === false ? 'This DSC does not offer LMV_FUNKTION'
-        : x.path === 'vip' ? 'Sent through the VIP · the front-axle torque shows the effect'
-        : 'The transfer case reports the mode once read';
-    cv.text(sub, W / 2, cy + 100, 18, t.dim, { align: 'center', font: 'label', spacing: 0.3 });
-
-    // the conditions the DSC wants: green = seen, red = not met, grey = the head unit cannot tell
-    const checks = x.checks || [];
-    const cw = 230, cx0 = (W - checks.length * cw) / 2, ry = cy + 150;
-    checks.forEach((c, i) => {
-        const dot = c.ok === true ? (t.go || '#2fd27a') : c.ok === false ? RED(t) : G.withAlpha('#ffffff', 0.35);
-        const x0 = cx0 + i * cw + 20;
-        cv.circle(x0 + 7, ry - 6, 7, dot);
-        cv.text(c.label, x0 + 22, ry, 17, c.ok === false ? t.text : t.dim, { font: 'label' });
-    });
-    const dsc = (x.index ? (x.unit || 'DSC') + ' ' + x.index + (x.tested ? ' · tested variant' : ' · untested variant') : 'DSC variant unknown')
-        + (x.path === 'vip' ? ' · via VIP ' + x.vipIndex : '');
-    const lmv = x.lmvIndex ? ' · transfer case ' + (x.lmvName ? x.lmvName + ' (' + x.lmvIndex + ')' : x.lmvIndex) : '';
-    cv.text('Experimental · ' + dsc + lmv + (x.onAvailable ? ' · xDrive on restores it, or an ignition cycle' : ' · xDrive returns when the ignition is switched off'), W / 2, ry + 40, 16,
-        x.index && !x.tested ? (t.warn || '#d29922') : t.dim, { align: 'center', font: 'label' });
-    // front-axle torque from the transfer case (LMV): 0 Nm while driving = xDrive is off
-    const nm = (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' Nm';
-    const tq = x.torqueOk === false ? 'Front axle torque · the transfer case does not report it'
-        : x.torque ? 'Front axle · requested ' + nm(x.torque.requested) + ' · actual ' + nm(x.torque.actual)
-            + (x.peakRequested != null ? ' · peak requested while moving ' + nm(x.peakRequested) : '')
-        : x.supported === true ? 'Front axle torque shows with the engine running' : null;
-    if (tq) cv.text(tq, W / 2, ry + 76, 18, x.torque ? t.text : t.dim, { align: 'center', font: 'label' });
-    // the steering-wheel key (cancel_hold.js), when its setting is on
-    if (x.wheel && x.wheel.mode !== 'off') cv.text(x.wheel.text, W / 2, ry + 108, 17, x.wheel.mode === 'learn' ? (t.warn || '#d29922') : t.dim, { align: 'center', font: 'label' });
-    noteLine(cv, G, t, x, bottom);
-    const offBtn = [x.confirmWhat === 'off' ? 'Confirm xDrive off' : 'xDrive off', act.xdriveOff, x.confirmWhat === 'off'];
-    // "xDrive on" only on the DSC variants where 2E DB E1 01 was measured to work (xdrive.js ON_INDEX)
-    if (x.onAvailable) {
-        buttonRow(cv, G, t, [offBtn, [x.confirmWhat === 'on' ? 'Confirm xDrive on' : 'xDrive on', act.xdriveOn, x.confirmWhat === 'on']],
-            bottom, 300, x.busy, 'la_xd');
-    } else buttonRow(cv, G, t, [offBtn], bottom, 360, x.busy, 'la_xd');
-    return cv;
-}
-
-/**
- * xDrive live (read only, xdrive_live.js): the car from above with the split between its axles and each wheel's slip,
- * and the readings beside it. Slip within 3 % is shown plain, up to 8 % amber, above that red.
- */
-function drawXDriveLive(cv, G, t, x, xd, bottom) {
-    const pct = (v, d) => (G.isNum(v) ? (v > 0 && d ? '+' : '') + v.toFixed(d || 0) + ' %' : '--');
-    const slipCol = (v) => (!G.isNum(v) ? t.dim : Math.abs(v) > 8 ? RED(t) : Math.abs(v) > 3 ? (t.warn || '#d29922') : t.text);
-    // the car from above, front up
-    const top = G.TOP + 30, h = Math.max(300, bottom - top - 40), cx = 420, bw = 170;
-    cv.strokeRoundRect(cx - bw / 2, top, bw, h, 60, 3, G.withAlpha('#ffffff', 0.35));
-    const wy = [top + h * 0.2, top + h * 0.8], ww = 34, wh = 74;
-    [['FL', -1, 0], ['FR', 1, 0], ['RL', -1, 1], ['RR', 1, 1]].forEach(([k, side, axle]) => {
-        const slip = x.wheels ? x.wheels[k] : null, col = slipCol(slip);
-        const wx = cx + side * (bw / 2 + 8) - (side < 0 ? ww : 0);
-        cv.roundRect(wx, wy[axle] - wh / 2, ww, wh, 8, G.withAlpha(col, 0.55));
-        cv.text(pct(slip, 1), side < 0 ? wx - 14 : wx + ww + 14, wy[axle] + 8, 24, col, { align: side < 0 ? 'right' : 'left', font: 'bold' });
-    });
-    // the split: a bar along the car, front share lit from the top
-    const rear = G.isNum(x.rear) ? x.rear : null, front = rear === null ? null : 100 - rear;
-    const by = wy[0] + 10, bh = wy[1] - wy[0] - 20;
-    cv.roundRect(cx - 14, by, 28, bh, 10, t.track || G.withAlpha('#ffffff', 0.1));
-    if (front !== null) {
-        cv.roundRect(cx - 14, by, 28, Math.max(10, bh * front / 100), 10, t.accent2 || '#81c4ff');
-        cv.roundRect(cx - 14, by + bh * front / 100, 28, Math.max(10, bh * rear / 100), 10, RED(t));
-    }
-    cv.text(front === null ? '--' : Math.round(front) + ' %', cx, top - 4, 22, front === null ? t.dim : t.text, { align: 'center', font: 'bold' });
-    cv.text(rear === null ? '--' : Math.round(rear) + ' %', cx, top + h + 28, 22, rear === null ? t.dim : t.text, { align: 'center', font: 'bold' });
-
-    // the readings
-    const nm = xd && xd.torque ? xd.torque.actual.toFixed(0) + ' Nm' : '--';
-    const rows = [
-        ['Front / rear', front === null ? '--' : Math.round(front) + ' / ' + Math.round(rear) + ' %'],
-        ['Front axle torque', nm],
-        ['Front axle against rear', pct(x.axle, 1)],
-        ['Steering wheel', G.isNum(x.steer) ? Math.round(x.steer) + '°' : '--'],
-        ['Yaw rate', G.isNum(x.yaw) ? x.yaw.toFixed(1) + ' °/s' : '--'],
-        ['Lateral', G.isNum(x.gLat) ? x.gLat.toFixed(2) + ' g' : '--'],
-        ['Longitudinal', G.isNum(x.gLong) ? x.gLong.toFixed(2) + ' g' : '--'],
-    ];
-    const step = Math.max(44, Math.min(60, (bottom - G.TOP - 80) / rows.length));
-    rows.forEach(([label, value], i) => {
-        const y = G.TOP + 56 + i * step;
-        cv.text(label, 820, y, 20, t.dim, { font: 'bold', spacing: 0.3 });
-        cv.text(value, 1520, y, 28, value === '--' ? t.dim : t.text, { font: 'bold', align: 'right' });
-    });
-    cv.text('Read only · wheel slip compared between the wheels, above 5 km/h' + (xd && xd.torque ? '' : ' · front axle torque with the xDrive tab\'s setting'),
-        820, bottom - 16, 16, t.dim, { font: 'label' });
-    return cv;
-}
-
-/** A radiator fan seen face-on: shroud ring, six swept blades, hub (circles + lines only). */
-function drawFan(cv, G, t, cx, cy, r, col) {
-    cv.circle(cx, cy, r + 10, G.withAlpha('#ffffff', 0.10));
-    cv.circle(cx, cy, r + 4, t.bg);
-    cv.circle(cx, cy, r, G.withAlpha(col, 0.08));
-    for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3 + 0.3, a2 = a + 0.35;
-        const mx = cx + Math.cos(a) * r * 0.55, my = cy + Math.sin(a) * r * 0.55;
-        cv.line(cx + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2, mx, my, 16, col);
-        cv.line(mx, my, cx + Math.cos(a2) * r * 0.88, cy + Math.sin(a2) * r * 0.88, 12, col);
-    }
-    cv.circle(cx, cy, r * 0.2, '#1a1e24');
-    cv.circle(cx, cy, r * 0.1, col);
-}
-
-/**
- * The silencer, cut out (the panel shows through), centred in x, y, w, h; the flap's butterfly in the RIGHT tailpipe,
- * smoke out of the left one always and out of the right one as far as the flap is open.
- * v.angle: 0 = shut .. 1 = open (eased in main.js).
- */
-function drawMuffler(cv, G, t, x, y, w, h, v) {
-    const open = v.angle == null ? (v.confirmed === 'OPEN' ? 1 : 0) : Math.max(0, Math.min(1, v.angle));
-    // the picture: a cached layer (drawn once into a texture, one blit a frame), at its own size
-    const ix = Math.round(x + (w - IMG.LW) / 2), iy = Math.round(y + Math.max(0, (h - IMG.LH) / 2));
-    const pic = G.layer('live_adjustments_muffler', IMG.LW, IMG.LH, (c) => IMG.draw(c), cv.textScale);
-    // the software renderer would play the layer's shaded triangles in flat colours: it gets the picture as pixels
-    // instead (made the first time it asks; the GPU never reads pic.soft)
-    if (pic && !pic.mufflerSoft) {
-        let px = null;
-        Object.defineProperty(pic, 'soft', {
-            configurable: true, enumerable: true,
-            get() { if (!px) px = IMG.soft(new Canvas(pic.w, pic.h)); return px; },
-            set(s) { px = s; },
-        });
-        pic.mufflerSoft = true;
-    }
-    cv.blit(pic, ix, iy);
-    const L = IMG.BORES.left, R = IMG.BORES.right;
-    const rx = ix + R.c[0], ry = iy + R.c[1], lx = ix + L.c[0], ly = iy + L.c[1];
-    flapPlate(cv, G, rx, ry, R.a, R.b, R.rot, open);
-    const ts = Date.now() / 1000;
-    smoke(cv, G, lx, ly, -1, 1, ts, 0.0);
-    smoke(cv, G, rx, ry, 1, open, ts, 0.37);
-}
-
-/** The butterfly in an elliptic bore (centre cx, cy; semi-axes a along, b across; tilt rot deg): shut it fills the
- * bore, opening it turns about the shaft across the bore and narrows to a sliver. Convex quads only (GPU-safe). */
-function flapPlate(cv, G, cx, cy, a, b, rot, open) {
-    const ws = Math.max(0.07, Math.cos(open * Math.PI / 2));
-    const cr = Math.cos(rot * Math.PI / 180), sr = Math.sin(rot * Math.PI / 180);
-    const P = (u, w) => [cx + u * cr - w * sr, cy + u * sr + w * cr];
-    const N = 24, ea = a * 0.94 * ws, eb = b * 0.94;
-    // the wedges overlap by half a step: no seam where two meet (software draws each edge soft)
-    const ell = (sa, sb, ox, oy, col) => {
-        for (let i = 0; i < N; i++) {
-            const t0 = i * 2 * Math.PI / N, t1 = t0 + 1.5 * Math.PI / N, t2 = t0 + 3 * Math.PI / N;
-            cv.quad([P(ox, oy), P(ox + Math.cos(t0) * sa, oy + Math.sin(t0) * sb), P(ox + Math.cos(t1) * sa, oy + Math.sin(t1) * sb),
-                P(ox + Math.cos(t2) * sa, oy + Math.sin(t2) * sb)], col);
-        }
-    };
-    ell(ea, eb, 0, 0, '#8e959e');                                         // the plate
-    ell(ea * 0.55, eb * 0.45, -ea * 0.18, -eb * 0.32, '#a7acb3');            // sheen (the plate + 22 % white, opaque)
-    const s0 = P(0, -b * 0.97), s1 = P(0, b * 0.97);
-    cv.line(s0[0], s0[1], s1[0], s1[1], 2.5, G.withAlpha('#20242b', 0.9));           // the shaft
-    const c0 = P(0, 0);
-    cv.circle(c0[0], c0[1], 3.2, '#1a1e24');
-}
-
-/** Exhaust smoke out of a tailpipe at ox, oy: puffs that drift outward (dir -1 left / 1 right), rise, grow and fade.
- * amt 0..1 = how much; a function of the time only, so every frame of the loop moves it on. */
-function smoke(cv, G, ox, oy, dir, amt, ts, seed) {
-    if (amt < 0.04) return;
-    const N = 10, period = 2.4;
-    for (let i = 0; i < N; i++) {
-        const p = ((ts / period + i / N + seed) % 1 + 1) % 1;
-        const x = ox + dir * (24 + p * 150) + Math.sin(ts * 1.7 + i * 1.3) * 7 * p;
-        const y = oy + (p * 18 - p * p * 95);
-        const r = 7 + p * 40;
-        const al = amt * 0.42 * (1 - p) * Math.min(1, p * 5);
-        if (al < 0.004) continue;
-        cv.circle(x, y, r, G.withAlpha('#d8dce2', al * 0.45));
-        cv.circle(x - r * 0.12, y - r * 0.1, r * 0.66, G.withAlpha('#e6e9ee', al * 0.55));
-        cv.circle(x - r * 0.18, y - r * 0.16, r * 0.36, G.withAlpha('#f2f4f7', al * 0.6));
-    }
-}
-
-module.exports = { draw, noteText, W, H };
+module.exports = { draw, choices, noteText, W, H };

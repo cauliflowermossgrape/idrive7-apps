@@ -74,7 +74,7 @@ async function setup(kind, tuner, available, rpm) {
     await tune.start(d.link);
     return { tune, d, ctx, engine };
 }
-const NONE = { map: false, cooling: false, burbles: false, asd: false };
+const NONE = { map: false, cooling: false, burbles: false, asd: false, valet: false };
 
 // A DSC (0x29) that behaves as on ezl0l's G22: DBE1 reads 0 with the engine off, the write is
 // accepted only with the engine off, and the value holds until the ignition is cycled.
@@ -831,7 +831,7 @@ async function xdriveChecks() {
     assert.deepStrictEqual(s.d.calls.slice(0, 2), ['22 f1 01', MAP_READ]);
     assert.strictEqual(s.tune.map, 1);
     assert.strictEqual(s.tune.mapConfirmed, true);
-    assert.deepStrictEqual(s.tune.features(), { map: true, cooling: true, burbles: false, asd: false });
+    assert.deepStrictEqual(s.tune.features(), { map: true, cooling: true, burbles: false, asd: false, valet: false });
     await s.tune.setMap(2);
     assert.strictEqual(s.d.calls[s.d.calls.length - 1], '2f 01 01');               // map N = N - 1
     assert.strictEqual(s.tune.map, 2);
@@ -933,7 +933,7 @@ async function xdriveChecks() {
 
     // BM3: map and burbles written to memory and confirmed by read-back; ASD; no cooling.
     s = await setup('bm3', 'bm3');
-    assert.deepStrictEqual(s.tune.features(), { map: true, cooling: false, burbles: true, asd: true });
+    assert.deepStrictEqual(s.tune.features(), { map: true, cooling: false, burbles: true, asd: true, valet: false });
     assert.strictEqual(s.tune.map, 2);
     assert.strictEqual(s.tune.mapConfirmed, true);
     await s.tune.setMap(4);
@@ -965,7 +965,7 @@ async function xdriveChecks() {
         };
         const took = { ok: true, sid: 0x6E, data: [0x69, 0x45] }, no = (nrc) => ({ ok: false, nrc, reason: 'x' });
         const g = await mgf();
-        assert.deepStrictEqual(g.features(), Object.assign({}, NONE, { map: true }));
+        assert.deepStrictEqual(g.features(), Object.assign({}, NONE, { map: true, burbles: true, cooling: true, valet: true }));
         assert.strictEqual(g.view().maps, 5);
         replies.push(no(0x21), took);
         await g.setMap(3);
@@ -979,6 +979,18 @@ async function xdriveChecks() {
         sent.length = 0;
         await g.setMap(6);
         assert.deepStrictEqual(sent, [], 'MG Flasher: sent out of range');
+        // the burble slot, Max Cooling and valet: each its own id with the sum; shown only once the DME took it
+        replies.length = 0; replies.push(took);
+        await g.setSlot(5); await g.setCooling(false); await g.setValet(true); await g.setValet(false);
+        assert.deepStrictEqual(sent, [[0x2E, 0x69, 0x46, 5, 0xB4, 0xF4], [0x2E, 0x69, 0x47, 0, 0xB0, 0xF4], [0x2E, 0x69, 0x4A, 1, 0xB4, 0xF4], [0x2E, 0x69, 0x4A, 0, 0xB3, 0xF4]]);
+        assert.deepStrictEqual([g.view().slot, g.view().cooling, g.view().valet], [5, 'OFF', false]);
+        replies.length = 0; replies.push(no(0x31));
+        await g.setSlot(2); await g.setValet(true);
+        assert.deepStrictEqual([g.view().slot, g.view().valet], [null, null], 'MG Flasher: shown though not taken');
+        sent.length = 0;
+        await g.setSlot(6); await g.setSlot(-1);
+        await g.applyBurbles(false);
+        assert.deepStrictEqual(sent, []);
     }
 
     // never one bank only: map and burbles go out only when the engine certainly has one engine unit, on every tune
@@ -1007,6 +1019,10 @@ async function xdriveChecks() {
                 await m.tune.setMap(2);
                 assert(re.test(m.tune.note), tuner + ' ' + name + ': ' + m.tune.note); assert.strictEqual(m.tune.noteType, 'warn');
                 if (tuner === 'bm3') { await m.tune.applyBurbles(false); assert(re.test(m.tune.note)); await m.tune.applyBurbles(true); }
+                if (tuner === 'mgf') {
+                    m.tune.rpm = () => 900;
+                    for (const go of [() => m.tune.setSlot(2), () => m.tune.setCooling(true), () => m.tune.setValet(true)]) { m.tune.note = ''; await go(); assert(re.test(m.tune.note), name + ': ' + m.tune.note); }
+                }
                 assert(!m.d.calls.some((c) => WRITES.test(c)), tuner + ' ' + name + ': written all the same');
             }
         }

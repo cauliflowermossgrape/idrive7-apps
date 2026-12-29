@@ -3,7 +3,7 @@
 // Engine Config's Exhaust Flap tab (apps/live_adjustments) without an SDK, build or car:
 //   auto.js     Drive mode, hold, the Close rpm guard and the no-rpm fail-safe against a fake controller;
 //   controller  Open / Close / OEM against a fake DME through the real diagnostic link (diaglink.js, kit diag);
-//   picture     the silencer layer (GPU ops) and its software pixels; the tab drawn in every state;
+//   screen      the tab drawn in every state on the recorder and in software;
 //   languages   the status line and the menus from the shared catalogues (kit/runtime/locales), glyphs in the atlas;
 //   app.json    the existing settings kept (names, defaults, Disarmed), the new ones after the arm switch.
 //   node kit/tools/test_live_adjustments_exhaust.js
@@ -24,12 +24,11 @@ Module._load = function (req, parent, isMain) {                 // the app's ./k
 
 const { AutoFlap, flapFor, modeName } = require(path.join(APP, 'auto'));
 const { Controller } = require(path.join(APP, 'controller'));
-const IMG = require(path.join(APP, 'muffler_img'));
 const UI = require(path.join(APP, 'ui'));
 const G = require(path.join(KIT, 'gauges'));
 const { theme } = require(path.join(KIT, 'themes'));
 const { Canvas } = require(path.join(KIT, 'canvas'));
-const { Recorder, OP, makeLayer, play } = require(path.join(KIT, 'record'));
+const { Recorder, play } = require(path.join(KIT, 'record'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { info() {}, warn() {}, error() {} };
@@ -471,27 +470,6 @@ async function mhdTests() {
 /* ------------------------------------------------------------------------------- picture + screen -- */
 
 async function pictureTests() {
-    await t('picture: one layer of shaded triangles and flat cells, within the renderer limits', async () => {
-        const L = makeLayer(IMG.LW, IMG.LH, (c) => IMG.draw(c), 1.164);
-        const u = L.words;
-        assert.strictEqual(u[0], OP.TRIS, 'starts with one TRIS op');
-        assert.ok(u[1] > 0 && u[1] <= 100000, 'triangles ' + u[1]);
-        assert.ok(u.length * 4 < 1024 * 1024, 'upload ' + (u.length * 4) + ' bytes');
-    });
-    await t('picture: software pixels opaque on the silencer, clear around it', async () => {
-        const c = IMG.soft(new Canvas(IMG.LW, IMG.LH));
-        const a = (x, y) => c.d[(y * c.w + x) * 4 + 3];
-        assert.ok(a(500, 140) >= 240, 'silencer body ' + a(500, 140));
-        assert.strictEqual(a(2, 2), 0, 'top-left corner');
-        assert.strictEqual(a(500, IMG.LH - 3), 0, 'under the silencer');
-        assert.ok(c.d[(140 * c.w + 500) * 4] > 60, 'the body is not black');
-    });
-    await t('picture: the tailpipe openings inside the picture, the right one carries the flap', async () => {
-        for (const b of [IMG.BORES.left, IMG.BORES.right]) {
-            assert.ok(b.c[0] - b.a > 0 && b.c[0] + b.a < IMG.LW && b.c[1] - b.b > 0 && b.c[1] + b.b < IMG.LH);
-        }
-        assert.ok(IMG.BORES.right.c[0] > IMG.BORES.left.c[0]);
-    });
     await t('Exhaust Flap tab: drawn in every state on a recorder and a software canvas', async () => {
         const th = theme('m_tricolour');
         const H2 = 200;                                    // a row through the silencer
@@ -524,11 +502,11 @@ const glyphs = (f) => new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(R
 /** ui.js as a fixed-language build loads it (build.py --language: kit/locale.json is that language's catalogue). */
 function uiIn(lang) {
     const loc = path.join(KIT, 'locale.json'), strings = lang === 'en' ? {} : JSON.parse(fs.readFileSync(path.join(KIT, 'locales', lang + '.json'), 'utf8'));
-    [loc, path.join(KIT, 'i18n.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
+    [loc, path.join(KIT, 'i18n.js'), path.join(APP, 'look.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
     require.cache[loc] = { id: loc, filename: loc, loaded: true, exports: { language: lang, strings } };
     const ui = require(path.join(APP, 'ui'));
     const { t: tr } = require(path.join(KIT, 'i18n'));
-    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(APP, 'ui.js')];
+    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(APP, 'look.js')]; delete require.cache[path.join(APP, 'ui.js')];
     return { ui, tr, strings };
 }
 
@@ -546,8 +524,8 @@ async function languageTests() {
             const paused = ui.noteText('Close paused above 4,500 rpm · the car has the flap');
             assert.ok(paused.indexOf('4,500') >= 0 && !/paused/.test(paused), paused);
             out.push(paused);
-            const button = tr('DRIVE MODE');                     // a button upper-cases its label
-            assert.notStrictEqual(button, 'DRIVE MODE');
+            const button = tr('Drive mode');
+            assert.notStrictEqual(button, 'Drive mode');
             out.push(button);
             const atlas = glyphs(ATLAS[lang]);
             const missing = [...new Set(out.join(''))].filter((c) => c.charCodeAt(0) > 127 && !atlas.has(c.charCodeAt(0)) && !label.has(c.charCodeAt(0)));
@@ -578,7 +556,7 @@ async function specTests() {
     const S = {};
     spec.settings.forEach((s) => { S[s.key] = s; });
     await t('app.json: Engine Config\'s settings kept (names, defaults, Disarmed), Hold and the Close limit after the arm switch', async () => {
-        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['arm', 'hold', 'openAtStart', 'closeLimit', 'tuner', 'mapPin', 'mapPinCode', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'theme', 'layout', 'renderer', 'demo']);
+        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['tuner', 'arm', 'hold', 'openAtStart', 'closeLimit', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'mapPin', 'carColour', 'carAnim', 'theme', 'layout', 'renderer', 'demo', 'mapNames', 'logValues', 'mapPinCode']);
         assert.deepStrictEqual([S.arm.label, S.arm.default, S.tuner.default, S.xdrive.default, S.xdriveWheel.default], ['Exhaust Flap', 'off', 'off', 'off', 'off']);
         assert.deepStrictEqual([S.hold.default, S.closeLimit.default], ['on', '4000']);
         assert.ok(spec.autostart === true && S.openAtStart.default === 'off', 'started with the car, Open after every start off');

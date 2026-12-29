@@ -71,6 +71,7 @@ const STD = require('./std');
 const USEFUL = require('./useful');
 const UNITS = require('./units');
 const SIG = require('./signals');
+const { Watches } = require('./watches');
 const SCR = require('./screens');
 const TRIPS = require('./trips');
 const DEMO = require('./demo');
@@ -129,8 +130,30 @@ function catalog(sgbd) {
     return c;
 }
 
-mgu.run({
-    async start(ctx) {
+/**
+ * Started with the car (app.json "autostart"), so the trip computer counts every drive without the app opened. With the
+ * trip computer off: idle, nothing watched or asked, until the page is first shown or the trip computer is switched on.
+ */
+async function lazyStart(ctx) {
+    const { ui, settings, log } = ctx;
+    const atBoot = ctx.app && String(ctx.app.startReason) === 'AUTOSTART', wanted = () => settings.get('trips') !== false;
+    if (!atBoot || wanted() || (ui.isVisible && ui.isVisible('MAIN'))) return runLiveData(ctx);
+    log.info('started with the car, trip computer off: idle until opened');
+    let done = false;
+    const go = (why) => {
+        if (done) return;
+        done = true;
+        log.info('starting now (' + why + ')');
+        runLiveData(ctx).catch((e) => log.error('start: ' + (e && e.stack || e)));
+    };
+    if (ui.onVisible) ui.onVisible((name, on) => { if (name === 'MAIN' && on) go('opened'); });
+    settings.onChange(() => { if (wanted()) go('trip computer on'); });
+}
+
+mgu.run({ start: lazyStart });
+
+async function runLiveData(ctx) {
+    {
         const { ui, settings, log } = ctx;
         const link = new ReadOnlyDiag(ctx.signals, log);
         link.init().catch((e) => log.warn('diagnostic link: ' + e));
@@ -537,38 +560,25 @@ mgu.run({
             if (f === 'statusInjectionVolume') (demo ? demoFlow : flow).feed(v.injectionVolumeFuelEngine, t);
             sigVer++;
         }
-        // The interfaces with a field of the trip computer or the fuel scaling (TRIP_IDS and the injection counter) are
-        // watched whole whenever signals are wanted, the screen hidden too: letting go of one interface's other
-        // fields would end its subscription for the trip computer as well. The other interfaces (steering, wheel
-        // speeds, tyres ...) only while a page or the widget shows signals, let go EXTRA_KEEP_MS after they are gone.
+        // In the background only the fields of the trip computer and the fuel scaling (TRIP_IDS and the injection counter)
+        // are watched, so the car wakes the app for nothing else (watches.js); every field while a page or the widget
+        // shows signals, let go EXTRA_KEEP_MS after they are gone.
         const TRIP_IDS = ['speed', 'running', 'odo', 'tank'], EXTRA_KEEP_MS = 60000;
-        const tripFields = {};
-        TRIP_IDS.forEach((id) => SIG.sourcesOf(SIG.ITEMS[id]).forEach((x) => { tripFields[x.i + ' ' + x.f] = true; }));
-        tripFields['de.bmw.infotainment.vehicle.CDS2 statusInjectionVolume'] = true;
-        const tripIfaces = {};
-        Object.keys(tripFields).forEach((k) => { tripIfaces[k.split(' ')[0]] = true; });
-        const isTrip = (k) => !!tripIfaces[k.split(' ')[0]];
-        let sigExtra = null, extraHiddenT = 0;
-        function sigWatch(all, pick, into) {
-            return Promise.all(Object.keys(all).map((i) => {
-                const h = {};
-                all[i].filter((f) => pick(i + ' ' + f)).forEach((f) => { h[f] = (v) => sigFeed(i, f, v, false); });
-                if (!Object.keys(h).length) return null;
-                return ctx.signals.watch(i, '1', h, log, SIG.POLL[i] ? { pollMs: SIG.POLL[i] } : undefined).then((x) => {
-                    // let go while this watch was still being set up: it goes too
-                    if (into.gone) Promise.resolve(x.shutdown && x.shutdown()).catch(() => {});
-                    else into.push(x);
-                    return x;
-                });
-            }).filter(Boolean));
-        }
+        const UNITS_IFACE = 'de.bmw.infotainment.vehicle.Vehicle', INJECTION = 'de.bmw.infotainment.vehicle.CDS2';
+        const tripFields = { [INJECTION]: ['statusInjectionVolume'] };
+        TRIP_IDS.forEach((id) => SIG.sourcesOf(SIG.ITEMS[id]).forEach((x) => { const l = tripFields[x.i] || (tripFields[x.i] = []); if (l.indexOf(x.f) < 0) l.push(x.f); }));
+        const isTrip = (k) => { const [i, f] = k.split(' '); return (tripFields[i] || []).indexOf(f) >= 0; };
+        const watches = new Watches({ signals: ctx.signals, log, feed: (i, f, v) => sigFeed(i, f, v, false), poll: SIG.POLL });
+        let sigFull = false, sigHiddenT = 0;
         function sigStart(full) {
             if (!native()) return;
-            const fields = SIG.fields();
             if (!sigSubs) {
-                sigSubs = [];
-                log.info('car signals: subscribing the trip computer\'s fields');
-                sigWatch(fields, isTrip, sigSubs).then(() => ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
+                sigSubs = true;
+                sigFull = !!full;
+                watches.need(full ? SIG.fields() : tripFields);
+                log.info('car signals: subscribing ' + (full ? 'the shown ones' : 'the trip computer\'s fields'));
+                let units = null;
+                watches.ready().then(() => ctx.signals.watch(UNITS_IFACE, '1', {
                     // the car's pressure unit: boost and tyre pressures come in it
                     statusNewCurrentUnitsStatusExt: (v) => {
                         const p = SIG.pressUnitOf(v && v.unitOfMeasurementAirPressure);
@@ -576,28 +586,26 @@ mgu.run({
                         SIG.units.press = p;
                         log.info('car units: pressure ' + (p || '?'));
                     },
-                }, log)).then((x) => { sigSubs.push(x); log.info('car signals: ' + sigSubs.map((y) => SIG.short(y.iface) + (y.error ? ' (error: ' + y.error + ')' : '')).join(' ')); });
+                }, log)).then((x) => { units = x; log.info('car signals: ' + watches.list().concat(x).map((y) => SIG.short(y.iface) + (y.error ? ' (error: ' + y.error + ')' : '')).join(' ')); });
                 setTimeout(() => {
-                    const names = (on) => sigSubs.concat(sigExtra || []).filter((y) => !!y.available === on).map((y) => SIG.short(y.iface)).join(' ') || 'none';
+                    const names = (on) => watches.list().concat(units || []).filter((y) => !!y.available === on).map((y) => SIG.short(y.iface)).join(' ') || 'none';
                     log.info('car signals after 15 s: offered ' + names(true) + '; not offered ' + names(false));
                 }, 15000);
+                return;
             }
             if (full) {
-                extraHiddenT = 0;
-                if (!sigExtra) {
-                    sigExtra = [];
-                    log.info('car signals: subscribing the shown ones too');
-                    sigWatch(fields, (k) => !isTrip(k), sigExtra);
-                }
-            } else if (sigExtra) {
-                if (!extraHiddenT) extraHiddenT = Date.now();
-                else if (Date.now() - extraHiddenT > EXTRA_KEEP_MS) {
-                    const gone = sigExtra;
-                    sigExtra = null; extraHiddenT = 0;
-                    gone.gone = true;
-                    gone.forEach((y) => Promise.resolve(y.shutdown && y.shutdown()).catch(() => {}));
+                sigHiddenT = 0;
+                if (sigFull) return;
+                sigFull = true;
+                log.info('car signals: subscribing the shown ones too');
+                watches.need(SIG.fields());
+            } else if (sigFull) {
+                if (!sigHiddenT) sigHiddenT = Date.now();
+                else if (Date.now() - sigHiddenT > EXTRA_KEEP_MS) {
+                    sigFull = false; sigHiddenT = 0;
+                    watches.need(tripFields);
                     // their last values are old once let go: none shown until new ones come
-                    Object.keys(sigLast).forEach((k) => { if (!isTrip(k) && k.indexOf('de.bmw.infotainment.vehicle.Vehicle statusNewCurrentUnitsStatusExt') !== 0) delete sigLast[k]; });
+                    Object.keys(sigLast).forEach((k) => { if (!isTrip(k)) delete sigLast[k]; });
                     log.info('car signals: the shown ones let go (hidden ' + EXTRA_KEEP_MS / 1000 + ' s)');
                 }
             }
@@ -715,11 +723,14 @@ mgu.run({
         // the signals shown: subscribed then, redrawn up to 10 times a second, the demo fed, the fuel scaling learned
         const sigShown = () => shownBy((x) => !!x.isSig);
         // (a throw here would end the app: the unit then wipes its data, and removes it the second time)
-        let sigErrs = 0;
+        let sigErrs = 0, sigIdle = false, sigSkip = 0;
         setInterval(() => { try { sigTick(); } catch (e) { if (sigErrs++ % 600 === 0) log.warn('car signals (' + sigErrs + 'x): ' + (e && e.stack || e)); } }, 100);
         function sigTick() {
+            // nothing shown: twice a second is plenty for the fuel scaling
+            if (sigIdle && ++sigSkip % 5) return;
             const shown = sigShown();
-            if (!shown && !tripsOn()) { if (sigExtra) sigStart(false); return; }   // the trip computer: subscribed, and the fuel scaling learned, in the background
+            sigIdle = !shown;
+            if (!shown && !tripsOn()) { if (sigFull) sigStart(false); return; }   // the trip computer: subscribed, and the fuel scaling learned, in the background
             sigStart(shown);
             if (shown && sigDemo()) { const t = Date.now(); SIG.demo(sim.sample(t), t, demoSt).forEach((x) => sigFeed(x[0], x[1], x[2], true)); }
             const d = !sigDemo() && flow.last ? dmeFuel() : null;
@@ -794,7 +805,7 @@ mgu.run({
             + (tr.odo0 !== null ? ', odometer ' + tr.odo0 + '-' + tr.odo1 : '') + (tr.tank0 !== null ? ', tank ' + tr.tank0 + '-' + tr.tank1 + ' l' : '');
         function tripTick() {
             if (!tripsOn()) return;
-            sigStart();
+            if (!sigSubs) sigStart(false);
             const now = Date.now(), n = (id, age) => { const v = realValue(id, age); return v && typeof v.n === 'number' && !v.raw ? v.n : null; };
             const run = realValue('running'), f = tripFuel(now);
             const r = tc.feed(now, { speed: n('speed', 30000), lph: f.lph, src: f.src, running: run && run.text, odo: n('odo'), tank: n('tank') });
@@ -1957,5 +1968,5 @@ mgu.run({
         });
         buttons();
         render(true).then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
-    },
-});
+    }
+}

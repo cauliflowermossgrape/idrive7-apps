@@ -1,8 +1,27 @@
-# Live Adjustments
+# Engine Config
 
 Live tweaks over the head unit's own diagnostic link (InternalTasu, DME `0x12`), one tab
 each. Opening the app only reads; a command leaves only on a button press (or, with Drive
 mode chosen on the Exhaust Flap tab, on a driving mode change).
+
+Every page has its choices on the left and the car on the right; the top right corner stays free for the HMI's
+time and status icons. The files:
+
+| | |
+|---|---|
+| `ui.js` | the pages: which rows each has, what a press runs, the line with the DME's answer |
+| `look.js` | how it all looks: rows, buttons, tiles, the car, its light, valves and flames |
+| `motion.js` | what moves, by the clock. With nothing moving the page is drawn a few times a second only |
+| `pics.js`, `car.pics`, `jpeg.js` | the pictures, unpacked when a page first draws them |
+| `names.js` | names of your own for the maps and burble slots (*Edit names*) |
+| `datalog.js`, `logpage.js`, `meter.js`, `logger.js`, `phonelog.js` | the Data Log |
+
+Settings: *Car colour* (five) and *Car animations* (off: the pages change without movement).
+
+**The car** is "2021 BMW M3 (G80)" by [twr422](https://sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), rendered to pictures; colour changed, BMW logo removed. The app
+names it under Settings, *Credits*. The pages
+only name the tuning software that was picked: no logos of its makers.
 
 ## Exhaust Flap
 
@@ -22,9 +41,7 @@ A DME that answers `conditions not correct` (NRC `22`) has the command but does 
 moment: the tab says the engine refuses it right now, and *Hold* asks again. The controlled flap's
 refusal is named only by a DME that has it.
 
-The tab shows the rear silencer (`muffler_img.js`: the picture as ~16k cells on the device
-pixel grid, drawn once into a cached layer; the software renderer gets it as pixels) with the
-flap's butterfly turning in the right tailpipe, and four buttons:
+The tab shows the car's four tailpipes, the valves turning in the outer two, and four rows:
 
 | Button | What it does |
 |---|---|
@@ -60,13 +77,14 @@ the DME handles them. Pick the tuning software the car runs in Settings, *Tuning
 and its tabs appear. It ships **Off**, and then nothing at all is sent — no detection, no
 command — and no extra tab appears. Code: `tune.js`.
 
-| Tab | BM3 | MHD |
-|---|---|---|
-| Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back; BMW's job when the DME doesn't have it |
-| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back; each map's fuel and power, or the tune's name |
-| Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — |
-| Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — |
-| Max Cooling | — | `2F 03 01` / `2F 03 00`, accepted on the echo; **On only with the engine running** (live engine speed over 500 rpm, demo data never counts); Off always |
+| Tab | BM3 | MHD | MG Flasher |
+|---|---|---|---|
+| Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back; BMW's job when the DME doesn't have it | BMW's job |
+| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back; each map's fuel and power, or the tune's name | slots 0–4, `2E 69 45` |
+| Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — | slots 0–5, `2E 69 46` |
+| Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — | — |
+| Max Cooling | — | `2F 03 01` / `2F 03 00`, accepted on the echo; **On only with the engine running** (live engine speed over 500 rpm, demo data never counts); Off always | `2E 69 47 01` / `00`, On only with the engine running |
+| Valet | — | — | `2E 69 4A 01` / `00`, less power |
 
 **BM3** (this replaces the separate BM3 Live app; `bm3_protocol.js`, `bm3_profiles.js`): when
 BM3 is picked, the app reads the CustomROM marker and it must match a known ROM profile in
@@ -92,17 +110,17 @@ The map tab also shows what each map is for. Once the active map has been read, 
 the app is opened. An MHD multi-map names the fuel and power of its four maps, shown under them; for a single map or a
 custom tune the name itself is shown. Read on one car with an MHD Stage 1 multi-map.
 
-**MG Flasher** (experimental; Custom Code 6.9 and later): Engine Map only, map 1 to 5 = slot 0 to 4. The command is
-`2E 69 45 <slot> <sum of the three bytes>`, as published in
+**MG Flasher** (experimental; Custom Code 6.9 and later): the engine map (slots 0 to 4), burbles, Max Cooling and valet.
+The map's command is `2E 69 45 <slot> <sum of the three bytes>`, the others' `46`, `47` and `4A` in the same form, as published in
 [mlurker/bmw-idrive7-advokat](https://github.com/mlurker/bmw-idrive7-advokat), sent as tester `F4`. **It has not been seen
 working from the head unit yet**: that project's changelog tells of a car that refused every write sent as the head unit's own
-`F2` (`7F 2E 69`). The active map isn't read back: only `6E 69 45` selects a map, and after a refusal or no answer the page
+`F2` (`7F 2E 69`). The active map isn't read back: only `6E 69 45` selects a map (the others alike), and after a refusal or no answer the page
 says that it may not have changed. A busy DME is asked again for 2 s. Independent of and unaffiliated with MG Flasher.
 
 **V8 and V12: no map or burbles changes** (`one_unit.js`, all three tunes). They have two engine units, `0x12` and `0x13`,
 one for each bank, and the commands here go to `0x12` only. Before the first change after a start the app makes sure there is only one: the DME's
 index (`22 F1 50`) has to be one of BMW's single units, `0x13` has to stay silent twice, and the DME has to answer
-again after that. Whatever isn't certain is not sent, and the tab says why.
+again after that. Whatever isn't certain is not sent, and the tab says why. MG Flasher's valet and Max Cooling on are held to the same; Max Cooling off always goes out.
 
 **Validated on a car** (one MG1 with MHD multi-map): Engine Map and Max Cooling work from the
 app. Over ENET, `2F 01 01` was echoed and the engine note changed (map 2), and `2F 01 02` made
@@ -120,6 +138,21 @@ until the PIN is entered (one PIN, one unlock for both). Turned on, it asks for 
 `kit/tools/test_live_adjustments.js`. Contributions from owners who can capture the commands
 on their own car are welcome; please test in the live emulator (`node kit/tools/emu.js
 live_adjustments`) before opening a PR.
+
+## Data Log
+
+Records up to six of fourteen engine values up to ten times a second. Stopped, the log is saved and its page opens.
+
+- **Reading** (`meter.js`): `22` and OBD-II `01` to the engine unit `0x12` through the kit's `ReadOnlyDiag`, only while the
+  page is shown or a log runs, the ignition is on and no other request of the app is out. A value the engine unit doesn't
+  have is marked in the list. Recording goes on over the other pages and with the app in the background.
+- **Files** (`logger.js`): CSV in the app's own data, on the car only. The last **5** logs stay, the oldest goes. A log ends
+  by itself after 30 minutes, at 3 MB, without values for 30 s or with the storage nearly full.
+- **To the phone** (`phonelog.js`): the saved page's QR code *is* the log, packed into a link behind the `#`, the part of an
+  address a browser never sends. [docs/log](../../docs/log/index.html) unpacks it in the phone's browser, draws it and saves
+  it as CSV, so it needs no connection between phone and car and works with CarPlay and Android Auto in use. A long log is
+  spread over up to four codes with fewer values a second.
+- **To a USB stick**: the CSV in the folder `EngineConfig`.
 
 ## xDrive (experimental)
 
@@ -263,5 +296,6 @@ Review the rest of the app log for personal information before sharing it.
 ```sh
 python3 kit/tools/build.py live_adjustments
 node kit/tools/test_live_adjustments.js     # in-memory DMEs: off / MHD / BM3 / MG Flasher / wrong tune / untuned; in-memory DSC: xDrive
+node kit/tools/test_engine_config.js        # the pages, what moves, names, the Data Log and its codes
 node kit/tools/test_bm3_protocol.js         # BM3 protocol and ROM profiles
 ```

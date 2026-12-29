@@ -22,9 +22,9 @@ const any = 'module.exports = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k
 fs.writeFileSync(path.join(src, 'kit/any.js'), any);
 fs.writeFileSync(path.join(src, 'kit/mgu.js'), 'module.exports = { run(app) { module.exports.app = app; } };\n');
 fs.writeFileSync(path.join(src, 'kit/gauges.js'), 'module.exports = require("./any")({ TOP: 60, BOTTOM: 500, MARGIN: 12, pageBottom: () => 500 });\n');
-fs.writeFileSync(path.join(src, 'kit/canvas.js'), 'class Canvas { constructor() { return require("./any")({ own: true }); } }\nmodule.exports = { Canvas };\n');
-fs.writeFileSync(path.join(src, 'kit/car.js'), 'module.exports = class { data() { return { demo: true }; } };\n');
-fs.writeFileSync(path.join(src, 'kit/record.js'), 'module.exports = { OP: {} };\n');           // the silencer picture (muffler_img.js)
+fs.writeFileSync(path.join(src, 'kit/canvas.js'), 'class Canvas { constructor() { return require("./any")({ own: true }); } }\nmodule.exports = { Canvas, rgba: () => [0, 0, 0, 255] };\n');
+fs.writeFileSync(path.join(src, 'kit/car.js'), 'module.exports = class { data() { return { demo: true }; } onSample() {} need() {} };\n');
+fs.writeFileSync(path.join(src, 'kit/record.js'), 'module.exports = { OP: {}, makePicture: () => ({}) };\n');           // the pictures (pics.js)
 fs.writeFileSync(path.join(src, 'kit/i18n.js'), 'module.exports = { t: (s) => s, getLanguage: () => "en" };\n');
 process.on('exit', () => fs.rmSync(src, { recursive: true, force: true }));
 
@@ -80,10 +80,9 @@ const echo = (sid, data) => [sid + 0x40].concat(data);
     assert.strictEqual(c.view().requested, 'OEM', 'OEM pressed during OPEN shows nothing on screen');
     await c.setMode('CLOSED'); await c.setMode('OEM');
     assert.strictEqual(c.view().requested, 'OEM');
-    const buttons = [];
-    UI.draw(anyOf({ own: true }), anyOf({ TOP: 60, BOTTOM: 500, MARGIN: 12, pageBottom: () => 500,
-        button: (cv, t, x, y, w, h, label, run, o) => buttons.push([label, !!o.busy]) }), anyOf({}), c.view(), {});
-    assert.deepStrictEqual(buttons, [['Open', true], ['Close', true], ['OEM', false], ['Drive mode', true]], 'only OEM stays pressable while a command is in flight');
+    const rows = [];
+    UI.draw(anyOf({ own: true, target: (x, y, w, h, run, key) => rows.push(key) }), anyOf({}), anyOf({}), c.view(), {});
+    assert.deepStrictEqual(rows, ['la_OEM'], 'only OEM stays pressable while a command is in flight');
     await later(10);
     assert.deepStrictEqual(b.sent.filter((s) => s[0] === 0x2F), [OPEN], 'a second flap command went out while one was in flight');
     b.d.emit('frame', { ecu: 0x12, uds: [0x6F, 0x60, 0xFD, 0x03, 0x03, 0xE8] });

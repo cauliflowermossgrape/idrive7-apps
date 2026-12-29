@@ -103,6 +103,14 @@ const SIGNALS = {
     dataGear: DATA_GEAR,
 };
 
+/* The group of each field (one of `extra` is its own group), and the values a group gives (need()). */
+const FIELD_GROUP = {};
+Object.keys(SIGNALS).forEach((g) => SIGNALS[g].slice(1).forEach((f) => { FIELD_GROUP[f] = g; }));
+FIELD_GROUP.vehicleConditionNoCrc = 'condition';
+FIELD_GROUP.functionalLibraryData = 'dataGear';
+const LIVE_KEYS = { rpm: ['rpm'], temps: ['coolant', 'oil'], speed: ['speed'], accel: ['gLong', 'gLat'], gear: ['gear', 'stage'], condition: ['condition'], torque: ['torque'] };
+const NEED_HOLD_MS = 20000;
+
 /* No engine runs below this. A hybrid's engine stopping leaves its last value of the run-down as
  * the signal (160 rpm seen with the engine off), so anything lower reads as stopped. */
 const ENGINE_STOPPED_RPM = 400;
@@ -237,11 +245,11 @@ class Car {
         Object.keys(extra || {}).forEach((iface) => Object.keys(extra[iface]).forEach((f) => add(iface, f, extra[iface][f])));
         // a parked car sends nothing new for minutes (fields are notified on change), so "no data for
         // a while" doesn't mean "no car": once a signal's provider is there, stay on live data
-        this.subs = [];
+        // each interface's watch: iface -> { fields, sub, ready, shrinkAt } (need(); every field until it is called)
+        this.watches = watches; this.subs = {}; this.wanted = null; this.seenProvider = false;
         this.t0 = Date.now();
         this._rates();
-        Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, '1', watches[iface], this.log)
-            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+        this._sync(Date.now());
 
         // demo feed (20 Hz), only while the demo is on; with the car's data it looks once a second whether the demo is
         // wanted (the app in the background, on a car, costs no timer 20 times a second). On a busy or slow CPU the
@@ -315,7 +323,49 @@ class Car {
     }
 
     /** Has the car answered: a value arrived, or a signal's provider is available. */
-    carPresent() { return this.lastCar > 0 || this.subs.some((s) => s.available); }
+    carPresent() {
+        if (!this.seenProvider) this.seenProvider = Object.keys(this.subs).some((i) => this.subs[i].sub && this.subs[i].sub.available);
+        return this.lastCar > 0 || this.seenProvider;
+    }
+
+    /**
+     * Only these are read from now on: groups ('rpm', 'temps', ...) and fields of `extra` by name. The car stops sending
+     * the rest, and a group no longer read has no value in data(). A new one is read at once; fewer after NEED_HOLD_MS of
+     * not being wanted (at the first call: at once), so a page closed and opened again builds nothing anew.
+     */
+    need(list) {
+        const first = this.wanted === null;
+        this.wanted = new Set(list);
+        this._sync(Date.now(), first);
+    }
+    /** Whether a group, or an extra field, is read now. */
+    watching(name) { return this.wanted === null || this.wanted.has(name); }
+
+    _sync(now, atOnce) {
+        Object.keys(this.watches).forEach((iface) => {
+            const all = this.watches[iface], fields = Object.keys(all).filter((f) => this.watching(FIELD_GROUP[f] || f));
+            const cur = this.subs[iface], have = cur ? cur.fields : [];
+            const more = fields.some((f) => have.indexOf(f) < 0), fewer = have.some((f) => fields.indexOf(f) < 0);
+            if (!more && !fewer) { if (cur) cur.shrinkAt = 0; return; }
+            if (!more) {
+                if (!cur.shrinkAt) cur.shrinkAt = now;
+                if (now - cur.shrinkAt < NEED_HOLD_MS && !atOnce) return;
+            }
+            have.filter((f) => fields.indexOf(f) < 0).forEach((f) => (LIVE_KEYS[FIELD_GROUP[f]] || []).forEach((k) => { delete this.live[k]; }));
+            const name = iface.split('.').pop();
+            // the old watch is let go before the new one: two at a time share one subscription in the car's middleware
+            const before = cur ? cur.ready.then((s) => s.shutdown && s.shutdown()).catch(() => {}) : null;
+            if (!fields.length) { delete this.subs[iface]; this.log.info('signal ' + name + ' let go'); return; }
+            const next = this.subs[iface] = { fields, sub: null, shrinkAt: 0 }, handlers = {};
+            fields.forEach((f) => { handlers[f] = all[f]; });
+            const watch = () => this.ctx.signals.watch(iface, '1', handlers, this.log);
+            next.ready = (before ? before.then(watch) : watch()).then((s) => {
+                next.sub = s;
+                this.log.info('signal ' + name + (s.error ? ' error: ' + s.error : ' subscribed') + (this.wanted ? ' (' + fields.join(', ') + ')' : ''));
+                return s;
+            });
+        });
+    }
 
     _wantDemo() {
         const m = this.ctx.settings.get('demo');

@@ -367,7 +367,11 @@ async function main() {
     assert.ok(val('tank', { fluidLevelFuelTank: 255 }).bad, 'tank 255 = no data');
     assert.strictEqual(val('tank', { fluidLevelFuelTank: '41' }).n, 41, 'numbers as strings');
     assert.ok(Math.abs(val('gLong', { longitudinalAccelerationCentreOfGravity: 32500 + 4903 }).n - 1) < 0.001, '1 g forward');
-    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 65536 - 1000 }).n + 43.95) < 0.001, 'steering: signed');
+    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 32767 - 1000 }).n + 43.95) < 0.01, 'steering: left');
+    assert.ok(Math.abs(val('steer', { actualValueSteeringAngleDriver: 32767 }).n) < 0.01, 'steering: straight ahead in the middle');
+    // the same moments from both fields of a car's log: the one with a CRC has its bytes swapped
+    [[7296, 32796], [54143, 32723], [26239, 32614], [2944, 32779]].forEach(([crc, plain]) => assert.strictEqual(val('steer', { actualValueSteeringAngleDriver: crc }, 1).n, val('steer', { actualValueSteeringAngleDriver: plain }).n, 'steering: ' + crc));
+    assert.ok(val('steer', { actualValueSteeringAngleDriver: 65535 }, 1).bad && val('steer', { actualValueSteeringAngleDriver: 7296 }).bad, 'steering: no angle a wheel cannot have');
     assert.strictEqual(val('running', { statusEngineRunDrive: 'MOTOR_LAEUFT' }).text, 'running');
     assert.strictEqual(val('running', { statusEngineRunDrive: 2 }).text, 'running', 'enums as numbers');
     assert.ok(val('handbrake', { statusContactHandBrake: 'SIGNAL_UNGUELTIG' }).bad, 'invalid enum = no data');

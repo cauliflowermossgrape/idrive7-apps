@@ -3748,3 +3748,118 @@ New part	新零件
 Record a CSV of each drive	记录每次行程的 CSV
 The drive before	前一次行程
 Cold starts	冷启动
+# Engine Config 0.9.36: the pages, the Data Log, the credits
+Data Log	数据日志
+Valet	代客模式
+Map {n}	程序 {n}
+Slot {n}	位置 {n}
+Edit names	修改名称
+Sending Map {n} to the DME	正在向 DME 发送程序 {n}
+Sending slot {n} to the DME	正在向 DME 发送位置 {n}
+Sending to the DME	正在发送到 DME
+read from the DME	从 DME 读取
+read from the DSC	从 DSC 读取
+read from the transfer case	从分动箱读取
+DSC not read yet	尚未读取 DSC
+The engine light may flash while the map changes, that is normal	切换程序时发动机故障灯可能闪烁，属正常现象
+Experimental, check that the map really changed	实验功能，请确认程序确实已切换
+Experimental, check that the burbles really changed	实验功能，请确认回火声浪确实已改变
+Experimental, check that it really changed	实验功能，请确认确实已改变
+Close paused above {rpm} rpm	高于 {rpm} rpm，暂停关闭
+the car has the flap	阀门由车辆控制
+OEM requested	已请求原厂控制
+RPM signal lost	无转速信号
+select CLOSE again	请重新选择关闭
+Flap open	阀门已打开
+Flap closed	阀门已关闭
+Engine running	发动机运转中
+Engine running · {rpm} rpm	发动机运转中 · {rpm} rpm
+Engine off · needs over {rpm} rpm	发动机关闭 · 需高于 {rpm} rpm
+Start the engine first	请先启动发动机
+Less power	降低动力
+Sent, but no answer came back	已发送，但没有应答
+The DME did not confirm it	DME 未确认
+it may not have changed	可能没有改变
+The DME is busy	DME 正忙
+try again in a moment	请稍后再试
+press Apply to send	按“应用”发送
+Not sent	未发送
+this engine has two engine units (V8 or V12)	此发动机有两个控制单元（V8 或 V12）
+this engine is not known to have one engine unit only	无法确认此发动机只有一个控制单元
+All four wheels	四轮驱动
+Rear wheels only	仅后轮
+Requested	已请求
+Press again to confirm	再按一次确认
+Press again	再按一次
+Back after an ignition cycle	重新点火后恢复
+xDrive on	xDrive 开启
+Front axle torque	前轴扭矩
+Front torque	前轴扭矩
+Front to rear	前后分配
+Lateral	横向
+Longitudinal	纵向
+Steering	转向
+Accepted by the VIP	VIP 已接受
+Accepted by the DSC	DSC 已接受
+the front-axle torque shows the effect	前轴扭矩可显示效果
+not reported	未报告
+not tested	未测试
+Enter the PIN on the touchscreen	请在屏幕上输入 PIN
+Fuel pressure (rail)	燃油压力（油轨）
+Knock retard	爆震推迟
+Choose values	选择数值
+{n} of {m} chosen	已选 {n} / {m}
+not in this car	此车没有
+Press to start	按下开始
+Press Save log	按“保存日志”
+Save log	保存日志
+Saved logs	已保存的日志
+Log saved	日志已保存
+New log	新日志
+Save to phone	保存到手机
+Save to USB	保存到 USB
+Copy to USB	复制到 USB
+Copying	正在复制
+Copied	已复制
+Scan with the camera	用相机扫描
+Open the link	打开链接
+Works with CarPlay and Android Auto	支持 CarPlay 和 Android Auto
+The whole log is in the code	整个日志都在二维码中
+Code {n} of {m}: scan them all	二维码 {n} / {m}：请全部扫描
+Next code	下一个二维码
+No code for this log: use the USB stick	此日志没有二维码：请使用 U 盘
+Put a USB stick in the car	将 U 盘插入车辆
+Press Copy to USB	按“复制到 USB”
+Folder {name}	文件夹 {name}
+No USB stick found	未找到 U 盘
+The USB stick is full	U 盘已满
+The USB stick cannot be written to	无法写入 U 盘
+No values chosen	未选择数值
+No values from the engine unit	发动机控制单元没有数值
+Not started: the file cannot be written	未开始：无法写入文件
+Not started: the head unit's storage is nearly full	未开始：主机存储空间将满
+Stopped: 30 minutes is the longest	已停止：最长 30 分钟
+Stopped: no values from the engine unit	已停止：发动机控制单元没有数值
+Stopped: the clock was set back	已停止：时钟被调回
+Stopped: the file cannot be written	已停止：无法写入文件
+Stopped: the file is full	已停止：文件已满
+Stopped: the head unit's storage is nearly full	已停止：主机存储空间将满
+Car colour	车身颜色
+Car animations	车辆动画
+Black	黑色
+Grey	灰色
+Credits	来源
+3D car	3D 车辆
+3D car by twr422	3D 车辆：twr422
+Changes	修改
+Colour changed, BMW logo removed	更改颜色，移除 BMW 标志
+engine map, burbles, Max Cooling, valet (experimental)	发动机程序、回火声浪、最大冷却、代客模式（实验）
+MG Flasher · engine map, burbles, Max Cooling, valet (experimental)	MG Flasher · 发动机程序、回火声浪、最大冷却、代客模式（实验）
+Slot	位置
+Valet On	代客模式 开启
+Valet Off	代客模式 关闭
+Active Sound On	主动声浪 开启
+Active Sound Off	主动声浪 关闭
+Max Cooling On	最大冷却 开启
+Max Cooling Off	最大冷却 关闭
+Max slip	最大打滑
