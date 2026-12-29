@@ -468,6 +468,12 @@ for (let t = 0; t < Hud.DEMO_MS * 3; t += 37) {
     ok(pxAt(c2, 14, HS.SH / 2)[0] > 40, 'the blink\'s dark half: the blinking arrow dim under it, not gone');
     HS.draw(c2, { left: false, right: false, turn: null, hold: 'on' }, amber);
     ok(pxAt(c2, 14, HS.SH / 2)[3] === 0, 'no turn signal: no arrows, even with the other arrow on');
+    [['grey', 1], ['off', 0]].forEach(([idle, seen]) => {
+        const bs = HS.styleOf(settingsOf({ hudIndIdle: idle, hudBlindSeen: true })), cb = new Canvas(bs.w, bs.h), y = bs.mark.top + bs.coreH / 2;
+        HS.draw(cb, { left: false, right: false, turn: null, hold: null, blindL: 'warn', blindR: null }, bs);
+        const a = [14 + bs.mark.pad, bs.w - 14 - bs.mark.pad].map((x) => pxAt(cb, Math.round(x), Math.round(y))[3]);
+        ok(a.every((v) => v === 255 * seen), 'a blind spot mark alone, other arrow ' + idle + ': both arrows ' + (seen ? 'shown dim' : 'not shown') + ' (' + a + ')');
+    });
     ok(HS.viewKey({ left: false, right: false, hold: null, turn: 'left' }) !== HS.viewKey(null), 'a dark half with the other arrows shown is still sent');
     const wide = HS.styleOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 })), rw = Hud.signalsPlaceOf(settingsOf({ hudIndGap: 'wide', hudIndSize: 150 }));
     ok(wide.w === 180 && rw.w === 270 && rw.h === 48, 'wide and 150 %: a wider picture, shown bigger (' + JSON.stringify(rw) + ')');
