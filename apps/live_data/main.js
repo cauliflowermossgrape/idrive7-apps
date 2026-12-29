@@ -130,8 +130,30 @@ function catalog(sgbd) {
     return c;
 }
 
-mgu.run({
-    async start(ctx) {
+/**
+ * Started with the car (app.json "autostart"), so the trip computer counts every drive without the app opened. With the
+ * trip computer off: idle, nothing watched or asked, until the page is first shown or the trip computer is switched on.
+ */
+async function lazyStart(ctx) {
+    const { ui, settings, log } = ctx;
+    const atBoot = ctx.app && String(ctx.app.startReason) === 'AUTOSTART', wanted = () => settings.get('trips') !== false;
+    if (!atBoot || wanted() || (ui.isVisible && ui.isVisible('MAIN'))) return runLiveData(ctx);
+    log.info('started with the car, trip computer off: idle until opened');
+    let done = false;
+    const go = (why) => {
+        if (done) return;
+        done = true;
+        log.info('starting now (' + why + ')');
+        runLiveData(ctx).catch((e) => log.error('start: ' + (e && e.stack || e)));
+    };
+    if (ui.onVisible) ui.onVisible((name, on) => { if (name === 'MAIN' && on) go('opened'); });
+    settings.onChange(() => { if (wanted()) go('trip computer on'); });
+}
+
+mgu.run({ start: lazyStart });
+
+async function runLiveData(ctx) {
+    {
         const { ui, settings, log } = ctx;
         const link = new ReadOnlyDiag(ctx.signals, log);
         link.init().catch((e) => log.warn('diagnostic link: ' + e));
@@ -1946,5 +1968,5 @@ mgu.run({
         });
         buttons();
         render(true).then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
-    },
-});
+    }
+}

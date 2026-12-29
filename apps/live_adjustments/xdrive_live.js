@@ -6,7 +6,8 @@
  *     rear axle, as M Vitals reads it), taken when its qualifier says valid and it is not 0 or 65535; a split
  *     between 1 and 99 % says the car has xDrive (kept: the tab then shows without the experimental setting)
  *   - wheel slip: Powertrain.ActualValueRPMWheel, each wheel against the four's average and the front axle
- *     against the rear, in % (its scaling is not known, these ratios need none); above SLIP_KMH only
+ *     against the rear, in %; above SLIP_KMH only. Its two bytes come swapped, 1/64 rad/s per bit with 32767 for a
+ *     standing wheel (cars' logs: so read, the four agree with each other and with the speed at 0 to 84 km/h)
  *   - steering wheel angle (SteeringAngle, 0.04395 ° per bit - 1440.11: straight ahead in the middle), yaw rate (CDS2, 0.005 °/s per bit - 163.84),
  *     lateral and longitudinal g (kit/car.js 'accel')
  *
@@ -30,6 +31,10 @@ const PEAK_KMH = 20;
 const G_MOST = 2.5;             // above it: not a reading of a road car
 const SPLIT_OK = (q) => q === undefined || q === null || q === 2 || q === 10 ||
     q === 'SIGNALWERT_IST_GUELTIG' || q === 'SIGNALWERT_IST_GUELTIG__REKALIBRIERUNGSBEDARF';
+
+/** a wheel's speed as sent, in 1/64 rad/s; null without a real one (the car marks a substitute) */
+const wheelSpeed = (raw, q) => (typeof raw !== 'number' || raw >= 65534 || /ERSATZ|UNGUELTIG|UNBEFUELLT/.test(String(q)) ? null
+    : Math.abs((((raw & 255) << 8) | (raw >> 8)) - 32767));
 
 class XDriveLive {
     constructor(ctx, car) {
@@ -112,9 +117,9 @@ class XDriveLive {
 
     wheels(v) {
         if (!v) return;
-        const ok = (x) => typeof x === 'number' && x < 65534;
-        const w = { FL: v.actualValueRPMWheelFLH, FR: v.actualValueRPMwheelFRH, RL: v.actualValueRPMWheelRLH, RR: v.actualValueRPMWheelRRH };
-        if (!Object.keys(w).every((k) => ok(w[k]))) return;
+        const w = { FL: wheelSpeed(v.actualValueRPMWheelFLH, v.qualifierActualValueRPMWheelFLH), FR: wheelSpeed(v.actualValueRPMwheelFRH, v.qualifierActualValueRPMWheelFRH),
+            RL: wheelSpeed(v.actualValueRPMWheelRLH, v.qualifierActualValueRPMWheelRLH), RR: wheelSpeed(v.actualValueRPMWheelRRH, v.qualifierActualValueRPMWheelRRH) };
+        if (Object.keys(w).some((k) => w[k] === null)) return;
         this.put('wheels', w);
         const d = this.car.data() || {}, avg = (w.FL + w.FR + w.RL + w.RR) / 4;
         if (!d.demo && d.speed > PEAK_KMH && avg > 0) this.high('slip', Math.max(Math.abs(w.FL - avg), Math.abs(w.FR - avg), Math.abs(w.RL - avg), Math.abs(w.RR - avg)) / avg * 100);
