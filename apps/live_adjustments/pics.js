@@ -46,7 +46,16 @@ function part(r) {
     return b;
 }
 
+/** unpacking leaves a few MB behind, and Node 8 gives them back late: collected once, after the page is drawn */
+let tidy = null;
+function collect() {
+    if (tidy || typeof global.gc !== 'function') return;
+    tidy = setTimeout(() => { tidy = null; global.gc(); }, 1500);
+    if (tidy.unref) tidy.unref();
+}
+
 function pixels(e) {
+    collect();
     const im = jpeg.decode(part(e.j));
     let a = null;
     if (e.a) {

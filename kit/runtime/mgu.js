@@ -886,7 +886,8 @@ async function runInner(impl) {
                 if (!on || running) return;
                 running = true;
                 const t0 = Date.now();
-                try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }
+                let rest = 0;       // fn may say how long it has nothing to draw (ms): no 60 looks a second at a still page
+                try { rest = await fn(); } catch (e) { log.error('loop ' + stateName, e); }
                 running = false;
                 const dt = Date.now() - t0;
                 frames++; spent += dt;
@@ -898,15 +899,15 @@ async function runInner(impl) {
                     log.info('loop ' + stateName + ': ' + all + ' ms per frame in JS' + (gpuOn() ? ' (GPU renderer)' : ' (draw ' + Math.max(0, all - png - push) + ', png ' + png + ', hmi ' + push + '; asked for ' + fps + ' fps)'));
                     spent = 0; tm.png = 0; tm.push = 0;
                 }
-                schedule(dt);
+                schedule(dt, typeof rest === 'number' ? Math.min(250, rest) : 0);
             };
-            const schedule = (dt) => {
+            const schedule = (dt, rest) => {
                 if (!on || timer !== null || running) return;
                 if (gpuOn()) {
                     // the renderer sends a tick when it can take the next frame; if this frame was
                     // not sent (unchanged), look again shortly
                     // (a tick normally follows a sent frame; 250 ms is the safety net if none comes)
-                    timer = setTimeout(tick, display.gpu.waiting ? 250 : 16);
+                    timer = setTimeout(tick, display.gpu.waiting ? 250 : Math.max(16, rest || 0));
                 } else timer = setTimeout(tick, Math.max(15, 1000 / fps - (dt || 0)));
             };
             display.onTick(() => {

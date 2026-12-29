@@ -11,6 +11,7 @@
  */
 const DME = 0x12;
 const STALE_MS = 2500, SLOW_MS = 4000, WAKE_MS = 5000, IDLE_MS = 200;
+const ROUND_MS = 100;            // a round of reads starts no sooner than this after the last: the page and the log take 10 a second
 
 const did = (id, t, k, o, bad) => ({ id, n: /8$/.test(t) ? 1 : 2, get: (b) => {
     const raw = t === 'u8' ? b[0] : t === 's8' ? (b[0] << 24) >> 24 : t === 'u16' ? (b[0] << 8) | b[1] : ((b[0] << 24) | (b[1] << 16)) >> 16;
@@ -92,9 +93,9 @@ class Meter {
     async _run() {
         while (this.keys.length) {
             if (!this.may()) { await this.sleep(IDLE_MS); continue; }
-            const n = this.reads;
+            const n = this.reads, t = this.now();
             await this.once();
-            if (this.reads === n) await this.sleep(IDLE_MS); else await this.sleep(5);
+            if (this.reads === n) await this.sleep(IDLE_MS); else await this.sleep(Math.max(5, ROUND_MS - Math.max(0, this.now() - t)));
         }
     }
 

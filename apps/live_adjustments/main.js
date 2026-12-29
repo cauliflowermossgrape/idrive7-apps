@@ -50,7 +50,8 @@ const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const PIN_PAGES = ['Engine Map', 'Burbles'];   // behind the PIN when its setting is on (pin.js)
 const HIDDEN_KEEP_MS = 20000;       // off the screen: every signal read this much longer (opened again: nothing built anew)
 const MHD_READ_MS = 2000;           // MHD: the shown tab's setting read again
-const FRAME_MS = 32, STILL_MS = 100;   // a frame while something on the page moves, and while nothing does
+const FRAME_MS = 32, LIVE_MS = 100, STILL_MS = 250;   // a frame while something on the page moves, with live values, and while nothing does (a press draws at once)
+const LIVE_PAGES = ['xDrive', 'xDrive live', 'Data Log'];
 const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed older than this is none
 
 /** The tabs this car gets: the picked tune's pages, Exhaust Flap always, xDrive when switched on, xDrive live with it or
@@ -62,7 +63,7 @@ function pagesFor(f, xdrive, live) {
 
 /** whose car the pages show: the licence asks for it by name */
 const creditsSheet = () => require('./kit/sheet').cardSheet({ title: 'Credits', heading: '2021 BMW M3 (G80)', subtitle: '3D car by twr422 · CC BY 4.0',
-    rows: [['Changes', 'Colour changed, BMW logo removed']],
+    rows: [['Changes', 'Colour changed, BMW logo removed']],     // (all of it: NOTICE)
     note: 'sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a · creativecommons.org/licenses/by/4.0' });
 
 // where the valves are for the current state (0 = shut, 1 = open); motion.js turns them there
@@ -231,7 +232,8 @@ async function runEngineConfig(ctx) {
 
         const render = async () => {
             const now = Date.now();
-            if (now - drawn < (soon ? FRAME_MS : STILL_MS) && now >= drawn) return;
+            const every = soon ? FRAME_MS : LIVE_PAGES.indexOf(at()) >= 0 ? LIVE_MS : STILL_MS;
+            if (now - drawn < every && now >= drawn) return every - (now - drawn);
             drawn = now;
             const v = controller.view();
             const open = auto.desired === null ? 0.5 : targetAngle(v);       // null: not known (MHD)
@@ -274,6 +276,7 @@ async function runEngineConfig(ctx) {
             const cv = ctx.canvas(UI.W, UI.H) || new Canvas(UI.W, UI.H);
             UI.draw(cv, G, t, v, acts);
             await ui.image('MAIN_GFX', cv);
+            return soon ? 0 : LIVE_PAGES.indexOf(v.page) >= 0 ? LIVE_MS : STILL_MS;
         };
 
         loop = ctx.loop('MAIN', 20, render);
