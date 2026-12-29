@@ -114,6 +114,7 @@ class Recorder {
         this.ramps = new Set();
         this.images = new Set();     // pixel images it draws (setImage)
         this.targets = [];           // what a tap or the controller can press on the page: { x, y, w, h, run, key } (target)
+        this.slides = [];            // sliders a finger drags: { x, y, w, h, at(x) } (slide)
         this._extra = 0;
         this.extraUsed = false;      // the drawing read extra (it reaches below the page: display.js places it so)
         this.recording = true;
@@ -121,7 +122,7 @@ class Recorder {
     /** logical px the screen has below the app's page (display.js), 0 if none */
     get extra() { if (this._extra) this.extraUsed = true; return this._extra; }
     set extra(v) { this._extra = v || 0; }
-    reset() { this.n = 0; this._cnStamped = false; this.targets = []; this.scroll = false; this.extraUsed = false; if (this.layersUsed) this.layersUsed.clear(); this.atlases.clear(); this.ramps.clear(); this.images.clear(); return this; }
+    reset() { this.n = 0; this._cnStamped = false; this.targets = []; this.slides = []; this.scroll = false; this.extraUsed = false; if (this.layersUsed) this.layersUsed.clear(); this.atlases.clear(); this.ramps.clear(); this.images.clear(); return this; }
     _grow(k) {
         if (this.n + k <= this.u.length) return;
         let len = this.u.length * 2;
@@ -139,6 +140,8 @@ class Recorder {
      * marked with lines of light instead of a ring.
      */
     target(x, y, w, h, run, key, r, look) { this.targets.push({ x, y, w, h, run, key: String(key), r, look }); return this; }
+    /** A slider's track: a finger put on it takes it along, at(px) with every move (page x). */
+    slide(x, y, w, h, at) { this.slides.push({ x, y, w, h, at }); return this; }
 
     /* ---------- canvas.js API ---------- */
     /** Draw pixel image `id` (see setImage) scaled into x, y, w, h (nearest pixel). */

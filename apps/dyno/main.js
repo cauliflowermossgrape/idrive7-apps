@@ -316,7 +316,7 @@ mgu.run({
 
         async function render() {
             const t = ctx.theme();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             (page === 0 ? drawMain : drawRuns)(cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);

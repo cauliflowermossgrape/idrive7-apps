@@ -12,6 +12,7 @@
  */
 const { withAlpha } = require('./canvas');
 const { list, pill } = require('./sheet');
+const K = require('./look');
 const G = require('./gauges');
 
 const W = 1600, TOP = 46, BOTTOM = 512, CONFIRM_MS = 5000;
@@ -60,8 +61,8 @@ function safeSheet(o) {
             const last = o.last || {};
             // left: what happened
             const x = 40, y = TOP + 8, w = 980, h = BOTTOM - y - 4;
-            r.roundRect(x, y, w, h, 18, withAlpha('#ffffff', 0.05));
-            r.roundRect(x, y, 8, h, 4, RED);
+            K.tile(r, x, y, w, h);
+            r.fillRect(x, y, 4, h, RED);
             r.text('SAFE MODE', x + 40, y + 58, 44, RED, { font: 'bold', spacing: 3 });
             wrap(r, (o.title || 'The app') + ' failed to start ' + (o.fails || 2) + ' times in a row, so it started with the basics only.', 26, w - 80, 2)
                 .forEach((l, i) => r.text(l, x + 40, y + 102 + i * 34, 26, t.text));
@@ -137,7 +138,7 @@ function historySheet(settings) {
             return out;
         },
         draw(r, t) {
-            r.clear(t.bg);
+            K.stage(r, t);
             const rows = this.rows();
             this.focus = Math.min(this.focus, rows.length - 1);
             r.text(note || (rows.length > 1 ? 'The last ' + (rows.length - 1) + ' changes, newest first. Going back is kept here too, so it can be undone.'
@@ -164,6 +165,7 @@ function historySheet(settings) {
         move(d) { this.controller = true; this.focus = Math.max(-1, Math.min(this.rows().length - 1, this.focus + d)); },
         press() { this.controller = true; return this.focus === -1 ? 'close' : this.choose(); },
         back() { return 'close'; },
+        moving: () => { const st = list.scroll['kit-history']; return armed >= 0 || !!st && st.show !== st.y; },
         top() { return this.focus === -1; },
         scroll(dy) { const st = list.scroll['kit-history']; if (st) { st.y += dy; st.drag = true; } },
         release() { const st = list.scroll['kit-history']; if (st) st.drag = false; },
@@ -174,7 +176,7 @@ function historySheet(settings) {
 /* ---------------- Stop all banner ---------------- */
 function banner(cv, t, o) {
     const x = 24, y = 50, w = W - 48, h = 56;
-    cv.roundRect(x, y, w, h, 12, withAlpha(RED, 0.94));
+    cv.fillRect(x, y, w, h, withAlpha(RED, 0.94));
     cv.text('STOPPED BY STOP ALL' + (o && o.by ? '  (from ' + o.by + ')' : ''), x + 24, y + 36, 24, '#ffffff', { font: 'bold', spacing: 2 });
     cv.text('Nothing is sent to the car.  Tap here to resume', x + w - 24, y + 36, 22, '#ffffff', { align: 'right' });
     if (o && o.resume && cv.target) cv.target(x, y, w, h, () => o.resume(), 'kit-panic-resume', 12);

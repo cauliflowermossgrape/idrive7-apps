@@ -1304,7 +1304,7 @@ mgu.run({
 
         async function render() {
             const t = ctx.theme(), d = data();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             if (page >= pageCount()) page = 0;
             [drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
             header(cv, t);

@@ -311,7 +311,7 @@ mgu.run({
         }
 
         async function render() {
-            const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg);
+            const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
             if (page === 0) drawLive(cv, t, Date.now()); else drawHistory(cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);

@@ -332,7 +332,11 @@ class Display {
         if (!this.sheet) this.saved = this.app;          // the app's last frame, back when the sheet closes
         this.sheetHead = false;
         this.sheet = sheet; this.sheetDown = -1;
-        if (!this.sheetTimer) this.sheetTimer = setInterval(() => this._paintSheet(), 33);   // scrolling glides
+        if (!this.sheetTimer) this.sheetTimer = setInterval(() => {
+            // while something glides; else once a second, for what changed behind it
+            if (this.sheet && this.sheet.moving && !this.sheet.moving() && Date.now() - this.sheetAt < 1000) return;
+            this._paintSheet();
+        }, 33);
         this._paintSheet();
         return true;
     }
@@ -359,6 +363,7 @@ class Display {
         if (!this.active() || !this.place.full) return;
         const L = this.last, sc = this.place.scale;
         if (!L) return;
+        this.sheetAt = Date.now();
         const r = this.sheetRec && this.sheetRec.textScale === sc ? this.sheetRec : (this.sheetRec = new Recorder(PAGE.w, PAGE.h, { textScale: sc }));
         r.reset();
         r.extra = this.place.extra || 0;
@@ -499,6 +504,16 @@ class Display {
             } else {
                 try { this.onTouch(phase, x, y); } catch (e) { this.log.error('touch', e); }
                 if (phase === 3) this.touchTaken = false;
+                return;
+            }
+        }
+        // a slider on the page (gauges.js slider): the same, its own setter runs with every move
+        if (this.own() && !this.sheet && (phase === 1 || this.sliding)) {
+            if (phase === 1) this.sliding = (this.pageSlides || []).find(inside) || null;
+            const s = this.sliding;
+            if (s) {
+                if (phase === 1) { this.ownDown = null; this.downAt = null; } else if (phase === 3) this.sliding = null;
+                try { s.at(x, phase); } catch (e) { this.log.error('slider', e); }
                 return;
             }
         }
@@ -746,7 +761,7 @@ class Display {
         if (!(r instanceof Recorder)) return softImage(name, r);
         if (r.chrome && r.chrome.tabs) this.tabInfo = r.chrome.tabs;
         else if (r.tabInfo) this.tabInfo = r.tabInfo;
-        if (!this.sheet) { this.pageTargets = r.targets || []; this.pageScroll = r.scroll && typeof r.scroll === 'object' ? r.scroll : !!r.scroll; }
+        if (!this.sheet) { this.pageTargets = r.targets || []; this.pageSlides = r.slides || []; this.pageScroll = r.scroll && typeof r.scroll === 'object' ? r.scroll : !!r.scroll; }
         // a sheet is over the page: the app's frames wait (the last one comes back when it closes)
         if (this.sheet && this.active() && this.place.full) {
             if (r.chrome) this.saved = Object.assign({}, this.saved || {}, {

@@ -300,7 +300,7 @@ mgu.run({
 
         function render() {
             const t = ctx.theme(), d = car.data(), now = Date.now();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             if (drives && page === P.drives) {
                 renderDrives(cv, t, d);
                 G.frame(cv, t, TABS, P.drives, [(d.demo && !drives.drives().length) && { text: 'DEMO' }, drives.drives()[0] && drives.drives()[0].live && { text: 'Driving', color: GO }]);

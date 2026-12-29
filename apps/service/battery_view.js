@@ -15,6 +15,7 @@ const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
 const { trend } = require('./battery_log');
 
+const K = require('./kit/look');
 const GO = '#2fd27a';
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const two = (n) => (n < 10 ? '0' : '') + n;
@@ -33,55 +34,35 @@ const SCALES = {
 const colorOf = (t, k) => (k === 'go' ? GO : k === 'warn' ? t.warn : k === 'crit' ? t.crit : t.dim);
 const band = (sc, v) => (isNum(v) ? sc.bands.find((b) => v < b[1]) || sc.bands[sc.bands.length - 1] : null);
 
-/* One number on its scale: the bands drawn, the value's marker, its word and a line. */
-function tile(cv, t, x, y, w, h, title, key, v, sub) {
-    const sc = SCALES[key], b = band(sc, v), c = b ? colorOf(t, b[3]) : t.dim;
-    G.panel(cv, t, x, y, w, h, title);
-    cv.text(V(v), x + 22, y + 116, 62, isNum(v) ? c : t.dim, { font: 'num' });
-    cv.text('V', x + 26 + cv.textWidth(V(v), 62, { font: 'num' }), y + 116, 26, t.dim);
-    if (b) G.pill(cv, t, x + w - 150, y + 66, 130, 32, b[2], { color: c, size: 16 });
-    const bx = x + 22, bw = w - 44, by = y + 140, X = (q) => bx + (G.clamp(q, sc.min, sc.max) - sc.min) / (sc.max - sc.min) * bw;
-    sc.bands.forEach((z) => cv.roundRect(X(z[0]), by, X(z[1]) - X(z[0]) - 2, 14, 4, withAlpha(colorOf(t, z[3]), 0.35)));
-    sc.bands.forEach((z, i) => { if (i) cv.text(z[0].toFixed(1), X(z[0]), by + 34, 14, t.dim, { align: 'center' }); });
-    if (isNum(v)) {
-        const mx = X(v);
-        cv.fillRect(Math.round(mx) - 2, by - 8, 5, 30, t.text);
-        cv.circle(mx, by - 10, 6, t.text);
-    }
-    cv.text(b ? sc.say[b[2]] : 'Not read yet', x + 22, y + h - 20, 17, b ? t.text : t.dim);
-    if (sub) cv.text(sub, x + w - 22, y + 50, 14, t.dim, { align: 'right' });
+/* One reading as a dial with its bands, the word for it and what it means under it. */
+function reading(cv, t, i, title, key, v) {
+    const sc = SCALES[key], b = band(sc, v), c = b ? colorOf(t, b[3]) : t.dim, x = 24 + i * 524, w = 504, ex = (cv.extra || 0);
+    G.panel(cv, t, x, 44, w, 326 + ex / 2, title);
+    G.dial(cv, t, x + w / 2, 206 + ex / 4, 106, { value: v, text: V(v), unit: 'V', min: sc.min, max: sc.max, color: c, ends: false, scaleDecimals: 1,
+        zones: sc.bands.filter((z) => z[3] !== 'go').map((z) => ({ from: z[0], to: z[1], color: z[3] })) });
+    K.text(cv, b ? b[2] : 'Not read yet', x + w / 2, 318 + ex / 3, 27, c, { align: 'center', bold: true });
+    if (b) K.text(cv, sc.say[b[2].toUpperCase()], x + w / 2, 348 + ex / 3, 20, t.dim, { align: 'center', max: w - 30 });
 }
 
 function today(cv, t, s) {
     const live = s.live, c = s.cur || {}, last = s.entries[s.entries.length - 1];
-    const p = G.panel(cv, t, 24, 44, 1552, 84, null);
-    const PH = { rest: 'Engine off: resting voltage ' + (isNum(c.rest) ? 'taken, waiting for the start' : 'being read'), crank: 'Starting: watching the dip',
-        run: 'Engine running: reading the charging voltage', done: 'This start is in the diary' };
-    cv.text('Now', 48, 78, 15, t.dim, { font: 'bold', spacing: 0.3 });
-    cv.text(PH[s.phase] || '', 48, 112, 24, t.text, { font: 'bold' });
-    if (isNum(live.soc)) cv.text('charge the car reports ' + Math.round(live.soc) + ' %', p.x + p.w - 250, 108, 17, t.dim, { align: 'right' });
-    cv.text(isNum(live.v) ? V(live.v) + ' V' : (s.source ? '-- V' : 'looking for the voltage'), p.x + p.w - 24, 112, 34, isNum(live.v) ? t.text : t.dim, { align: 'right', font: 'num' });
-
-    // this wake's values, else the last start's (dimmed by the sub line)
+    // this wake's values, else the last start's
     const from = isNum(c.rest) || isNum(c.crank) || c.runs && c.runs.length ? null : last;
-    const sub = from ? 'last start ' + dd(from.at) : 'this start';
     const runNow = c.runs && c.runs.length ? c.runs.slice().sort((a, b) => a - b)[c.runs.length >> 1] : null;
-    tile(cv, t, 24, 140, 510, 220, 'Resting (after standing)', 'rest', from ? from.rest : c.rest, sub);
-    tile(cv, t, 545, 140, 510, 220, 'Lowest seen while starting', 'crank', from ? from.crank : c.crank, sub);
-    tile(cv, t, 1066, 140, 510, 220, 'Engine running', 'run', from ? from.run : runNow, sub);
-
-    // this wake's voltage
-    G.panel(cv, t, 24, 372, 1552, 140, null);
-    const tr = s.trace || [], now = s.now, span = 10 * 60;
-    cv.text('This wake, last 10 minutes', 48, 396, 14, t.dim, { font: 'bold', spacing: 0.3 });
-    const ch = G.chart(cv, t, 40, 408, 1520, 100, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
-        xFmt: (x) => (x === 0 ? 'now' : Math.round(x / 60) + ' min'), yFmt: (y) => y.toFixed(0) + ' V', padLeft: 56,
-        marks: [{ y: 12.5, color: withAlpha(GO, 0.7) }],
-        series: [{ pts: tr.map((q) => [(q.t - now) / 1000, q.v]), color: t.accent, width: 2.5, fill: 0.12 }], empty: 'No readings yet' });
+    reading(cv, t, 0, 'Resting', 'rest', from ? from.rest : c.rest);
+    reading(cv, t, 1, 'Starting', 'crank', from ? from.crank : c.crank);
+    reading(cv, t, 2, 'Engine running', 'run', from ? from.run : runNow);
+    const ex = G.pageBottom(cv) - G.BOTTOM, y = 384 + ex / 2, tr = s.trace || [], now = s.now, span = 10 * 60;
+    K.text(cv, 'Now', 48, y + 40, 22, t.dim); K.text(cv, isNum(live.v) ? V(live.v) + ' V' : s.source ? '-- V' : 'Looking for the voltage', 48, y + 84, 40, isNum(live.v) ? '#ffffff' : t.dim, { bold: true, max: 250 });
+    const more = from ? K.pieces('Above: last start') + ' ' + dd(from.at) : isNum(live.soc) ? K.pieces('Charge') + ' ' + Math.round(live.soc) + ' %' : '';
+    if (more) K.text(cv, more, 48, y + 116, 22, t.dim, { lit: true });
+    const ch = G.chart(cv, t, 310, y + 4, 1260, 122 + ex / 2, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
+        xFmt: (x) => (x === 0 ? 'now' : Math.round(x / 60) + ' min'), yFmt: (q) => q.toFixed(0) + ' V', padLeft: 60,
+        series: [{ pts: tr.map((q) => [(q.t - now) / 1000, q.v]), color: t.accent, width: 3, fill: 0.12 }], empty: 'No readings yet' });
     if (isNum(s.startAt) && now - s.startAt < span * 1000) {
         const mx = Math.round(ch.X((s.startAt - now) / 1000));
-        cv.fillRect(mx - 1, ch.py, 3, ch.ph, t.crit);
-        cv.text('Engine start', mx + 6, ch.py + ch.ph - 6, 13, t.crit, { font: 'bold', spacing: 0.3 });
+        cv.fillRect(mx - 1, ch.py, 2, ch.ph, withAlpha('#ffffff', 0.6));
+        K.text(cv, 'Engine start', mx + 8, ch.py + ch.ph - 8, 18, t.text);
     }
 }
 
@@ -111,7 +92,7 @@ function history(cv, t, s) {
     const step = Math.max(1, Math.ceil(n / 6));
     const draw = (y, h, key, label, lo, hi, color) => {
         const vals = l.map((e) => e[key]), tr = trend(vals), sc = SCALES[key];
-        cv.text(label, 48, y - 8, 16, color, { font: 'bold' });
+        K.text(cv, label, 48, y - 8, 20, color, { bold: true });
         G.chart(cv, t, 40, y, 968, h, { xMin: 0, xMax: n - 1, yMin: lo, yMax: hi, xStep: step, xFmt: xf, yFmt: (v) => v.toFixed(1) + ' V', padLeft: 60,
             marks: sc.bands.slice(1).map((b) => ({ y: b[0], color: colorOf(t, sc.bands[sc.bands.indexOf(b) - 1][3]), label: b[0].toFixed(1) + ' V' })),
             series: [
@@ -121,22 +102,17 @@ function history(cv, t, s) {
     };
     draw(124, 160, 'rest', 'Resting, after standing', 11.6, 13.0, t.accent);
     draw(330, 160, 'crank', 'Lowest seen while starting', 8.5, 12.0, t.warn);
-    cv.text('dashed line: the trend', 1008, 116, 14, t.dim, { align: 'right' });
-
     const v = verdict(l), c = colorOf(t, v.color);
     G.panel(cv, t, 1040, 44, 536, 468, 'What it says');
-    cv.roundRect(1060, 96, 496, 70, 12, withAlpha(c, 0.18));
-    cv.text(v.word, 1308, 142, 28, c, { align: 'center', font: 'bold', spacing: 0.3 });
+    if (v.color === 'go') K.tick(cv, 1074, 134, 11, c); else cv.circle(1074, 134, 8, c);
+    K.text(cv, v.word, 1098, 146, 34, c, { bold: true, max: 450 });
     let y = 204;
     v.lines.forEach((line) => {
-        // wrap at about 44 characters
-        const words = line.split(' '); let row = '';
-        words.forEach((wd) => { if ((row + ' ' + wd).length > 50) { cv.text(row, 1064, y, 18, t.text); y += 26; row = wd; } else row = row ? row + ' ' + wd : wd; });
-        if (row) { cv.text(row, 1064, y, 18, t.text); y += 26; }
-        y += 10;
+        const words = K.pieces(line).split(' '); let row = '';
+        const put = () => { if (row) { K.text(cv, row, 1064, y, 22, t.text, { lit: true }); y += 30; } row = ''; };
+        words.forEach((wd) => { if (cv.textWidth(row + ' ' + wd, 22, { font: 'label', literal: true }) > 480) put(); row = row ? row + ' ' + wd : wd; });
+        put(); y += 12;
     });
-    cv.text('General guidance for a 12 V battery,', 1064, 472, 14, t.dim);
-    cv.text('not BMW\'s own limits.', 1064, 492, 14, t.dim);
 }
 
 function draw(cv, t, view, s) {

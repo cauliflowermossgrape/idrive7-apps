@@ -48,7 +48,6 @@
  * Raw diagnostic JSON preserves Unicode as escaped code units rather than unreadable glyphs.
  */
 const mgu = require('./kit/mgu');
-const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
 const { Diag, hex, NRC, replyTo } = require('./kit/diag');
 const { DidReader } = require('./kit/dids');
@@ -61,6 +60,7 @@ const { t: translate, getLanguage, plural } = require('./kit/i18n');
 const fonts = require('./kit/fonts');
 const More = require('./more');
 const Extras = require('./extras');
+const Pages = require('./pages');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTHS_RU_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -99,7 +99,9 @@ function parseDue(s, now) {
     };
 }
 
-const W = 1600, H = 520, PER_PAGE = 5;
+Pages.useDue(parseDue);
+
+const W = 1600, H = 520;
 const GO = '#2fd27a';
 const KOMBI = 'de.bmw.infotainment.KombiInterface_2';
 const COLORS = { DEFAULT: 0, RED: 1, YELLOW: 2, GREEN: 3, ORANGE: 4 };
@@ -276,16 +278,18 @@ const value = (s) => {
 /** the code points of a text the fonts cannot draw, for the log (what the car really sent) */
 const codes = (s) => String(s).replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
+/** a due date n months from now, as the car writes it */
+const inMonths = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
 const DEMO = {
     list: [
-        { id: 1, colour: 3, name: 'Engine oil', way: '12 300 km', date: '09/2027' },
+        { id: 1, colour: 3, name: 'Engine oil', way: '12 300 km', date: inMonths(9) },
         { id: 2, colour: 3, name: 'Front brakes', way: '21 800 km', date: '' },
         { id: 6, colour: 3, name: 'Rear brakes', way: '38 500 km', date: '' },
-        { id: 3, colour: 2, name: 'Brake fluid', way: '', date: '11/2026' },
-        { id: 17, colour: 3, name: 'Vehicle check', way: '9 800 km', date: '11/2027' },
-        { id: 32, colour: 3, name: 'Statutory vehicle inspection', way: '', date: '05/2028' },
+        { id: 3, colour: 2, name: 'Brake fluid', way: '', date: inMonths(1) },
+        { id: 17, colour: 3, name: 'Vehicle check', way: '9 800 km', date: inMonths(11) },
+        { id: 32, colour: 3, name: 'Statutory vehicle inspection', way: '', date: inMonths(17) },
     ],
-    sba: { text: 'Engine oil', way: '12 300 km', date: '09/2027', colour: 3 },
+    sba: { text: 'Engine oil', way: '12 300 km', date: inMonths(9), colour: 3 },
 };
 
 mgu.run({
@@ -354,7 +358,7 @@ mgu.run({
             if (!on && volt) volt.want(false);
         }
 
-        const items = () => mergeCbs(useDemo() ? DEMO.list : list || [], useDemo() ? [] : liveRecords());
+        const items = () => Pages.order(mergeCbs(useDemo() ? DEMO.list : list || [], useDemo() ? [] : liveRecords()));
         const summary = () => (useDemo() ? DEMO.sba : sba);
         /** The Service page's rows: the car's items, then your own (marked YOUR OWN) */
         const rows = () => items().concat(more.rows(useDemo()));
@@ -575,13 +579,13 @@ mgu.run({
                 },
                 note: () => msg || (cardPage ? '* Candidate decoding; see Diagnostics for all ECU records and raw bytes.'
                     : (hint && hint.text) || ''),
-                actions: () => [{
+                actions: () => (settings.get('diagPage') ? [{
                     label: 'CBS details ' + (cardPage + 1) + '/4',
                     run: () => { cardPage = (cardPage + 1) % 4; changed(); return null; },
                 }, {
                     label: scanBusy ? 'Reading...' : 'Read CBS',
                     run: () => { refreshCbs(); return null; },
-                }].concat(it.native && RESETTABLE[it.id] ? [{
+                }] : []).concat(it.native && RESETTABLE[it.id] ? [{
                     label: reset && reset.item && reset.item.id === it.id && !reset.busy ? 'Confirm reset' : 'Reset',
                     color: reset && reset.item && reset.item.id === it.id ? '#ef2b2d' : null,
                     run: () => { resetPress(); return null; },
@@ -635,130 +639,38 @@ mgu.run({
         }
 
         /* ---------- drawing ---------- */
-        const pages = () => ['Service', 'Engine'].concat(more.TABS, settings.get('diagPage') ? ['Diagnostics'] : []);
+        const pages = () => ['Service', 'Engine'].concat(more.tabs(), settings.get('diagPage') ? ['Diagnostics'] : []);
         const pageName = () => pages()[page];
-        const COL = (t, c) => [t.dim, t.crit, t.warn, GO, t.warn][c] || t.dim;
-        const LBL = ['', 'Due now', 'Due soon', 'OK', 'Due soon'];
-
-        function tile(cv, t, x, w, label, value, sub, col) {
-            G.panel(cv, t, x, 44, w, 115, label);
-            cv.text(value, x + 18, 142, 44, col, { font: 'num' });
-            if (sub) cv.text(sub, x + w - 18, 142, 22, t.dim, { align: 'right' });
-        }
-
-        function fit(cv, s, size, max, opt) {
-            return fitText(cv, s, size, max, opt);
-        }
+        const fit = (cv, text, size, max, opt) => fitText(cv, text, size, max, opt);
+        let first = 0, drag = 0, listed = 5;                 // the list's top row
 
         function drawMain(cv, t, its) {
-            const s = summary(), car = its.filter((i) => !i.own);       // (the tiles are the car's: your own are in the list)
-            const red = car.filter((i) => i.colour === 1).length, soon = car.filter((i) => i.colour === 2 || i.colour === 4).length;
-            tile(cv, t, 24, 760, 'Next service', s ? s.way || s.date || '--' : '--', s ? fit(cv, s.text, 22, 380) : 'waiting for the car', s ? COL(t, s.colour) : t.dim);
-            tile(cv, t, 804, 374, 'Due soon', String(soon), plural(soon, 'items', 'items'), soon ? t.warn : GO);
-            tile(cv, t, 1198, 378, 'Due now', String(red), plural(red, 'items', 'items'), red ? t.crit : GO);
-            // room below the page (where the kit gives it): another row where one fits whole (the rows stay
-            // compact, as Fault Scanner's); the bottom line moves down with the panel's bottom
-            const ex = G.pageBottom(cv) - G.BOTTOM;
-            const rows = PER_PAGE + Math.floor(ex / 55);
-            // the bottom line: an item's details, or what the last button did (reset)
-            // (where the kit runs the screen the item's card shows its hint and the reset's progress)
-            const selectedRecord = its[sel] && its[sel].record;
-            const extra = selectedRecord ? 'UDS candidate: ' + selectedRecord.source + ', counter ' + selectedRecord.count
-                + ', availability ' + valueText(selectedRecord.avail, '%')
-                + ', interval ' + valueText(selectedRecord.intervalKm, ' km')
-                + ' / ' + valueText(selectedRecord.intervalMonths, ' months') : '';
-            const line = cv.own ? '' : msg || more.note() || (hint ? hint.name + ':  ' + hint.text : extra);
-            const per = line ? rows - 1 : rows;                  // the bottom line takes the last row
-            G.panel(cv, t, 24, 176, 1552, 336, 'Service requirements' + (its.length > per ? '  ' + (Math.floor(sel / per) + 1) + '/' + Math.ceil(its.length / per) : ''));
-            if (line) {
-                cv.roundRect(40, 470 + ex, 1520, 38, 8, withAlpha(t.accent, 0.12));
-                cv.text(fit(cv, line, 22, 1490), 56, 496 + ex, 22, t.text);
-            }
-            if (!its.length) {
-                cv.text('Waiting for the service data from the instrument cluster (ignition on)...', 800, 369 + Math.round(ex / 2), 28, t.dim, { align: 'center' });
-                return;
-            }
-            const first = Math.floor(sel / per) * per;
-            its.slice(first, first + per).forEach((it, i) => {
-                const y = 232 + i * 55, col = COL(t, it.colour);
-                // a row tapped, or pressed with the controller: its card
-                if (cv.own) cv.target(40, y - 4, 1520, 50, () => openRow(first + i),
-                    'item' + (it.native ? it.id : it.key), 8);
-                if (!cv.own && first + i === sel) cv.roundRect(40, y - 4, 1520, 50, 8, withAlpha(t.accent, 0.18));   // (the kit rings the row the controller is on)
-                cv.roundRect(48, y + 4, 8, 34, 4, col);
-                cv.text(fit(cv, it.name, 30, 720, { font: 'bold' }), 76, y + 32, 30, t.text, { font: 'bold' });
-                cv.text(it.way || '--', 1040, y + 32, 30, it.way ? t.text : t.dim, { align: 'right', font: 'bold' });
-                cv.text(it.date || '--', 1250, y + 32, 28, it.date ? t.text : t.dim, { align: 'right' });
-                if (it.own) {
-                    // your own interval: a clear marker, outlined (the car's are filled)
-                    cv.roundRect(1310, y + 6, 230, 34, 6, withAlpha(col, 0.12));
-                    cv.strokeRoundRect(1310, y + 6, 230, 34, 6, 2, withAlpha(t.accent, 0.9));
-                    cv.text('Your own' + (LBL[it.colour] ? ', ' + (it.colour === 1 ? 'due' : it.colour === 2 ? 'soon' : 'OK') : ''), 1425, y + 31, 18, t.text, { align: 'center', font: 'bold', spacing: 0.3 });
-                } else if (LBL[it.colour] || !it.native) {
-                    cv.roundRect(1310, y + 6, 230, 34, 6, withAlpha(col, 0.22));
-                    cv.text(it.native ? LBL[it.colour] : 'UDS / unverified', 1425, y + 31, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
-                }
-            });
+            const s = summary();
+            // the bottom line: an item's details, or what the last button did (reset); where the kit runs the screen
+            // the item's card shows them
+            const line = cv.own ? '' : msg || more.note() || (hint ? hint.name + ':  ' + hint.text : '');
+            const shown = listed = Pages.perPage(cv, line);
+            if (!cv.own) first = Math.floor(sel / shown) * shown;
+            first = Math.max(0, Math.min(first, its.length - shown));
+            Pages.service(cv, t, { next: s, items: its, first, sel, line, open: openRow });
         }
+        if (ctx.onScroll) ctx.onScroll((dy) => {
+            if (pageName() !== 'Service') return false;
+            drag += dy;
+            const n = Math.trunc(drag / Pages.ROW), to = Math.max(0, first + n);
+            if (!n) return first > 0 || dy > 0;
+            drag -= n * Pages.ROW;
+            const before = first; first = Math.min(to, Math.max(0, rows().length - listed)); if (first !== before) changed();
+            return first !== before;
+        });
 
-        /** The engine unit's oil, spark plugs, hours and particulate filter. */
+        /** The engine unit's oil, spark plugs, hours and particulate filter; a diesel's filter. */
         function drawEngine(cv, t) {
-            if (engine.kind === 'diesel' && !useDemo()) return drawDiesel(cv, t);
-            const v = useDemo() ? ENGINE_DEMO : engine.values;
-            const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
-            const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
-            const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-                cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
-            };
-            const life = (p) => (!G.isNum(p) ? null : p < 10 ? t.crit : p < 25 ? t.warn : null);
-            const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
-            G.panel(cv, t, 24, 44, 500, 468, 'Oil');
-            [['Life by engine hours', num(v.oilHours, 0, '%'), life(v.oilHours)], ['Life by fuel used', num(v.oilFuel, 0, '%'), life(v.oilFuel)],
-                ['Engine hours on it', num(v.oilEngineH, 0, 'h')], ['Distance on it', km(v.oilKm)]]
-                .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
-            G.panel(cv, t, 544, 44, 500, 468, 'Spark plugs and engine');
-            [['Spark plugs: left', km(v.plugsLeft), G.isNum(v.plugsLeft) && v.plugsLeft < 5000 ? t.warn : null],
-                ['Spark plugs: driven', km(v.plugsDriven)], ['Engine hours', num(v.engineHours, 0, 'h')]]
-                .forEach((r, i) => row(568, 452, 136 + i * step, r[0], r[1], r[2]));
-            G.panel(cv, t, 1064, 44, 512, 468, 'Particulate filter');
-            const two = engine.twin && !useDemo();
-            [[two ? 'Soot, bank 1' : 'Soot', num(v.soot, 1, 'g')]].concat(two ? [['Soot, bank 2', num(v.soot2, 1, 'g')]] : [],
-                [['Load (adapted)', num(v.opfLoad, 3)], ['Ash (adapted)', num(v.opfAsh, 3)]])
-                .forEach((r, i) => row(1088, 464, 136 + i * (two ? Math.round(step * 0.78) : step), r[0], r[1]));
-            const at = engine.at ? new Date(engine.at).toTimeString().slice(0, 5) : '';
-            const note = useDemo() ? '' : engine.busy && !engine.at ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
-                : engine.at ? (two ? 'From the engine unit' + '  ·  ' + at : 'From the engine unit (B58 / B48 / B38), read ' + at) : 'Not read yet';
-            cv.text(fit(cv, note, 20, 1500), 48, 496 + ex, 20, engine.error ? t.warn : t.dim);
-        }
-
-        /** A B47 / B57 diesel: its particulate filter, its regenerations and what came since the last one. */
-        function drawDiesel(cv, t) {
-            const v = engine.values;
-            const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
-            const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
-            const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-                cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
-            };
-            const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
-            const hot = G.isNum(v.dpfTemp) && v.dpfTemp >= REGEN_TEMP;
-            G.panel(cv, t, 24, 44, 500, 468, 'Particulate filter');
-            [['Soot', num(v.soot, 1, 'g')], ['Oil ash', num(v.ash, 1, 'g')], ['Temperature before', num(v.dpfTemp, 0, '°C'), hot ? t.warn : null],
-                ['Pressure across', num(v.dpfDp, 1, 'hPa')]]
-                .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
-            G.panel(cv, t, 544, 44, 500, 468, 'Regeneration');
-            const state = !G.isNum(v.dpfTemp) ? '--' : hot ? 'Likely running' : 'Not running';
-            cv.text(state, 568, 150, 34, hot ? t.warn : state === '--' ? t.dim : t.text, { font: 'bold', spacing: 0.3 });
-            cv.text(hot ? 'Hotter than ' + REGEN_TEMP + ' °C before the filter: keep driving' : 'From the temperature before the filter', 568, 186, 20, t.dim);
-            [['Regenerations', num(v.regens, 0)], ['Average every', km(v.avgKm)]]
-                .forEach((r, i) => row(568, 452, 136 + (i + 1.5) * step, r[0], r[1]));
-            G.panel(cv, t, 1064, 44, 512, 468, 'Since the last one');
-            [['Distance', km(v.sinceKm)], ['Engine time', num(v.sinceH, 1, 'h')], ['Fuel', num(v.sinceL, 1, 'l')]]
-                .forEach((r, i) => row(1088, 464, 136 + i * step, r[0], r[1]));
-            const note = engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
-                : engine.at ? 'From the engine unit (B47 / B57 diesel), read ' + new Date(engine.at).toTimeString().slice(0, 5) : 'Not read yet';
-            cv.text(fit(cv, note, 20, 1500), 48, 496 + ex, 20, engine.error ? t.warn : t.dim);
+            const demo = useDemo(), dieselUnit = engine.kind === 'diesel' && !demo;
+            const note = demo ? '' : engine.busy && !engine.at ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
+                : engine.at ? translate('Read at') + ' ' + new Date(engine.at).toTimeString().slice(0, 5) : 'Not read yet';
+            const s = { two: engine.twin && !demo, note, bad: !!engine.error && !demo, regenTemp: REGEN_TEMP };
+            if (dieselUnit) Pages.diesel(cv, t, engine.values, s); else Pages.engine(cv, t, demo ? ENGINE_DEMO : engine.values, s);
         }
 
         function drawDiag(cv, t) {
@@ -818,9 +730,8 @@ mgu.run({
                 { x: 652, label: scanBusy ? 'Reading...' : 'Read CBS', run: () => { refreshCbs(); } },
             ];
             controls.forEach((button, i) => {
-                cv.roundRect(button.x, by, 280, 40, 6, withAlpha(t.accent, 0.18));
-                cv.text(button.label, button.x + 140, by + 28, 22, t.text, { align: 'center' });
-                if (cv.own) cv.target(button.x, by, 280, 40, button.run, 'cbs-diag-' + i, 6);
+                if (cv.own) G.button(cv, t, button.x, by, 280, 42, button.label, button.run, { key: 'cbs-diag-' + i });
+                else cv.text(button.label, button.x + 140, by + 28, 22, t.text, { align: 'center' });
             });
         }
 
@@ -843,7 +754,7 @@ mgu.run({
             if (!force && drawn === version) return;
             drawn = version;
             const t = ctx.theme();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             const its = rows();
             sel = Math.min(sel, Math.max(0, its.length - 1));
             page = Math.min(page, pages().length - 1);
@@ -883,7 +794,7 @@ mgu.run({
             if (pageName() !== 'Service') { showMsg(pageName() + ' is read-only'); return; }
             const row = rows()[sel];
             // your own row: Reset service never marks it (it is the car's reset); Mark done is on its card and on Intervals
-            if (row && row.own) { reset = null; showMsg(row.name + ': your own item, not the car\'s. Mark it done on the Intervals page'); return; }
+            if (row && row.own) { reset = null; showMsg(row.name + ': your own item, not the car\'s. Mark it done on the My items page'); return; }
             resetPress();
         });
         // where the kit runs the screen the rows open their cards (with Reset): none of these in its bar
@@ -905,7 +816,8 @@ mgu.run({
         if (ui.isVisible('MAIN')) shown(true);
         if (ui.onFocus) ui.onFocus((name, on) => { if (name === 'MAIN' && on) redraw(); });
         settings.onChange(() => changed());
-        setInterval(changed, 2000);         // the diagnostics page shows live status
+        // live status on these pages; the others are drawn when something changes
+        setInterval(() => { if (shownNow && ['Diagnostics', 'Battery', 'Garage'].indexOf(pageName()) >= 0) changed(); }, 2000);
         render(true).then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },
 });

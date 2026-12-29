@@ -8,97 +8,93 @@
  *               targets [{ x, y, w, h, act }] (act(): what a tap does; 'close' closes the sheet)
  *   move(d)     controller knob: d clicks (+ = clockwise)
  *   press()     controller press; back(): tilt left. Both return 'close' to close the sheet.
+ *   moving()    (optional) something glides: drawn again at once; without it, always
  *   top()       (optional) the controller is at the sheet's top: pushed up, it goes to the header's tabs
  *   title       the header's text
  *
- *   listSheet(settings)     the app's settings: a row per setting, a list of values to pick from; opts.extra: the
- *                           app's own rows at the very bottom ({ label, value, open() -> a sheet shown in its place,
- *                           its Back / 'close' back to the settings })
+ *   listSheet(settings)     the app's settings: a row per setting, beside it the values to pick from
  *   cardSheet(spec)         a card: title, rows of label and value, action buttons
- *   list(), pill()          the settings' scrolling rows and round buttons, for an app's own sheets
  */
 const { withAlpha } = require('./canvas');
 const G = require('./gauges');
+const K = require('./look');
 const { t: translate } = require('./i18n');
 
 const W = 1600, TOP = 46, BOTTOM = 512;
-const ROW_H = 66, GAP = 8;
+// the settings on the left, what the one in hand can be on the right
+const LX = 24, LW = 880, RX = 960, RW = 604, ROW_H = 72, VALUE_H = 62, SWITCH_W = 66;
 
 /* ---------------- drawing helpers ---------------- */
+/** A word over a line of light (look.js button); on: lit in the theme's colour; opts.color: its own. */
 function pill(r, t, x, y, w, h, label, on, opts) {
-    const o = opts || {}, S = t.sel || t.accent;
-    const c = o.color || S;
-    r.roundRect(x, y, w, h, h / 2, on ? withAlpha(c, 0.9) : withAlpha('#ffffff', 0.08));
-    if (!on) r.strokeRoundRect(x, y, w, h, h / 2, 1.5, withAlpha(o.color || '#ffffff', o.color ? 0.7 : 0.22));
-    r.text(label, x + w / 2, y + h / 2 + 9, 24, on ? '#ffffff' : o.color || t.text, { align: 'center', font: 'bold', spacing: 1 });
+    const c = opts && opts.color;
+    K.use(t.id);
+    K.button(r, G, x, y, w, h, label, null, label, { main: on });
+    if (c) r.fillRect(x + w * 0.2, y + h - 3, w * 0.6, 3, withAlpha(c, on ? 1 : 0.7));
 }
-function toggle(r, t, x, y, on) {
-    const S = t.sel || t.accent, w = 76, h = 38;
-    r.roundRect(x, y, w, h, h / 2, on ? S : withAlpha('#ffffff', 0.16));
-    r.circle(on ? x + w - h / 2 : x + h / 2, y + h / 2, h / 2 - 5, '#ffffff');
+/* A switch, its right edge at xr. */
+function toggle(r, xr, cy, on) {
+    const x = xr - SWITCH_W;
+    r.roundRect(x, cy - 4, SWITCH_W, 8, 4, K.white(0.16));
+    if (on) { K.glow(r, x + SWITCH_W / 2, cy, 46, K.C.glow, 0.34); r.roundRect(x, cy - 4, SWITCH_W - 13, 8, 4, K.C.accent); }
+    r.circle(on ? xr - 13 : x + 13, cy, 14, on ? '#ffffff' : '#a3abb7');
 }
-function chevron(r, t, x, y, c) {
-    r.line(x, y - 9, x + 9, y, 3, c);
-    r.line(x + 9, y, x, y + 9, 3, c);
-}
-function fit(r, s, size, w, font) {
-    s = translate(String(s));
-    if (r.textWidth(s, size, { font }) <= w) return s;
-    while (s.length > 1 && r.textWidth(s + '...', size, { font }) > w) s = s.slice(0, -1);
-    return s + '...';
-}
+const chevron = (r, x, cy, c) => r.polyline([[x, cy - 9], [x + 9, cy], [x, cy + 9]], 2.8, c);
 
 /**
- * A scrolling list of rows: rows = [{ label, value, kind: 'toggle'|'more'|'radio', on }].
- * Draws them from y0, keeps row `focus` in view (smooth), returns the rows' rects.
+ * A scrolling column of rows, n of them, h high each: draw(i, y) draws one. Row `focus` is kept in view (it glides there;
+ * a finger moves the list at once). Returns the rows' rects.
  */
-function list(r, t, key, rows, focus, y0, controller) {
+function column(r, key, n, focus, x, y0, w, h, draw) {
     // (r.extra: the page reaches lower on screen, display.js)
-    const S = t.sel || t.accent, bottom = BOTTOM + (r.extra || 0), H = bottom - y0;
-    const total = rows.length * (ROW_H + GAP) - GAP;
-    const fy = focus * (ROW_H + GAP);
-    // st.y: where the list should be; st.show: where it is drawn (glides there, follows a finger at once).
+    const bottom = BOTTOM + (r.extra || 0), H = bottom - y0, total = n * h, fy = focus * h;
+    // st.y: where the list should be; st.show: where it is drawn.
     // The focused row is brought into view when the focus moves, so a finger can scroll it away.
-    const st = list.scroll[key] || (list.scroll[key] = { y: 0, show: 0, focus: -1, drag: false });
+    const st = column.scroll[key] || (column.scroll[key] = { y: 0, show: 0, focus: -1, drag: false });
+    column.drawn.push(st);
     if (st.focus !== focus) {
         st.focus = focus;
         if (fy < st.y) st.y = fy;
-        if (fy + ROW_H > st.y + H) st.y = fy + ROW_H - H;
+        if (fy + h > st.y + H) st.y = fy + h - H;
     }
     st.y = Math.max(0, Math.min(st.y, Math.max(0, total - H)));
     st.show = st.drag || Math.abs(st.y - st.show) < 0.5 ? st.y : st.show + (st.y - st.show) * 0.35;
-    const sy = st.show;
     const rects = [];
-    r.clip(0, y0, W, H);
-    rows.forEach((row, i) => {
-        const y = y0 + i * (ROW_H + GAP) - sy;
-        if (y + ROW_H < y0 || y > bottom) return;
-        const x = 40, w = W - 80, on = i === focus && controller;
-        r.roundRect(x, y, w, ROW_H, 14, on ? withAlpha(S, 0.22) : withAlpha('#ffffff', 0.05));
-        if (on) r.strokeRoundRect(x, y, w, ROW_H, 14, 2, S);
-        const cy = y + ROW_H / 2;
-        let right = x + w - 28;
-        if (row.kind === 'toggle') { toggle(r, t, right - 76, cy - 19, row.on); right -= 100; } else if (row.kind === 'more') { chevron(r, t, right - 9, cy, t.dim); right -= 34; } else if (row.kind === 'radio') {
-            r.circle(right - 15, cy, 15, row.on ? S : withAlpha('#ffffff', 0.25));
-            r.circle(right - 15, cy, row.on ? 6 : 12, row.on ? '#ffffff' : t.bg);
-            right -= 44;
-        }
-        const vw = row.value != null ? Math.min(560, r.textWidth(String(row.value), 26)) : 0;
-        // (row.color: a row of the kit's own that must stand out, e.g. Stop all in red)
-        if (row.color) r.roundRect(x, y, 8, ROW_H, 4, row.color);
-        if (row.value != null) r.text(fit(r, row.value, 26, 560), right, cy + 9, 26, row.color || (row.on && row.kind === 'radio' ? t.text : t.dim), { align: 'right' });
-        r.text(fit(r, row.label, 28, right - vw - 40 - (x + 28)), x + 28, cy + 10, 28, row.color || t.text, row.color ? { font: 'bold' } : undefined);
-        rects.push({ i, x, y: Math.max(y, y0), w, h: Math.min(y + ROW_H, bottom) - Math.max(y, y0) });
-    });
+    r.clip(x - 40, y0, w + 80, H);
+    for (let i = 0; i < n; i++) {
+        const y = y0 + i * h - st.show;
+        if (y + h < y0 || y > bottom) continue;
+        draw(i, y);
+        rects.push({ i, x, y: Math.max(y, y0), w, h: Math.min(y + h, bottom) - Math.max(y, y0) });
+    }
     r.noclip();
     if (total > H) {
         // scroll position
-        const bh = Math.max(40, H * H / total), by = y0 + (H - bh) * (sy / (total - H));
-        r.roundRect(W - 22, by, 6, bh, 3, withAlpha('#ffffff', 0.3));
+        const bh = Math.max(40, H * H / total), by = y0 + (H - bh) * (st.show / (total - H));
+        r.roundRect(x + w + 12, by, 4, bh, 2, K.white(0.3));
     }
     return rects;
 }
-list.scroll = {};
+column.scroll = {};
+// the lists of the frame drawn last
+column.drawn = [];
+const gliding = () => column.drawn.some((st) => st.show !== st.y);
+
+/** A row: { label, value, kind: 'toggle' | 'more' | 'radio', on, color }; here: the one in hand, a blade this strong. */
+function row(r, o, x, y, w, here, strength, maxValue) {
+    const cy = y + ROW_H / 2;
+    if (here) K.blade(r, x, y + 3, w, ROW_H - 6, strength, 0); else K.hair(r, x + 14, y + ROW_H - 1, w - 20, 0.17);
+    let right = x + w - 18;
+    if (o.kind === 'toggle') { toggle(r, right, cy, o.on); right -= SWITCH_W + 22; } else if (o.kind === 'more') { chevron(r, right - 9, cy, here ? K.WHITE : K.DIM); right -= 34; } else if (o.kind === 'radio') { if (o.on) K.tick(r, right - 14, cy, 10, here ? K.WHITE : K.C.accent); right -= 44; }
+    const vw = o.value != null ? Math.min(maxValue, r.textWidth(translate(String(o.value)), 24)) : 0;
+    if (o.value != null) K.text(r, o.value, right, cy + 9, 24, here ? K.white(0.88) : K.DIM, { align: 'right', max: maxValue });
+    K.text(r, o.label, x + 24, cy + 10, 27, o.color && !here ? o.color : K.white(here ? 1 : 0.86), { bold: here || !!o.color, max: right - vw - 24 - (x + 24) });
+}
+/** A list over the whole width: rows as row() takes them, from y0 down; returns their rects. */
+function list(r, t, key, rows, focus, y0, controller) {
+    return column(r, key, rows.length, focus, LX, y0, W - 2 * LX - 12, ROW_H, (i, y) => row(r, rows[i], LX, y, W - 2 * LX - 12, i === focus, controller ? 1 : 0.5, 560));
+}
+list.scroll = column.scroll;
 
 /* ---------------- settings ---------------- */
 function values(s, settings) {
@@ -142,55 +138,87 @@ function listSheet(settings, title, opts) {
         controller: false,                  // the controller was used: show where it is
         child: null,                         // an extra row's own sheet, shown in the settings' place
         rows() {
-            if (this.open) {
-                const cur = settings.get(this.open.key);
-                return values(this.open, settings).map((v) => ({ label: v[1], kind: 'radio', on: v[0] === cur }));
-            }
             return entries(this.group).map((s) => (s.extra ? { label: s.extra.label, value: valueOf(s.extra), kind: s.extra.color ? null : 'more', color: s.extra.color }
                 : s.group && !s.key ? { label: s.group, kind: 'more' }
-                : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
-                    : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null }));
+                    : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
+                        : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null }));
         },
         draw(r, t) {
+            column.drawn = [];
             // (its taps through fromChild too, so its Back / 'close' comes back here)
             // (a child that fails to draw is dropped, and the error goes to display.js's log: the settings come
             // back on the next frame rather than a blank sheet)
             if (this.child) {
                 try { return (this.child.draw(r, t) || []).map((q) => Object.assign({}, q, { act: () => this.fromChild(q.act && q.act()) })); } catch (e) { this.child = null; throw e; }
             }
-            r.clear(t.bg);
+            K.stage(r, t);
             const rows = this.rows();
             // a switch that hid settings below the focus ("when"): the focus stays on the list
             if (!this.open) this.focus = Math.min(this.focus, rows.length - 1);
-            // the header's tab names the sheet; a value list names its setting here
-            if (this.open || this.group) r.text(this.open ? this.open.label : this.group, 44, TOP + 40, 32, t.text, { font: 'bold' });
-            else if (version) r.text('Version ' + version, 44, TOP + 38, 24, t.dim);
-            const targets = [];
-            // Back (a value list) / Done (the settings): top right
-            const bw = 150, bx = W - 40 - bw, by = TOP + 8;
-            // (the controller reaches it turning up from the first row: place -1)
-            pill(r, t, bx, by, bw, 46, this.open || this.group ? 'Back' : 'Done', this.controller && (this.open ? this.sub : this.focus) === -1);
-            targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: 58, act: () => this.back() });
-            const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller);
-            rects.forEach((q) => targets.push(Object.assign(q, { act: () => { if (this.open) this.sub = q.i; else this.focus = q.i; return this.choose(); } })));
+            const targets = [], at = this.controller, top = TOP + 74;
+            const s = this.open || entries(this.group)[Math.max(0, this.focus)] || null, bool = !!s && s.type === 'bool';
+            // the header's tab names the sheet; a group names itself here
+            if (this.group) K.text(r, this.group, LX + 14, TOP + 44, 36, K.WHITE, { bold: true, max: LW - 20 });
+            else if (version) K.text(r, 'Version ' + version, LX + 14, TOP + 42, 24, K.DIM, { max: LW - 20 });
+            // the settings: the one the controller is on (or tapped last) is the blade, dimmer while its values are picked from
+            const act = (i) => () => { this.open = null; this.focus = i; return this.choose(); };
+            column(r, this.listKey(), rows.length, this.focus, LX, top, LW, ROW_H, (i, y) => {
+                row(r, rows[i], LX, y, LW, i === this.focus, at && !this.open ? 1 : 0.5, 360);
+            }).forEach((q) => targets.push(Object.assign(q, { act: act(q.i) })));
+            // Back (values, a group) / Done (the settings): top right (the controller reaches it turning up from the first
+            // row: place -1)
+            const bw = 150, bx = RX + RW - bw, by = TOP + 6, h = 50, end = this.open || this.group ? 'Back' : 'Done';
+            const lit = at && (this.open ? this.sub : this.focus) === -1;
+            K.button(r, G, bx, by, bw, h, end, null, end, { main: lit });
+            targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: h + 12, act: () => this.back() });
+            if (!s) return targets;
+            // beside them what the setting can be: its values, or the settings of its group
+            const name = s.extra ? s.extra.label : s.key ? s.label : s.group;
+            K.text(r, name, RX + 14, TOP + 42, 30, K.WHITE, { bold: true, max: RW - bw - 40 });
+            K.hair(r, RX, top - 6, RW, 0.4);
+            const vals = s.key ? values(s, settings) : null, cur = s.key ? settings.get(s.key) : null;
+            if (s.extra) {
+                if (s.extra.value) K.text(r, valueOf(s.extra), RX + 24, top + 42, 24, K.SOFT, { max: RW - 40 });
+            } else if (!s.key) entries(s.group).slice(0, 7).forEach((m, i) => K.text(r, m.label, RX + 24, top + 42 + i * 46, 24, K.SOFT, { max: RW - 40 }));
+            else if (bool || vals) {
+                const list = bool ? [[true, 'On'], [false, 'Off']] : vals, picked = list.findIndex((v) => (bool ? v[0] === !!cur : v[0] === cur));
+                column(r, 'v_' + s.key, list.length, this.open ? Math.max(0, this.sub) : Math.max(0, picked), RX, top, RW, VALUE_H, (i, y) => {
+                    const on = i === picked, here = !!this.open && i === this.sub, cy = y + VALUE_H / 2;
+                    if (here) K.blade(r, RX, y + 3, RW, VALUE_H - 6, 1, 0); else K.hair(r, RX + 14, y + VALUE_H - 1, RW - 20, 0.13);
+                    K.text(r, list[i][1], RX + 24, cy + 9, 26, here || on ? K.WHITE : K.SOFT, { bold: on, max: RW - 90 });
+                    if (on) K.tick(r, RX + RW - 34, cy, 10, here ? K.WHITE : K.C.accent);
+                }).forEach((q) => targets.push(Object.assign(q, { act: () => { this.pick(s, list[q.i][0]); } })));
+            }
             return targets;
         },
-        key() { return this.open ? 'v_' + this.open.key : this.group ? 'g_' + this.group : 'settings'; },
+        /** Something glides: display.js draws it again at once, else about once a second. A child sheet says it itself, or is always drawn. */
+        moving() { return this.child ? !this.child.moving || this.child.moving() : gliding(); },
+        listKey() { return this.group ? 'g_' + this.group : 'settings'; },
+        pick(s, v) { if (v !== settings.get(s.key)) settings.set(s.key, v, 'user'); this.open = null; },
+        /** the list a finger at x is on: the settings, or right of them the values */
+        listAt(x) {
+            const s = this.open || entries(this.group)[Math.max(0, this.focus)];
+            return s && s.key && (x == null ? this.open : x >= RX - 20) ? 'v_' + s.key : this.listKey();
+        },
         /** the controller is on Done / Back: pushed up from here it goes to the header's tabs */
         top() { if (this.child) return this.child.top ? this.child.top() : false; return (this.open ? this.sub : this.focus) === -1; },
-        /** touch: the list moved by dy (px, + = further down the list) while the finger is on it */
-        scroll(dy) {
-            if (this.child) { if (this.child.scroll) this.child.scroll(dy); return; }
-            const st = list.scroll[this.key()];
-            if (st) { st.y += dy; st.drag = true; }
+        /** touch: the list under the finger (x) moved by dy (px, + = further down the list) while the finger is on it */
+        scroll(dy, x) {
+            if (this.child) { if (this.child.scroll) this.child.scroll(dy, x); return; }
+            const st = column.scroll[this.listAt(x)];
+            if (st) { st.y += dy; st.drag = true; this.dragged = st; }
         },
-        release() { if (this.child) { if (this.child.release) this.child.release(); return; } const st = list.scroll[this.key()]; if (st) st.drag = false; },
+        release() {
+            if (this.child) { if (this.child.release) this.child.release(); return; }
+            if (this.dragged) this.dragged.drag = false;
+            this.dragged = null;
+        },
         /** what the child sheet's press / back / tap returned: its 'close' brings the settings back */
         fromChild(res) { return Promise.resolve(res).then((v) => { if (v === 'close') this.child = null; return null; }); },
         move(d) {
             if (this.child) { this.child.move(d); return; }
             this.controller = true;
-            const n = this.rows().length;
+            const n = (this.open ? values(this.open, settings) : this.rows()).length;
             if (this.open) this.sub = Math.max(-1, Math.min(n - 1, this.sub + d));
             else this.focus = Math.max(-1, Math.min(n - 1, this.focus + d));
         },
@@ -203,8 +231,7 @@ function listSheet(settings, title, opts) {
         choose() {
             if (this.open) {
                 const v = values(this.open, settings)[this.sub];
-                if (v && v[0] !== settings.get(this.open.key)) settings.set(this.open.key, v[0], 'user');
-                this.open = null;
+                if (v) this.pick(this.open, v[0]); else this.open = null;
                 return null;
             }
             const s = entries(this.group)[this.focus];
@@ -241,37 +268,30 @@ function cardSheet(spec) {
         title: spec.title || '',
         focus: 0, controller: false, onClose: null,
         draw(r, t) {
-            r.clear(t.bg);
-            const targets = [];
-            const actions = get('actions') || [];
+            K.stage(r, t);
+            const targets = [], actions = get('actions') || [], x = LX + 14, w = W - 2 * x, bottom = BOTTOM + (r.extra || 0) - 14;
             this.focus = Math.max(-1, Math.min(this.focus, actions.length - 1));
-            const x = 40, y = TOP + 6, w = W - 80, h = BOTTOM + (r.extra || 0) - y - 4;
-            r.roundRect(x, y, w, h, 18, withAlpha('#ffffff', 0.05));
-            const accent = get('color') || t.sel || t.accent;
-            r.roundRect(x, y, 8, h, 4, accent);
-            r.text(fit(r, get('heading') || '', 40, w - 260, 'bold'), x + 44, y + 64, 40, t.text, { font: 'bold' });
+            const cw = 150, cx = W - LX - 12 - cw, cy = TOP + 6;
+            K.text(r, get('heading') || '', x, TOP + 48, 40, K.WHITE, { bold: true, max: w - cw - 40 });
             const sub = get('subtitle');
-            if (sub) r.text(fit(r, sub, 24, w - 90), x + 44, y + 102, 24, accent);
-            // close: top right
-            const cw = 150, cx = x + w - cw - 24, cy = y + 24;
-            pill(r, t, cx, cy, cw, 46, 'Close', this.controller && this.focus === -1);
-            targets.push({ x: cx - 10, y: cy - 6, w: cw + 20, h: 58, act: () => 'close' });
+            if (sub) K.text(r, sub, x, TOP + 86, 25, get('color') || K.SOFT, { max: w - cw - 40 });
+            K.button(r, G, cx, cy, cw, 50, 'Close', null, 'close', { main: this.controller && this.focus === -1 });
+            targets.push({ x: cx - 10, y: cy - 6, w: cw + 20, h: 62, act: () => 'close' });
             // label / value tiles
-            const rows = (get('rows') || []).filter(Boolean);
-            const tw = (w - 88 - (rows.length - 1) * 20) / Math.max(1, rows.length), ty = y + 136, th = 132;
+            const rows = (get('rows') || []).filter(Boolean), gap = 14, tw = (w - (rows.length - 1) * gap) / Math.max(1, rows.length), ty = TOP + 124, th = 132;
             rows.forEach((rw, i) => {
-                const tx = x + 44 + i * (tw + 20);
-                r.roundRect(tx, ty, tw, th, 14, withAlpha('#ffffff', 0.06));
-                r.text(String(rw[0]).toUpperCase(), tx + 24, ty + 40, 20, t.dim, { font: 'bold', spacing: 1.5 });
-                r.text(fit(r, rw[1] == null ? '--' : rw[1], 44, tw - 48, 'bold'), tx + 24, ty + 102, 44, rw[2] || t.text, { font: 'bold' });
+                const tx = x + i * (tw + gap);
+                K.tile(r, tx, ty, tw, th);
+                K.text(r, rw[0], tx + 18, ty + 36, 22, K.DIM, { max: tw - 30 });
+                K.text(r, rw[1] == null ? '--' : rw[1], tx + 18, ty + 100, 44, rw[2] || K.WHITE, { bold: true, max: tw - 30 });
             });
             const note = get('note');
-            if (note) r.text(fit(r, note, 24, w - 88), x + 44, ty + th + 50, 24, t.dim);
+            if (note) K.text(r, note, x, ty + th + 46, 24, K.SOFT, { max: w });
             // actions: bottom right
-            let ax = x + w - 24;
-            const ay = y + h - 24 - 58;
+            let ax = W - LX - 12;
+            const ay = bottom - 60;
             for (let i = actions.length - 1; i >= 0; i--) {
-                const a = actions[i], aw = Math.max(200, r.textWidth(a.label, 24, { font: 'bold' }) + 80);
+                const a = actions[i], aw = Math.max(220, r.textWidth(translate(a.label), 25, { font: 'bold' }) + 70);
                 ax -= aw;
                 pill(r, t, ax, ay, aw, 58, a.label, this.controller ? i === this.focus : !!a.primary, { color: a.color });   // (-1: Close)
                 targets.push({ x: ax, y: ay, w: aw, h: 58, act: () => a.run && a.run() });

@@ -366,7 +366,7 @@ mgu.run({
         }
 
         async function render() {
-            const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg);
+            const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
             if (page >= 2) drawBlackbox(cv, t);
             else (page === 0 ? drawLive : drawRecords)(cv, t);
             header(cv, t);

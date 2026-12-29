@@ -466,7 +466,7 @@ mgu.run({
         }
 
         ctx.loop('MAIN', 5, () => {
-            const t = ctx.theme(), cv = ctx.canvas(1600, 520).clear(t.bg);
+            const t = ctx.theme(), cv = G.page(ctx.canvas(1600, 520), t);
             ex = G.pageBottom(cv) - G.BOTTOM;
             const state = demo() ? 'DEMO' : reader.status();
             G.frame(cv, t, PAGES, page, [{ text: 'EXPERIMENTAL', color: t.warn },

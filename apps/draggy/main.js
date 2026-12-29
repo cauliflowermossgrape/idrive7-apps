@@ -657,7 +657,7 @@ mgu.run({
 
         async function render() {
             const t = ctx.theme();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             if (page < 2) drawRun(cv, t, page === 1); else if (page === 2) drawBest(cv, t); else drawHistory(cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);

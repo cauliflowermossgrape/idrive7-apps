@@ -1373,7 +1373,7 @@ async function runRedline(ctx) {
         async function render() {
             const t = ctx.theme(), d = car.data(), now = Date.now();
             let cv;
-            cv = ctx.canvas(W, H).clear(t.bg);
+            cv = G.page(ctx.canvas(W, H), t);
             if (page === 0) drawTach(cv, t, d, now); else if (page === 1) drawLog(cv, t); else if (page === 2) drawLearned(cv, t); else if (page === 3) drawLooks(cv, t);
             else ShiftPages.draw(cv, t, ShiftPages.WHICH[page - 4], Object.assign(labView(), { minTorque: settings.get('labMinTorque') || 150, clear: d.demo ? null : clearLab }));
             header(cv, t, d);

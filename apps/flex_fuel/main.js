@@ -878,7 +878,7 @@ mgu.run({
         });
         async function render() {
             const t = ctx.theme();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             if (page === PG_E) drawEthanol(cv, t);
             else if (page === PG_FILL) drawFill(cv, t);
             else if (page === PG_HIST) drawHistory(cv, t);

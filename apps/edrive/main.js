@@ -1464,7 +1464,7 @@ mgu.run({
         function render() {
             const t = ctx.theme();
             let d = data();
-            const cv = ctx.canvas(W, H).clear(t.bg);
+            const cv = G.page(ctx.canvas(W, H), t);
             const pg = pages();
             if (page >= pg.length) { page = 0; actionLabel(); }
             if (isLive(pg[page])) {

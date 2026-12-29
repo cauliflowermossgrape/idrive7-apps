@@ -66,12 +66,12 @@ function ramp(cv, x, y, w, h, stops, a) {
 const hair = (cv, x, y, w, a) => ramp(cv, x, y, w, 1, R.hair, a);
 
 const made = new Map();     // the drawn pictures, kept
-/** a round light of a colour, soft to its edge, that only adds */
+/** a round light of a colour, soft to its edge, that only adds; near colours share one (a colour that runs along a scale makes few) */
 function glowPic(colour) {
-    const key = 'glow:' + colour;
+    const c = rgba(colour).slice(0, 3).map((v) => Math.min(255, Math.round(v / 36.5) * 36.5)), key = 'glow:' + c;
     let p = made.get(key);
     if (!p) {
-        const N = 64, c = rgba(colour);
+        const N = 64;
         p = makePicture(N, N, () => {
             const d = new Uint8Array(N * N * 4);
             for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o += 4) {
