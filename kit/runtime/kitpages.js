@@ -57,7 +57,7 @@ function safeSheet(o) {
             if (this.child) {
                 return (this.child.draw(r, t) || []).map((q) => Object.assign({}, q, { act: () => Promise.resolve(q.act && q.act()).then((v) => { if (v === 'close') this.child = null; return null; }) }));
             }
-            r.clear(t.bg);
+            K.stage(r, t);
             const last = o.last || {};
             // left: what happened
             const x = 40, y = TOP + 8, w = 980, h = BOTTOM - y - 4;

@@ -1183,7 +1183,7 @@ async function runRedline(ctx) {
             logs.res = LogView.load(logs.src, ctx.dataDir); logs.t = Date.now(); logs.top = 0; logs.px = 0; logs.fits.clear();
             if (hud) hud.askStatus();
         }
-        /** s cut with ... to w px (kept per line: the sheet is drawn 30 times a second). */
+        /** s cut with ... to w px (kept per line). */
         function fitText(r, s, size, w, opts) {
             const k = size + '|' + w + '|' + s;
             if (logs.fits.has(k)) return logs.fits.get(k);
@@ -1224,7 +1224,7 @@ async function runRedline(ctx) {
             return {
                 title: 'Logs',
                 draw(r, t) {
-                    r.clear(t.bg);
+                    K.stage(r, t);
                     const T = Sheet.TOP, targets = [], bold = { font: 'bold' };
                     // the sources, top left
                     let x = 44;
@@ -1280,6 +1280,7 @@ async function runRedline(ctx) {
                 press() { const i = LOG_SOURCES.findIndex((op) => op[0] === logs.src); logs.src = LOG_SOURCES[(i + 1) % LOG_SOURCES.length][0]; loadLogs(); return null; },
                 back() { return 'close'; },
                 top() { return logs.top === 0; },
+                moving() { return false; },     // drawn at each input, else once a second
                 // a finger: px down the list
                 scroll(dy) { logs.px = Math.max(0, Math.min(logsMax() * LOG_PITCH, logs.px + dy)); logs.top = Math.round(logs.px / LOG_PITCH); },
                 release() {},

@@ -492,7 +492,7 @@ async function vitalsMisfires(units, files, opts) {
         require(MAIN);
         const S = {};
         SPEC.settings.forEach((s) => { S[s.key] = s.default; });
-        S.demo = 'off';
+        S.demo = 'off'; S.fuelPage = true;      // (the misfires are on the Fuel & ignition page, an option)
         Object.assign(S, opts.settings || {});
         const themes = require(path.join(KIT, 'themes'));
         const { Recorder } = require(path.join(KIT, 'record'));

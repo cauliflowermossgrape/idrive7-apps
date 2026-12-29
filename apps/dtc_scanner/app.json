@@ -8,7 +8,7 @@
       "description": "读取和清除各控制单元的故障码：重要故障排在最前，并标出新出现和再次出现的故障。"
     }
   },
-  "version": "2.16.0",
+  "version": "2.17.0",
   "vendor": "custom",
   "loggingId": "OA95",
   "iconGlyph": "engine",

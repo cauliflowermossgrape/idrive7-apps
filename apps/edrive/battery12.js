@@ -309,7 +309,7 @@ module.exports = function battery12(ctx, sh) {
             if (d.regen) return { text: 'Regen', color: t.cold || t.accent, note: 'slowing down: braking energy charges the battery' };
             if (G.isNum(d.soc) && d.socSrc === 'dme' && d.soc < LOW_SOC) return { text: 'Charging', color: GO, note: 'charge low: charged all the time until it recovers' };
             if (G.isNum(i)) return { text: 'Charging', color: GO, note: v >= 14.6 ? 'strong charge after a start or a deep drain' : 'the alternator charges the battery' };
-            return { text: 'Charging', color: GO, note: 'voltage says: alternator charging' };
+            return { text: 'Charging', color: GO, note: 'the alternator charges the battery' };
         }
         if (G.isNum(i)) {
             if (i < -1) {
