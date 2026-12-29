@@ -421,7 +421,7 @@ function meter(cv, t, x, y, w, h, g) {
     K.text(cv, g.name, x + 24, g.sub ? mid - 4 : mid + z * 0.35, z, '#ffffff', { bold: true, max: bx - x - 44 });
     if (g.sub) K.text(cv, g.sub, x + 24, mid + 25, 21, g.subColor ? t[g.subColor] || g.subColor : t.dim, { max: bx - x - 44, lit: g.lit });
     const min = g.min || 0;
-    segBar(cv, t, bx, Math.round(mid - bh / 2 - 3), bw, bh, { panel: false, value: g.value, min, max: g.max, step: (g.max - min) / 10, zones: g.zones, color: g.color || hue(t), ramp: g.ramp, limit: g.limit, peak: g.peak, id: g.id });
+    segBar(cv, t, bx, Math.round(mid - bh / 2 - 3), bw, bh, { panel: false, value: g.value, min, max: g.max, step: (g.max - min) / 10, zones: g.zones, color: g.color || hue(t), ramp: g.ramp, limit: g.limit, peak: g.peak, marks: g.marks, id: g.id });
     const uw = g.unit ? cv.text(' ' + g.unit, x + w - 24, mid + 17, 26, t.dim, { align: 'right' }) : 0;
     cv.text(fmt(g.value, g.decimals), x + w - 24 - uw, mid + 17, Math.min(54, h * 0.62), isNum(g.value) ? zoneColor(t, g, g.value, t.text) : t.dim, { align: 'right', font: 'num' });
 }
