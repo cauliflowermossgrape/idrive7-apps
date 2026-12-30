@@ -300,7 +300,7 @@ mgu.run({
         }
         ui.onClick('BTN_ACTION', act);
         ctx.hideButton('BTN_ACTION');
-        // every screen refresh (60 fps) with the GPU renderer; 8 fps in software (PNG frames)
+        // 30 fps with the GPU renderer (ctx.loop); 8 fps in software (PNG frames)
         /** Settings > Results as QR: best stops and the latest runs as plain text a phone camera reads (kit/qrlog.js plainPages). */
         function resultsText() {
             const qrDate = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };

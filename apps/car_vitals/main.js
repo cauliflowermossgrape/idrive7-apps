@@ -1334,7 +1334,7 @@ mgu.run({
         ui.onClick('BTN_PAGE', () => { page = (page + 1) % pageCount(); return render(); });
         ui.onClick('BTN_PREV', () => { page = (page + pageCount() - 1) % pageCount(); return render(); });
         ctx.onTab((i) => { page = i; return render(); });
-        // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
+        // 30 fps with the GPU renderer (ctx.loop); 10 fps in software (PNG frames)
         ctx.loop('MAIN', 10, render);
         settings.onChange((k) => {
             if (k === 'maxPower' || k === 'powerSource') { delete peak.power; delete demoPeak.power; }
