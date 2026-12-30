@@ -77,6 +77,8 @@ class Diag extends EventEmitter {
     }
 
     async init() {
+        // an app's own re-reads of signals wait too
+        if (typeof this.signals.holdPolls === 'function') this.signals.holdPolls(() => this.parked());
         watchCondition(this.signals, this.log, (n) => {
             if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
             if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }

@@ -31,6 +31,13 @@ const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } };
     await sleep(120);
     const before = gets;
     ok(before >= 3, 'polled while watched (' + before + ')');
+    // held by the sleep guard: no reads; released: on again
+    let held = true;
+    signals.holdPolls(() => held);
+    await sleep(30); const h = gets; await sleep(120);
+    ok(gets === h, 'held: no reads (' + h + ' -> ' + gets + ')');
+    held = false; await sleep(120);
+    ok(gets > h, 'released: read again');
     await w.shutdown();
     await sleep(20); const at = gets;
     await sleep(150);

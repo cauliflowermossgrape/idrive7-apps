@@ -8,7 +8,7 @@ const { Diag } = require(path.join(__dirname, '..', 'runtime', 'diag'));
 const C = require(path.join(__dirname, '..', 'runtime', 'condition'));
 
 function fakeSignals() {
-    const s = { calls: 0, watches: {} };
+    const s = { calls: 0, watches: {}, holdPolls: (fn) => { s.held = fn; } };
     s.proxy = async () => ({});
     s.on = async () => {};
     s.onAvailable = async (p, fn) => fn(true);
@@ -39,9 +39,10 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
     age('parkedSince');
     ok(await sent() === 0 && (await ask()) === null, 'parked a minute: not sent, no reply');
     ok((await d.functional(0x22, [0xF1, 0x50])).size === 0 && sig.calls === 2, 'functional: no replies, nothing sent');
+    ok(sig.held() === true, 'an app\'s re-reads of signals held too');
     ok(logs.filter((m) => /the car is locked and left, nothing sent/.test(m)).length === 1, 'logged once');
     sig.car('VehicleCondition', { statusConditionVehicle: 'WOHNEN' });
-    ok(await sent() === 1, 'someone in the car again: sent');
+    ok(await sent() === 1 && !sig.held(), 'someone in the car again: sent');
     ok(logs.some((m) => /the car is in use again \(\d+ requests held meanwhile\)/.test(m)), 'the held requests counted in the log');
 
     // the copy without a CRC alone does it too (some cars send only that one)
