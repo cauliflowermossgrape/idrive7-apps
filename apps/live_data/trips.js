@@ -2,8 +2,7 @@
 /**
  * trips.js - the trip computer. A trip runs from the engine's start until the engine has been off and
  * the car standing for END_MS (a stop to refuel, start-stop at the lights: the same trip). It adds up
- * the distance (the car's speed over time), the fuel (the fuel flow in l/h over time,
- * fitted to what leaves the tank: tank_scale.js), the time
+ * the distance (the car's speed over time), the fuel (the fuel flow in l/h over time), the time
  * driving and standing, and the cost: the litres x the fuel price.
  *
  * Kept (data/trips.json, a few kB that never grow): the trip going on, the last KEEP trips, a total a
@@ -22,8 +21,6 @@
  *   dc.feed(key, 'rise' | 'onset', value)    // a reading; -> the drive's total for key
  *   dc.get(key) -> the total (0 before any reading), dc.reset(), dc.since (when the totals started)
  */
-const { TankScale } = require('./tank_scale');
-
 const END_MS = 10 * 60000;          // engine off and standing this long: the trip is over
 const KEEP = 5, DAYS = 31;
 const PRICE = 1.8;                  // the fuel price a new install starts with (a litre, in Settings' currency)
@@ -55,8 +52,6 @@ class Trips {
         this.all = Object.assign(blank(), { since: null }, s.all && typeof s.all === 'object' ? s.all : {});
         this.price = isNum(s.price) ? Math.max(0, s.price) : PRICE;      // (none saved yet: the default)
         this.last = null;           // when the last sample came (not saved: after a restart nothing is counted over the gap)
-        this.tank = new TankScale(s.tank);      // fits the fuel counted to what leaves the tank
-        this.said = null;           // its last line for the log
         this.ver = 0;               // changes with every sample counted
     }
 
@@ -84,12 +79,11 @@ class Trips {
         if (v > c.vmax) c.vmax = v;
         if (moving) c.driveMs += dt; else if (on) c.idleMs += dt;
         if (isNum(x.lph) && x.lph >= 0) {
-            const raw = x.lph * dt / 3600000, l = raw * this.tank.k;
-            this.said = this.tank.feed(raw, x.tank) || this.said;
+            const l = x.lph * dt / 3600000;
             c.l += l;
             if (v < DRIVE_KMH) c.lIdle += l;
             if (x.src) c.src[x.src] = 1;
-        } else if (on) { c.noFuelMs += dt; this.tank.feed(null, null); }
+        } else if (on) c.noFuelMs += dt;
         this.ver++;
         return { started, ended };
     }
@@ -140,7 +134,7 @@ class Trips {
     }
 
     toJSON() {
-        return { v: 1, price: this.price, cur: this.cur, trips: this.trips, days: this.days, all: this.all, tank: this.tank };
+        return { v: 1, price: this.price, cur: this.cur, trips: this.trips, days: this.days, all: this.all };
     }
 }
 

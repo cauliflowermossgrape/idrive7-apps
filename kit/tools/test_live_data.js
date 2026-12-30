@@ -666,13 +666,6 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
         go(600, 0, 1.5); go(60, 4, 2);
         assert.ok(Math.abs(TR.per100(st.cur) - was) < 0.1 && Math.abs(TR.per100(st.total('all', at)) - was) < 0.1, 'ten minutes standing and creeping: the average stays');
         assert.ok(st.cur.l > 1.25, 'the fuel used counts it');
-        // the tank loses 10 % more than counted: the fuel used follows it, kept in the file
-        let tk = new TR.Trips(null), level = 60; const said = [];
-        const burn = (secs) => { for (let k = 0; k < secs * 2; k++) { level -= 11 / 7200; tk.feed(at += 500, { running: 'running', speed: 100, lph: 10, tank: Math.round(level) }); if (tk.said) { said.push(tk.said); tk.said = null; } } };
-        burn(3600); assert.strictEqual(tk.tank.k, 1, 'under 15 litres: as counted');
-        tk = new TR.Trips(JSON.parse(JSON.stringify(tk))); burn(3600);
-        assert.ok(Math.abs(tk.tank.k - 1.1) < 0.03 && said.length > 18, 'fitted to the tank: ' + tk.tank.k);
-        const l0 = tk.cur.l; burn(360); assert.ok(Math.abs(tk.cur.l - l0 - 1.1) < 0.04, 'the fuel used follows the tank: ' + (tk.cur.l - l0));
     }
     // the head unit asleep longer: the next start ends the old trip at its last sign of life
     drive(1, { running: 'running', speed: 0 }); drive(600, { running: 'running', speed: 30, lph: 3 });
