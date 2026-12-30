@@ -1403,7 +1403,7 @@ mgu.run({
             return ui.image('MAIN_GFX', cv);
         }
 
-        // 30 fps with the GPU renderer (ctx.loop); 2 fps in software (PNG frames)
+        // every screen refresh (60 fps) with the GPU renderer; 2 fps in software (PNG frames)
         ctx.loop('MAIN', 2, render);
         settings.onChange((k) => {
             if (k === 'poll') schedule();

@@ -456,7 +456,7 @@ mgu.run({
             });
             return { lowest, which };
         }
-        // 30 fps with the GPU renderer (ctx.loop); 4 fps in software (PNG frames)
+        // every screen refresh (60 fps) with the GPU renderer; 4 fps in software (PNG frames)
         ctx.loop('MAIN', 4, render);
         render().then(() => ctx.log.info('first frame done')).catch((e) => ctx.log.warn('first render: ' + e));
     },

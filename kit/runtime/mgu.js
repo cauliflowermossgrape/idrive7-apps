@@ -519,7 +519,6 @@ function patchStartWidgetEvents(app) {
     };
 }
 
-const GPU_FPS = 30;                   // the most frames a second a page draws on the GPU renderer (loop)
 const WIDGET_CPU = 0.15;              // the share of the app's thread a widget's PNG frames may take (Widget.loop)
 class Widget {
     constructor(spec) {
@@ -878,21 +877,18 @@ async function runInner(impl) {
         /** The surface to draw one frame on (record.js Recorder, reused): pass it to ui.image. */
         canvas(w, h) { return display.canvas(w, h); },
         /**
-         * Run fn while screen `stateName` is visible: when the GPU renderer shows it, up to GPU_FPS frames a second
-         * (a screen that asks for more than GPU_FPS itself, a game: every screen refresh), else about `fps` times a
-         * second.
+         * Run fn while screen `stateName` is visible: once per screen refresh (up to 60 fps)
+         * when the GPU renderer shows it, else about `fps` times a second.
          */
         loop(stateName, fps, fn) {
             canDraw();
-            let timer = null, on = false, running = false, frames = 0, spent = 0, began = 0;
+            let timer = null, on = false, running = false, frames = 0, spent = 0;
             const gpuOn = () => display.active(stateName);
-            // the least time from one frame's start to the next on the GPU renderer
-            const least = fps > GPU_FPS ? 0 : 1000 / GPU_FPS - 3, early = () => Math.max(0, least - (Date.now() - began));
             const tick = async () => {
                 timer = null;
                 if (!on || running) return;
                 running = true;
-                const t0 = began = Date.now();
+                const t0 = Date.now();
                 let rest = 0;       // fn may say how long it has nothing to draw (ms): no 60 looks a second at a still page
                 try { rest = await fn(); } catch (e) { log.error('loop ' + stateName, e); }
                 running = false;
@@ -914,15 +910,14 @@ async function runInner(impl) {
                     // the renderer sends a tick when it can take the next frame; if this frame was
                     // not sent (unchanged), look again shortly
                     // (a tick normally follows a sent frame; 250 ms is the safety net if none comes)
-                    timer = setTimeout(tick, display.gpu.waiting ? 250 : Math.max(16, early(), rest || 0));
+                    timer = setTimeout(tick, display.gpu.waiting ? 250 : Math.max(16, rest || 0));
                 } else timer = setTimeout(tick, Math.max(15, 1000 / fps - (dt || 0)));
             };
             display.onTick(() => {
                 // a tick from the renderer, or the renderer went away (then back to the timer)
                 if (!on || running) return;
                 if (timer !== null) { clearTimeout(timer); timer = null; }
-                if (!gpuOn()) schedule(0);
-                else if (early() > 1) timer = setTimeout(tick, early()); else tick();
+                if (gpuOn()) tick(); else schedule(0);
             });
             const set = (v) => {
                 on = v;

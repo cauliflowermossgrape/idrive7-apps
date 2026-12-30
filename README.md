@@ -86,8 +86,6 @@ needles and bars that glide instead of jump.
 | G-Force | 56-61 fps | 1.3 ms | |
 
 A frame has 16.7 ms at 60 fps. The GPU needs about one of them, so there is plenty of headroom.
-The pages draw 30 frames a second (`GPU_FPS` in `kit/runtime/mgu.js`), which halves the app's CPU time; Doom draws
-every refresh its game asks for.
 Static parts (cards, dial faces, scales) are drawn once and cached on the GPU. If the engine
 isn't installed, the same apps fall back to the PNG path automatically (same code, same look).
 
@@ -860,7 +858,8 @@ mgu.run({
         car.onSample((d) => { if (G.isNum(d.rpm)) peak = Math.max(peak, d.rpm); }, () => { peak = 0; });
         ctx.ui.onClick('BTN_RESET', () => { peak = 0; });
 
-        // while the screen is visible: 30 fps with the GPU renderer, else 10 fps
+        // while the screen is visible: every display refresh (60 fps) with the GPU renderer,
+        // else 10 fps
         ctx.loop('MAIN', 10, () => {
             const t = ctx.theme(), d = car.data();
             const cv = ctx.canvas(1600, 520).clear(t.bg);

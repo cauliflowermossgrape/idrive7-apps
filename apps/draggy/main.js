@@ -616,7 +616,7 @@ mgu.run({
         ui.onClick('BTN_ACTION', act);
         ctx.hideButton('BTN_ACTION');
 
-        // 30 fps with the GPU renderer (ctx.loop); 8 fps in software (PNG frames)
+        // every screen refresh (60 fps) with the GPU renderer; 8 fps in software (PNG frames)
         /**
          * Settings > Results as QR: the best times and the latest runs as plain text a phone camera reads (kit/qrlog.js
          * plainPages), to share without SSH. Demo runs say so.
