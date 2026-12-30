@@ -658,7 +658,15 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     let ended = drive(TR.END_MS / 1000 + 2, { running: 'off', speed: 0 }).ended;
     assert.ok(ended && !tq.cur && Math.abs(ended.km - 61) < 0.1 && ended.src === 'signal+engine unit' && ended.odo0 === 1000 && ended.odo1 === 1061 && ended.tank0 === 40,
         'engine off 10 min: the trip is kept ' + JSON.stringify(ended));
-    assert.ok(Math.abs(TR.per100(ended.km, ended.l) - ended.l / ended.km * 100) < 1e-9 && TR.per100(0.5, 1) === null, 'l/100 km from 1 km');
+    assert.ok(Math.abs(TR.per100(ended) - 10) < 0.05 && ended.lIdle > 0.015 && TR.per100({ km: 0.5, l: 1 }) === null, 'l/100 km from 1 km, the minute standing not in it: ' + TR.per100(ended));
+    {
+        const st = new TR.Trips(null); let at = tnow;
+        const go = (secs, speed, lph) => { for (let k = 0; k < secs * 2; k++) st.feed(at += 500, { running: 'running', speed, lph }); };
+        go(600, 60, 6); const was = TR.per100(st.cur);
+        go(600, 0, 1.5); go(60, 4, 2);
+        assert.ok(Math.abs(TR.per100(st.cur) - was) < 0.1 && Math.abs(TR.per100(st.total('all', at)) - was) < 0.1, 'ten minutes standing and creeping: the average stays');
+        assert.ok(st.cur.l > 1.25, 'the fuel used counts it');
+    }
     // the head unit asleep longer: the next start ends the old trip at its last sign of life
     drive(1, { running: 'running', speed: 0 }); drive(600, { running: 'running', speed: 30, lph: 3 });
     const saved = JSON.parse(JSON.stringify(tq)); tq = new TR.Trips(saved); tnow += 3 * 3600000;

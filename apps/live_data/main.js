@@ -838,7 +838,7 @@ async function runLiveData(ctx) {
         const clock = (ms) => { const d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
         const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()]; };
         const dur = (ms) => Math.floor(ms / 3600000) + ':' + pad2(Math.floor(ms / 60000) % 60);
-        const tripLine = (tr) => tr.km.toFixed(1) + ' km, ' + tr.l.toFixed(2) + ' l' + (TRIPS.per100(tr.km, tr.l) !== null ? ' (' + TRIPS.per100(tr.km, tr.l).toFixed(1) + ' l/100 km)' : '')
+        const tripLine = (tr) => tr.km.toFixed(1) + ' km, ' + tr.l.toFixed(2) + ' l' + (TRIPS.per100(tr) !== null ? ' (' + TRIPS.per100(tr).toFixed(1) + ' l/100 km)' : '')
             + ', ' + dur(tr.driveMs) + ' h driving, ' + dur(tr.idleMs) + ' h standing, fuel from ' + (tr.src || 'nothing') + (tr.noFuelMs > 60000 ? ' (none for ' + dur(tr.noFuelMs) + ' h)' : '')
             + (tr.odo0 !== null ? ', odometer ' + tr.odo0 + '-' + tr.odo1 : '') + (tr.tank0 !== null ? ', tank ' + tr.tank0 + '-' + tr.tank1 + ' l' : '');
         function tripTick() {
@@ -861,7 +861,7 @@ async function runLiveData(ctx) {
             if (kind === 'km') return { n: tr.km, u: 'km' };
             if (kind === 'fuel') return { n: tr.l, u: 'l' };
             if (kind === 'time') return { text: dur(tr.driveMs + tr.idleMs) + ' h' };
-            if (kind === 'avg') { const v = TRIPS.per100(tr.km, tr.l); return v === null ? { text: 'under 1 km', dim: true } : { n: v, u: 'l/100 km' }; }
+            if (kind === 'avg') { const v = TRIPS.per100(tr); return v === null ? { text: 'under 1 km', dim: true } : { n: v, u: 'l/100 km' }; }
             const c = tc.cost(tr);
             return c === null ? { text: 'set the fuel price', dim: true } : { n: c, u: currency() };
         }
@@ -1768,13 +1768,13 @@ async function runLiveData(ctx) {
             const names = [tc.cur || !tr ? 'This trip' : 'Last trip', 'Last trips', 'Today', 'Last 7 days', 'Last 30 days', 'All recorded'];
             const v = { nav: PERIODS.map((k, i) => ({ name: names[i], on: i === tripSel, key: 'period:' + k, run: () => { tripSel = i; changed(); } })),
                 price: { label: 'Fuel price', value: tc.price ? tc.price.toFixed(2) + ' ' + cu : translate('Not set'), run: openPrice } };
-            const sums = (km, l, cost) => [figure('Distance', km, 'km', 1), figure('Consumption', TRIPS.per100(km, l), 'l/100 km', 1), figure('Fuel used', l, 'l', 1),
+            const sums = (x, cost) => [figure('Distance', x.km, 'km', 1), figure('Consumption', TRIPS.per100(x), 'l/100 km', 1), figure('Fuel used', x.l, 'l', 1),
                 { label: 'Cost', value: cost === null || cost === undefined ? '--' : cost.toFixed(2), unit: cost == null ? '' : cu }];
             if (!tr) v.empty = 'The first trip starts with the engine';
             else if (sel === 'trip') {
                 const time = tr.driveMs + tr.idleMs;
                 v.when = day(tr.start) + ', ' + clock(tr.start) + (tc.cur ? '' : ' - ' + clock(tr.end));
-                v.big = sums(tr.km, tr.l, tc.cost(tr)).concat({ label: 'Time', value: dur(time), unit: 'h' }, figure('Average speed', time > 60000 ? tr.km / (time / 3600000) : null, 'km/h', 0));
+                v.big = sums(tr, tc.cost(tr)).concat({ label: 'Time', value: dur(time), unit: 'h' }, figure('Average speed', time > 60000 ? tr.km / (time / 3600000) : null, 'km/h', 0));
                 v.small = [['Fuel while standing', unitText(tr.lIdle, 'l', 2)], ['Top speed', unitText(tr.vmax, 'km/h', 0)]];
                 if (tr.odo0 !== null) v.small.push(['Odometer', unitText(tr.odo1, 'km', 0)]);
                 if (tr.tank0 !== null) v.small.push(['Tank', unitText(tr.tank0, 'l', 0) + ' - ' + unitText(tr.tank1, 'l', 0)]);
@@ -1785,12 +1785,12 @@ async function runLiveData(ctx) {
                 v.table = { cols: [{ label: 'Started', w: 240 }, num('Time'), num('Distance'), num('Fuel'), num(shownUnit('l/100 km')), { label: 'Cost', w: 190, align: 'right' }],
                     rows: tc.trips.slice().reverse().map((x) => {
                         const c = tc.cost(x);
-                        return [day(x.start) + ', ' + clock(x.start), dur(x.driveMs + x.idleMs) + ' h', unitText(x.km, 'km', 1), unitText(x.l, 'l', 1), figure('', TRIPS.per100(x.km, x.l), 'l/100 km', 1).value, c === null ? '--' : c.toFixed(2) + ' ' + cu];
+                        return [day(x.start) + ', ' + clock(x.start), dur(x.driveMs + x.idleMs) + ' h', unitText(x.km, 'km', 1), unitText(x.l, 'l', 1), figure('', TRIPS.per100(x), 'l/100 km', 1).value, c === null ? '--' : c.toFixed(2) + ' ' + cu];
                     }) };
                 if (!tc.trips.length) v.empty = 'No finished trip yet';
             } else {
                 const x = tc.total(sel, now);
-                v.big = sums(x.n ? x.km : null, x.n ? x.l : null, x.n ? x.cost : null).concat({ label: 'Trips', value: String(x.n), unit: '' });
+                v.big = sums(x.n ? x : { km: null, l: null }, x.n ? x.cost : null).concat({ label: 'Trips', value: String(x.n), unit: '' });
                 if (sel === 'all' && tc.all.since) v.when = translate('Since') + ' ' + day(tc.all.since) + ' ' + new Date(tc.all.since).getFullYear();
             }
             PAGES.trips(cv, G, v);
