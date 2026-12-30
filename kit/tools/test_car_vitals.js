@@ -310,6 +310,12 @@ async function boot(dir, over, mutate) {
             direct(2147);
             pct(99);
             assert.deepStrictEqual(await power(), ['Power', '134']);
+            // Max power on Auto: the car's own maximum, once it has sent one
+            direct(2147); car.settings.powerUnit = 'kw'; car.settings.maxPower = 0;
+            car.signals.statusVehicleDynamicEngineMaxValue({ displayMaximumValuePower: 65535, displayMaximumValueTorque: 65535 });
+            car.signals.statusVehicleDynamicEngineMaxValue({ displayMaximumValuePower: 450, displayMaximumValueTorque: 850 });
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'sport_top.json'), 'utf8')), { kw: 450, nm: 850 }, 'kept for the next start');
+            car.settings.maxPower = 600;
             car.settings.powerUnit = 'ps';
             assert.deepStrictEqual(await power(), ['Power', '136']);
             car.settings.powerUnit = 'kw';

@@ -42,6 +42,7 @@
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusSwitchDriveDynamicSport2": "rs",
       "statusVehicleDynamicEngine": "rs",
+      "statusVehicleDynamicEngineMaxValue": "rs",
       "displaySportPowertrain": "s",
       "statusActualValueTorque2": "rs"
     },
@@ -99,7 +100,7 @@
   ],
   "settings": [
     {"key": "engine", "label": "Engine", "type": "choice", "default": "auto", "options": [["auto", "Auto (from the car)"], ["diesel", "Diesel"], ["petrol", "Petrol"]], "group": "Your car"},
-    {"key": "maxPower", "label": "Max power (100% on sport display)", "type": "number", "unit": "kW", "unitBy": "powerUnit", "units": {"hp": {"unit": "hp", "mul": 1.34102}, "ps": {"unit": "PS", "mul": 1.35962}}, "default": 215, "steps": [100, 120, 135, 140, 150, 160, 170, 185, 190, 200, 215, 230, 240, 250, 260, 275, 285, 300, 320, 340, 360, 375, 390, 405, 420, 450, 460, 480, 500, 530, 550, 600], "group": "Your car"},
+    {"key": "maxPower", "label": "Max power (100% on sport display)", "type": "number", "unit": "kW", "unitBy": "powerUnit", "units": {"hp": {"unit": "hp", "mul": 1.34102}, "ps": {"unit": "PS", "mul": 1.35962}}, "default": 0, "labels": {"0": "Auto"}, "aliases": {"215": 0}, "steps": [0, 100, 120, 135, 140, 150, 160, 170, 185, 190, 200, 210, 220, 230, 240, 250, 260, 275, 285, 300, 320, 340, 360, 375, 390, 405, 420, 450, 460, 480, 500, 530, 550, 600], "group": "Your car"},
     {"key": "redline", "label": "Redline", "type": "number", "unit": "rpm", "default": 0, "labels": {"0": "Auto"}, "reset": 1, "steps": [0, 4000, 4500, 5000, 5500, 5800, 6000, 6200, 6500, 6800, 7000, 7200, 7500, 7800, 8000, 8500, 9000], "group": "Your car"},
     {"key": "rpmScale", "label": "Rev scale up to", "type": "number", "unit": "rpm", "default": 0, "labels": {"0": "Auto"}, "steps": [0, 5000, 6000, 7000, 8000, 9000, 10000], "group": "Your car"},
     {"key": "boostMax", "label": "Boost gauge max", "type": "choice", "default": "2.5", "options": [["2.0", "2.0 bar / 30 psi"], ["2.5", "2.5 bar / 36 psi"], ["3.0", "3.0 bar / 44 psi"], ["3.5", "3.5 bar / 50 psi"]], "group": "Your car"},

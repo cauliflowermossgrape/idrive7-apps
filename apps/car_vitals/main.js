@@ -221,6 +221,21 @@ mgu.run({
             log.info('real data from the car: ' + add.join(', '));
             try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seen)); } catch (e) { log.warn('seen save: ' + e); }
         };
+        // the sport display's 100 %, kW and Nm, as the car itself gives it (statusVehicleDynamicEngineMaxValue), kept for
+        // the next start; the setting Max power on Auto (0) follows it
+        const TOP_FILE = path.join(ctx.dataDir, 'sport_top.json'), TOP_KW = 215;
+        const topOk = (v) => (G.isNum(v) && v >= 50 && v <= 2500 ? v : 0);      // 65535: none
+        const carTop = { kw: 0, nm: 0 };
+        try { const s = JSON.parse(fs.readFileSync(TOP_FILE, 'utf8')) || {}; carTop.kw = topOk(s.kw); carTop.nm = topOk(s.nm); } catch (e) { /* not yet */ }
+        const sportTop = (v) => {
+            const kw = topOk(v && v.displayMaximumValuePower) || carTop.kw, nm = topOk(v && v.displayMaximumValueTorque) || carTop.nm;
+            if (kw === carTop.kw && nm === carTop.nm) return;
+            if (kw !== carTop.kw && !settings.get('maxPower')) delete peak.power;
+            carTop.kw = kw; carTop.nm = nm;
+            log.info('sport display: 100 % is ' + kw + ' kW, ' + nm + ' Nm');
+            try { fs.writeFileSync(TOP_FILE, JSON.stringify(carTop)); } catch (e) { log.warn('sport top save: ' + e); }
+        };
+        const maxKw = () => settings.get('maxPower') || carTop.kw || TOP_KW;
         const bad = {}, first = {}, moved = {};
         /** A MOVE value counts once it changed this session or the car is known to send it. */
         const trusted = (k) => MOVE[k] == null || !!moved[k] || !!seen[k] || (/^t(FL|FR|RL|RR)$/.test(k) && !!seen.tyreTemp);
@@ -352,6 +367,7 @@ mgu.run({
                     sportPower(v && v.displaySportEnginePower, false);
                     if (v) put('torquePct', sc('sportPct', v.displaySportEngineTorque));
                 },
+                statusVehicleDynamicEngineMaxValue: sportTop,
                 displaySportPowertrain: (v) => sportPower(v && v.displaySportPowerPowertrain, true),
                 // negative = engine braking (falling rpm): shown as 0
                 statusActualValueTorque2: (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); },
@@ -810,7 +826,7 @@ mgu.run({
             const idle = !d.rpm && !d.torque && (d.powerKW === 0 || d.powerPct === 0);
             if (!manual && (usingDemo() || fresh(powerT) || idle)) {
                 if (G.isNum(d.powerKW)) return { kw: d.powerKW, calc: false };
-                if (G.isNum(d.powerPct)) return { kw: d.powerPct / 100 * settings.get('maxPower'), calc: false };
+                if (G.isNum(d.powerPct)) return { kw: d.powerPct / 100 * maxKw(), calc: false };
             }
             const crank = manual || usingDemo() || (fresh(torqueT) && fresh(powerRpmT));
             return { kw: crank && G.isNum(d.powerCalc) ? d.powerCalc : null, calc: true };
@@ -823,14 +839,15 @@ mgu.run({
         /**
          * End of the torque bar. kgm: the "Torque gauge max (kgm only)" setting as it is (40 = a 0-40 kgm bar);
          * its default 100 is the Nm scale's end in kgm (900 Nm = 91.8 kgm, rounded up), as before this setting.
-         * Nm / lb-ft: as the original app, 900 Nm in the unit shown, rounded up (the setting is ignored).
+         * Nm / lb-ft: the car's own maximum (carTop) or a higher peak, 900 Nm until the car has sent one, in the unit
+         * shown, rounded up (the setting is ignored).
          */
         function tqScale() {
             if (settings.get('torqueUnit') === 'kgm') {
                 const m = settings.get('maxTorqueKgm') || 100;
                 return { max: m, niceMax: false, step: m <= 25 ? 5 : m <= 50 ? 10 : 20 };
             }
-            return { max: TQ(900), niceMax: true };
+            return { max: TQ(carTop.nm ? Math.max(carTop.nm, (usingDemo() ? demoPeak : peak).torque || 0) : 900), niceMax: true };
         }
 
         /**
@@ -883,9 +900,11 @@ mgu.run({
             // demo data keeps its own peaks, so they never mix with the car's; raising them every frame
             // also lets a held peak drop back while the car sends nothing new
             const pk = usingDemo() ? demoPeak : peak;
-            const pw = power(d), powMax = PW(settings.get('maxPower'));
+            const pw = power(d);
             ['rpm', 'boost', 'torque'].forEach((k) => raise(pk, k, d[k]));
             raise(pk, 'power', pw.kw);
+            // on Auto a tuned engine's peak over the car's own maximum moves the bar's end
+            const powMax = PW(settings.get('maxPower') || Math.max(maxKw(), pk.power || 0));
             // rpm + boost as tach bars (Redline style): theme colour -> red at the redline / warning zone.
             // The room below the page (on the car, with no bar under it): half to the rpm bar, half to the
             // panel under it, which ends at the page's bottom: G.panel adds the room back to it
