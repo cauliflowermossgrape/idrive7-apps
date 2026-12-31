@@ -14,7 +14,7 @@
 const zlib = require('zlib');
 const qr = require('./kit/qr');
 
-const URL = 'https://theonelt83.github.io/idrive7-apps/log/#';
+const URL = 'https://cauliflowermossgrape.github.io/idrive7-apps/log/#';
 const VERSION = 22, MAX_PARTS = 4, RATES = [10, 5, 2, 1, 0.5, 0.2, 0.1];
 const DIGITS = [0, 3, 5, 8, 10, 13, 15];
 

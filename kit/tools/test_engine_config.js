@@ -117,7 +117,7 @@ function shot(page, tuner, more) {
     await t('the pictures: every page\'s car in every colour, all parts there; the BMW marks\' licence in the credits', () => {
         ['map', 'burb', 'flap', 'cool', 'snd', 'val', 'xd', 'top'].forEach((v) => { PICS.COLOURS.forEach((c) => { const p = PICS.car(v, c); assert.ok(p && p.pic.w <= 1024 && p.pic.h <= 1024 && p.x + p.W <= 1000 && p.y + p.H <= 476, v + ' ' + c); }); });
         ['map', 'burb', 'cool', 'flap', 'xd', 'top'].forEach((v) => assert.ok(PICS.points[v].length > 10, v));
-        ['map.lamp', 'val.lamp', 'valve', 'flame', 'logo.bm3', 'logo.mhd', 'logo.mgf'].forEach((k) => assert.ok(PICS.get(k), k));
+        ['map.lamp', 'val.lamp', 'valve', 'flame'].forEach((k) => assert.ok(PICS.get(k), k));
         const d = PICS.car('map', 'red').pic.load(), p = PICS.car('map', 'red').pic; assert.strictEqual(d.length, p.w * p.h * 4);
         for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 3] + 1 || d[i + 1] > d[i + 3] + 1) assert.fail('not premultiplied at ' + i);
         const main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8'); assert.ok(/twr422 · CC BY 4\.0/.test(main) && /creativecommons\.org\/licenses\/by\/4\.0/.test(main));

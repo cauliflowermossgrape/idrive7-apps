@@ -20,8 +20,8 @@ Settings: *Car colour* (five) and *Car animations* (off: the pages change withou
 
 **The car** is "2021 BMW M3 (G80)" by [twr422](https://sketchfab.com/3d-models/2021-bmw-m3-g80-f153f11578314facb9f03ff96b3eed7a),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), rendered to pictures; colour changed, BMW logo removed. The app
-names it under Settings, *Credits*. The logos on the pages are the tuning software makers' own trademarks and only say
-which software was picked.
+names it under Settings, *Credits*. The pages
+only name the tuning software that was picked: no logos of its makers.
 
 ## Exhaust Flap
 

@@ -1,7 +1,7 @@
 'use strict';
 /**
  * pics.js - the app's pictures (car.pics): the car in five paint colours, its
- * lamps, valves and flames, the tuners' logos. One is unpacked when a page first draws it; the renderer keeps it.
+ * lamps, valves and flames. One is unpacked when a page first draws it; the renderer keeps it.
  *
  *   PICS.car('map', 'blue')   { pic, x, y, W, H }: the picture (Recorder.picture) and where it sits in the view's box
  *   PICS.get('valve')         the same for a picture that has no colour
