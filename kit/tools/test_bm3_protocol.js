@@ -158,9 +158,6 @@ async function markerDetectionChecks() {
         } }, bundled, { bm3MarkerAddress: '807FFE50' });
         assert.deepStrictEqual(await pp.identify(), { rom: 'F4C9L8J01' });
         assert.deepStrictEqual(pieces, [255, 64, 64, 64, 63], 'one 255-byte read, then four pieces');
-        // every read refused: the error names each refusal
-        const pn = new Bm3Protocol({ available: true, physical: async (target, sid, data) => (sid === 0x2C && data[0] === 3 ? [0x6C, 3, 0xF3, 1] : [0x7F, sid, sid === 0x2C ? 0x33 : 0x10]) }, bundled, { bm3MarkerAddress: '807FFE50' });
-        await assert.rejects(() => pn.identify(), /^Error: DME rejected the marker reads: 2C: NRC 33, 23 \(255 bytes\): NRC 10, 23 \(64 bytes\): NRC 10, 23 \(16 bytes\): NRC 10$/);
     }
     const damagedPrefix = captured.slice(); damagedPrefix[3] = 0;
     const damagedDelimiter = captured.slice(); damagedDelimiter[3 + 68] = 0;
@@ -183,7 +180,7 @@ async function markerDetectionChecks() {
         clearReply = rejected;
         const before = calls.length;
         await assert.rejects(() => p.identify());
-        // a refusal (NRC) tries the direct read once (this stub's is too short); no answer or a wrong answer stops
+        // a refusal (NRC) tries the direct read (this stub's is too short); no answer or a wrong answer stops
         const refused = !!rejected && rejected[0] === 0x7F;
         assert.strictEqual(calls.length, before + (refused ? 2 : 1), 'clear failure must stop before defining/reading');
         assert.deepStrictEqual(calls[before], [0x2C, 3, 0xF3, 1]);
@@ -196,6 +193,104 @@ async function markerDetectionChecks() {
     assert(calls.every(call => [0x2C, 0x22, 0x23].includes(call[0])));
 }
 
+/**
+ * A DME whose CustomROM refuses the marker reads (2C: NRC 33, 23: NRC 10), as on a G29 B58, a G20 B46 and a G82 S58.
+ * open: what it takes from each tester: 'marker' (2C / 22), 'info' (the info text), 'read' and 'write' (the map).
+ */
+function refusing(open, opts) {
+    const o = Object.assign({ silent: [], marker: G05_MARKER, map: 1 }, opts);
+    const CAL = [0x0D, 0, 0, 0x62, 0xAF, 0x46, 0x82, 0x0A], calls = [], log = [];
+    const st = { calls, log, map: o.map };
+    const physical = async (target, sid, data, timeoutMs, accept, opt) => {
+        const who = opt && opt.source === 0xF4 ? 'F4' : 'F2', may = (what) => (open[who] || []).indexOf(what) >= 0;
+        assert(!opt || opt.source === 0xF4, 'as the head unit no tester is named');
+        calls.push(who + ' ' + Buffer.from([sid].concat(data)).toString('hex').toUpperCase());
+        if (o.silent.indexOf(who) >= 0) { if (sid === 0x3E) st.map = data[6]; return null; }
+        let r = [0x7F, sid, 0x10];
+        if (sid === 0x2C) r = data[0] === 3 || may('marker') ? [0x6C, data[0], 0xF3, 1] : [0x7F, 0x2C, 0x33];
+        else if (sid === 0x22 && data[0] === 0xF3) r = [0x62, 0xF3, 1].concat(Array.from(o.marker));
+        else if (sid === 0x22) r = [0x62, 0xF1, 0x01].concat(Array(17).fill(1), [0x08, 0, 0, 0x5D, 0x55, 0x46, 0x82, 0x05], CAL);
+        else if (sid === 0x31) {
+            assert.deepStrictEqual(data, [1, 2, 5].concat(CAL));
+            // 256 bytes from 807FFE0C; the marker begins at 807FFE50
+            const text = Buffer.concat([Buffer.alloc(0x44, 0x5F), o.marker]).slice(0, 256);
+            r = may('info') ? [0x71, 1, 2, 5].concat(Array.from(text)) : [0x7F, 0x31, 0x33];
+        } else if (sid === 0x23 && data[5] === 1 && may('read')) r = [0x63, st.map];
+        else if (sid === 0x3E && may('write')) { st.map = data[6]; r = [0x7E, 0x3D]; }
+        assert(accept(r));
+        return r;
+    };
+    st.p = new Bm3Protocol({ available: true, physical }, bundled, { bm3MarkerAddress: '807FFE50' }, { info: (s) => log.push(s) });
+    return st;
+}
+
+async function refusedMarkerChecks() {
+    const READ = ' 23146003800601', WRITE = ' 3E1460038006020201';
+    // allowed to the head unit: nothing is asked as F4
+    let s = refusing({ F2: ['marker', 'read', 'write'] });
+    await s.p.identify();
+    assert.strictEqual(await s.p.setMap(2), true);
+    assert(s.calls.every((c) => c.startsWith('F2')));
+    assert.deepStrictEqual(s.log, []);
+
+    // the marker refused, the info text not: the ROM comes from there, and the map as before
+    s = refusing({ F2: ['info', 'read', 'write'] });
+    assert.deepStrictEqual(await s.p.identify(), { rom: 'R4C9F4P03' });
+    assert(s.calls.every((c) => c.startsWith('F2')));
+    assert.strictEqual(s.calls[s.calls.length - 1], 'F2 310102050D000062AF46820A');
+    assert.strictEqual(s.log[0], 'BM3 marker read as F2, refused to F2 (2C: NRC 33, 23 (255 bytes): NRC 10, 23 (64 bytes): NRC 10, 23 (16 bytes): NRC 10)');
+    assert.strictEqual(await s.p.setMap(2), true);
+    assert.strictEqual(s.map, 2);
+
+    // the ROM from the info text, but the memory only as F4: each asked as the head unit first, F4 kept from then on
+    s = refusing({ F2: ['info'], F4: ['read', 'write'] });
+    await s.p.identify(); s.calls.length = 0;
+    assert.strictEqual(await s.p.currentMap(), 1);
+    assert.strictEqual(await s.p.setMap(2), true);
+    assert.deepStrictEqual(s.calls, ['F2' + READ, 'F4' + READ, 'F4' + WRITE, 'F4' + READ]);
+
+    // everything only as F4
+    for (const way of ['marker', 'info']) {
+        s = refusing({ F4: [way, 'read', 'write'] });
+        assert.deepStrictEqual(await s.p.identify(), { rom: 'R4C9F4P03' });
+        s.calls.length = 0;
+        assert.strictEqual(await s.p.setMap(2), true);
+        assert.deepStrictEqual(s.calls, ['F4' + WRITE, 'F4' + READ]);
+        await s.p.identify();                                           // identified again: the head unit first again
+        assert.strictEqual(s.calls[2], 'F2 2C03F301');
+    }
+
+    // written, but not readable: taken, not confirmed
+    s = refusing({ F2: ['info', 'write'] });
+    await s.p.identify();
+    await assert.rejects(() => s.p.currentMap(), (e) => e.nrc === 0x10);
+    assert.strictEqual(await s.p.setMap(2), false);
+    assert.strictEqual(s.map, 2);
+    assert.strictEqual(s.log[s.log.length - 1], 'BM3 not read back as F2: DME rejected 23: NRC 10');
+
+    // refused to both: the head unit's refusal; and no answer to F4 is not a refusal for a write, which may have been taken
+    s = refusing({ F2: ['info'] });
+    await s.p.identify();
+    await assert.rejects(() => s.p.setMap(2), (e) => e.nrc === 0x10);
+    s = refusing({ F2: ['info'] }, { silent: ['F4'] });
+    await s.p.identify();
+    await assert.rejects(() => s.p.currentMap(), (e) => e.nrc === 0x10);
+    await assert.rejects(() => s.p.setMap(2), (e) => e.silent === true);
+
+    // no way to the marker: nothing is written, the log names every answer
+    for (const [silent, f4] of [[[], /and F4 \(2C: NRC 33, .*31: NRC 33\)$/], [['F4'], /and F4 \(DME did not answer\)$/]]) {
+        s = refusing({}, { silent });
+        await assert.rejects(() => s.p.identify(), /^Error: DME rejected the marker reads$/);
+        assert(/^BM3 marker not read, refused to F2 \(2C: NRC 33, .*31: NRC 33\) /.test(s.log[0]) && f4.test(s.log[0]), s.log[0]);
+        await assert.rejects(() => s.p.setMap(0), /not verified/);
+        assert(!s.calls.some((c) => / 3[DE]/.test(c)));
+    }
+    // an info text without BM3's marker (BMW's own) is no ROM; F4 may still be let to the marker
+    s = refusing({ F2: ['info'] }, { marker: Buffer.alloc(255, 0x5F) });
+    await assert.rejects(() => s.p.identify(), /rejected the marker reads/);
+    assert(s.log[0].indexOf('info text without a BM3 marker') > 0);
+}
+
 (async () => {
     for (const command of ['3d', '3e']) {
         const f = fixture(command), p = f.protocol;
@@ -206,12 +301,12 @@ async function markerDetectionChecks() {
         assert.deepStrictEqual(f.calls[0].data, [3, 0xF3, 1]);
         assert.deepStrictEqual(f.calls[1].data.slice(0, 4), [2, 0xF3, 1, 0x24]);
         for (let retry = 0; retry < 3; retry++) await p.identify();
-        assert.strictEqual(await p.setMap(3), 3);
+        assert.strictEqual(await p.setMap(3), true);
         assert.deepStrictEqual(f.memory['60000000'], [3, 1]);
         const before = f.calls.length;
         for (const invalid of [-1, 4, 0.5]) await assert.rejects(() => p.setMap(invalid), /invalid map/);
         assert.strictEqual(f.calls.length, before);
-        assert.strictEqual(await p.setBurbles(2.5), 2.5);
+        assert.strictEqual(await p.setBurbles(2.5), true);
         assert.deepStrictEqual(f.memory['60000020'], Array(24).fill(0xFB));
         assert.strictEqual((await p.readBurbles()).aggression, 2.5);
         await p.setBurbles(null);
@@ -247,6 +342,7 @@ async function markerDetectionChecks() {
     assert.throws(() => markerRom([0x62, 0xF3, 1, 0], {}), /marker length/);
     await markerDetectionChecks();
     await g05Checks();
+    await refusedMarkerChecks();
     assert.strictEqual(Object.keys(bundled).length, 150);
     const relocated = ['F4C9G5705', 'F4C9G5905', 'F4C9G5F05', 'F4C9G5H05',
         'F4C9L8A05', 'F4C9L8C05', 'F4C9L8E05', 'F4C9L8G05', 'F4C9L8J05',

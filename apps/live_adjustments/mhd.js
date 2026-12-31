@@ -37,6 +37,13 @@ function parseTune(text) {
     return { name: name.replace(/\.bin$/i, '') };
 }
 
+/** The calibration's 8 bytes (class, id, version) in the DME's software list (22 F1 01), or null. */
+function calibrationEntry(reply) {
+    let entry = null;
+    for (let i = LIST_AT; i + ENTRY <= reply.length; i += ENTRY) if (reply[i] === CALIBRATION) entry = reply.slice(i, i + ENTRY);
+    return entry;
+}
+
 class MhdMemory {
     constructor(link) {
         this.link = link;
@@ -98,7 +105,7 @@ class MhdMemory {
             if (r) {
                 const list = Buffer.from(r).toString('hex').toUpperCase();
                 this.known = ROM_IDS.some((id) => list.indexOf(id) >= 0);
-                for (let i = LIST_AT; i + ENTRY <= r.length; i += ENTRY) if (r[i] === CALIBRATION) this.calibration = r.slice(i, i + ENTRY);
+                this.calibration = calibrationEntry(r);
                 if (!this.known && this.link.log) this.link.log.info('MHD: other DME software than 5C64 / 5D55, its settings are not read');
             }
         }
@@ -112,4 +119,4 @@ function mhdMemory(link) {
     return link.mhdMemory;
 }
 
-module.exports = { mhdMemory, parseTune };
+module.exports = { mhdMemory, parseTune, calibrationEntry };

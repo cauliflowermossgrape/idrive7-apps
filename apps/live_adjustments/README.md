@@ -80,8 +80,8 @@ command — and no extra tab appears. Code: `tune.js`.
 | Tab | BM3 | MHD | MG Flasher |
 |---|---|---|---|
 | Exhaust Flap | BMW's job, as without a tune | `2F 02 <0 OEM, 1 open, 2 closed>`, read back; BMW's job when the DME doesn't have it | BMW's job |
-| Engine Map | maps 1–4, memory write, confirmed by read-back | `2F 01 <map-1>`, accepted on the DME's echo, read back; each map's fuel and power, or the tune's name | slots 0–4, `2E 69 45` |
-| Burbles | aggression 0–12 in 0.5 steps, read-back, Off | — | slots 0–5, `2E 69 46` |
+| Engine Map | maps 1–4, memory write, confirmed by read-back where the DME allows it | `2F 01 <map-1>`, accepted on the DME's echo, read back; each map's fuel and power, or the tune's name | slots 0–4, `2E 69 45` |
+| Burbles | aggression 0–12 in 0.5 steps, read-back where the DME allows it, Off | — | slots 0–5, `2E 69 46` |
 | Active Sound | ASD on / off (`2E 5FFD 00` / `01`), accepted, not read back | — | — |
 | Max Cooling | — | `2F 03 01` / `2F 03 00`, accepted on the echo; **On only with the engine running** (live engine speed over 500 rpm, demo data never counts); Off always | `2E 69 47 01` / `00`, On only with the engine running |
 | Valet | — | — | `2E 69 4A 01` / `00`, less power |
@@ -89,7 +89,12 @@ command — and no extra tab appears. Code: `tune.js`.
 **BM3** (this replaces the separate BM3 Live app; `bm3_protocol.js`, `bm3_profiles.js`): when
 BM3 is picked, the app reads the CustomROM marker and it must match a known ROM profile in
 `bm3_profiles.js`. Unknown ROMs are rejected and no memory is written. `config.bm3MarkerAddress`
-in `app.json` is the firmware-dependent marker location (limited validation). The profiles
+in `app.json` is the firmware-dependent marker location (limited validation). Some CustomROMs refuse to have it read
+(`2C`: NRC 33, `23`: NRC 10). The ROM then comes from the calibration's info text (`31 01 02 05` and the calibration's
+entry of `22 F1 01`), which holds the marker too, and after that everything is asked again as tester `F4`, as
+bootmod3's own app does. A map or burbles read or write refused to the head unit is sent again as `F4` in the same way; a
+change the DME takes but doesn't let be read back shows as *accepted*, not *confirmed*. **The info text and `F4` have
+not been seen working with BM3 on a car yet.** The log says which way worked. The profiles
 hold only ROM identifiers and address / scale metadata, no tune contents. This app is
 independent of and unaffiliated with bootmod3.
 

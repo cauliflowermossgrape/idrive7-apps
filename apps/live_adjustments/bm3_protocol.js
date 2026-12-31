@@ -1,7 +1,10 @@
 'use strict';
 // BM3 CustomROM controls on the DME, from BM3 Live by ezl0l (idrive7-apps PR #29).
 
+const { calibrationEntry } = require('./mhd');
+
 const DME = 0x12;
+const HEAD_UNIT = 0xF2, EXTERNAL = 0xF4;           // tester addresses: the head unit's own, bootmod3's app's
 const MARKER_SIZE = 0xFF;
 const DIRECT_PIECES = [MARKER_SIZE, 0x40, 0x10];   // 0x23 read sizes tried for the marker, largest first
 
@@ -10,9 +13,12 @@ function addressBytes(value) {
     return Array.from(Buffer.from(value, 'hex'));
 }
 
+const hex = (b) => b.toString(16).toUpperCase().padStart(2, '0');
+
+/** The reply if it is the positive one, else an error: nrc on it when the DME refused, silent when it did not answer. */
 function positive(reply, sid, prefix) {
-    if (!reply) throw new Error('DME did not answer');
-    if (reply[0] === 0x7F) throw new Error('DME rejected ' + sid.toString(16).toUpperCase() + ': NRC ' + reply[2].toString(16).toUpperCase().padStart(2, '0'));
+    if (!reply) throw Object.assign(new Error('DME did not answer'), { silent: true });
+    if (reply[0] === 0x7F) throw Object.assign(new Error('DME rejected ' + hex(sid) + ': NRC ' + hex(reply[2])), { nrc: reply[2] });
     const want = [sid + 0x40].concat(prefix || []);
     if (want.some((b, i) => reply[i] !== b)) throw new Error('unexpected DME response: ' + Buffer.from(reply).toString('hex').toUpperCase());
     return reply;
@@ -44,10 +50,12 @@ function hashMarkerTag(data) {
     return tag.slice(0, 9);
 }
 
-function markerRom(reply, profiles) {
+function markerData(reply) {
     positive(reply, 0x22, [0xF3, 0x01]);
-    return markerDataRom(Buffer.from(reply.slice(3)), profiles);
+    return Buffer.from(reply.slice(3));
 }
+
+function markerRom(reply, profiles) { return markerDataRom(markerData(reply), profiles); }
 
 /** The ROM key in the marker's 255 bytes, however they were read. */
 function markerDataRom(data, profiles) {
@@ -73,48 +81,63 @@ function markerDataRom(data, profiles) {
 }
 
 class Bm3Protocol {
-    constructor(diag, profiles, config) {
+    constructor(diag, profiles, config, log) {
         this.diag = diag;
         this.profiles = profiles;
         this.config = config || {};
+        this.log = log || { info() {} };
+        this.tester = HEAD_UNIT;     // who asks for the marker and the memory
         this.rom = null;
         this.profile = null;
         this._last = Promise.resolve();
     }
 
     /** One request at a time: a 0x63 reply carries no address, so two 0x23 reads in flight could
-     * take each other's answers. */
-    request(sid, data, prefix, timeoutMs) {
-        const r = this._last.then(() => this._request(sid, data, prefix, timeoutMs));
+     * take each other's answers.
+     * opts: tester, timeoutMs, positiveOnly (a refusal is not taken: for a 22 others ask at the same time, as a refusal
+     * does not say which it is for). */
+    request(sid, data, prefix, opts) {
+        const r = this._last.then(() => this._request(sid, data, prefix, opts || {}));
         this._last = r.catch(() => {});
         return r;
     }
 
-    async _request(sid, data, prefix, timeoutMs) {
+    async _request(sid, data, prefix, opts) {
         if (!this.diag.available) throw new Error('MGU diagnostic transport unavailable');
-        const reply = await this.diag.physical(DME, sid, data, timeoutMs || 4500,
+        const reply = await this.diag.physical(DME, sid, data, opts.timeoutMs || 4500,
             (u) => (u[0] === sid + 0x40 && (prefix || []).every((b, i) => u[i + 1] === b))
-                || (u[0] === 0x7F && u[1] === sid));
+                || (!opts.positiveOnly && u[0] === 0x7F && u[1] === sid),
+            opts.tester === EXTERNAL ? { source: EXTERNAL } : undefined);
         return positive(reply, sid, prefix);
     }
 
+    /**
+     * The ROM, from the marker. Some CustomROMs refuse the reads other cars allow (a G29 B58, a G20 B46 and a G82 S58:
+     * 2C NRC 33, 23 NRC 10), so there is more than one way to it, each asked as the head unit first and then as the
+     * external tester bootmod3's own app is. No answer to the head unit's marker reads, or a marker without a known ROM,
+     * is an error at once.
+     */
     async identify() {
         this.profile = null;
         this.rom = null;
         const addr = addressBytes(this.config.bm3MarkerAddress);
-        let rom;
-        try {
-            // Defining an existing dynamic DID appends entries; clear F301 before replacing it.
-            await this.request(0x2C, [0x03, 0xF3, 0x01], [0x03, 0xF3, 0x01]);
-            await this.request(0x2C, [0x02, 0xF3, 0x01, 0x24].concat(addr, [0, MARKER_SIZE]), [0x02, 0xF3, 0x01]);
-            const marker = await this.request(0x22, [0xF3, 0x01], [0xF3, 0x01]);
-            rom = markerRom(marker, this.profiles);
-        } catch (e) {
-            // a DME that refuses the dynamic DID (NRC): the marker read straight from its address (0x23).
-            // Only a refusal: no answer, or a marker without a known ROM, stays an error.
-            if (!/^DME rejected (2C|22)/.test(e.message)) throw e;
-            rom = markerDataRom(await this._readMarkerDirect(addr, [e.message.replace(/^DME rejected /, '')]), this.profiles);
+        const refused = [];
+        let data = null;
+        for (const tester of [HEAD_UNIT, EXTERNAL]) {
+            const said = [];
+            this.tester = tester;
+            try {
+                data = await this._readMarkerDid(addr, said) || await this._readMarkerDirect(addr, said) || await this._readInfoText(said);
+            } catch (e) {
+                said.push(e.message);
+                if (tester === HEAD_UNIT) { this.log.info('BM3 marker as F2: ' + said.join(', ')); throw e; }
+            }
+            if (said.length) refused.push(hex(tester) + ' (' + said.join(', ') + ')');
+            if (data) break;
         }
+        if (refused.length) this.log.info('BM3 marker ' + (data ? 'read as ' + hex(this.tester) : 'not read') + ', refused to ' + refused.join(' and '));
+        if (!data) { this.tester = HEAD_UNIT; throw new Error('DME rejected the marker reads'); }
+        const rom = markerDataRom(data, this.profiles);
         const profile = this.profiles[rom];
         if (!profile || !profile.mapSwActAddr || profile.rom !== rom) throw new Error('BM3 profile unavailable');
         this.rom = rom;
@@ -122,26 +145,98 @@ class Bm3Protocol {
         return { rom };
     }
 
-    /** The marker's 255 bytes by 0x23: in one read, else in pieces (a G82 S58 refused the 255-byte read with
-     * NRC 10, issue #170, while S58s take the 1-byte map read). Each refusal is kept for the error. */
-    async _readMarkerDirect(addr, refused) {
+    // The three ways to the marker: its 255 bytes, or null when the DME refuses (added to said).
+
+    /** By a dynamic DID, as bootmod3's app does. */
+    async _readMarkerDid(addr, said) {
+        try {
+            // Defining an existing dynamic DID appends entries; clear F301 before replacing it.
+            const as = { tester: this.tester };
+            await this.request(0x2C, [0x03, 0xF3, 0x01], [0x03, 0xF3, 0x01], as);
+            await this.request(0x2C, [0x02, 0xF3, 0x01, 0x24].concat(addr, [0, MARKER_SIZE]), [0x02, 0xF3, 0x01], as);
+            return markerData(await this.request(0x22, [0xF3, 0x01], [0xF3, 0x01], as));
+        } catch (e) {
+            if (e.nrc == null) throw e;
+            said.push(e.message.replace(/^DME rejected /, ''));
+            return null;
+        }
+    }
+
+    /** By 0x23: in one read, else in pieces (a G82 S58 refused the 255-byte read with NRC 10, issue #170, while S58s
+     * take the 1-byte map read). */
+    async _readMarkerDirect(addr, said) {
         const base = addr.reduce((a, b) => a * 256 + b, 0);
         for (const piece of DIRECT_PIECES) {
             try {
                 const parts = [];
                 for (let at = 0; at < MARKER_SIZE; at += piece) {
                     const n = Math.min(piece, MARKER_SIZE - at), a = base + at;
-                    const r = await this.request(0x23, [0x14, (a >>> 24) & 0xFF, (a >>> 16) & 0xFF, (a >>> 8) & 0xFF, a & 0xFF, n], []);
+                    const r = await this.request(0x23, [0x14, (a >>> 24) & 0xFF, (a >>> 16) & 0xFF, (a >>> 8) & 0xFF, a & 0xFF, n], [],
+                        { tester: this.tester });
                     if (r.length !== n + 1) throw new Error('marker piece length ' + (r.length - 1) + '/' + n);
                     parts.push(Buffer.from(r.slice(1)));
                 }
                 return Buffer.concat(parts);
             } catch (e) {
-                if (!/^DME rejected 23/.test(e.message)) throw e;
-                refused.push('23 (' + piece + ' bytes)' + e.message.replace(/^DME rejected 23/, ''));
+                if (e.nrc == null) throw e;
+                said.push('23 (' + piece + ' bytes)' + e.message.replace(/^DME rejected 23/, ''));
             }
         }
-        throw new Error('DME rejected the marker reads: ' + refused.join(', '));
+        return null;
+    }
+
+    /**
+     * Out of the calibration's info text (BMW's 31 01 02 05, which bootmod3's app falls back to as well). BM3 writes its
+     * marker into that text; the DME hands out 256 bytes that begin before the marker and end inside it, after the ROM.
+     */
+    async _readInfoText(said) {
+        try {
+            const entry = calibrationEntry(await this.request(0x22, [0xF1, 0x01], [0xF1, 0x01],
+                { tester: this.tester, timeoutMs: 1500, positiveOnly: true }));
+            if (!entry) { said.push('no calibration in F101'); return null; }
+            const r = await this.request(0x31, [0x01, 0x02, 0x05].concat(entry), [0x01, 0x02, 0x05], { tester: this.tester });
+            const text = Buffer.from(r.slice(4)), at = text.indexOf('BM3_');
+            if (at < 0) { said.push('info text without a BM3 marker'); return null; }
+            const data = Buffer.alloc(MARKER_SIZE, 0xFF);
+            text.copy(data, 0, at);
+            return data;
+        } catch (e) {
+            if (e.nrc == null && !e.silent) throw e;
+            said.push(e.silent ? 'info text: no answer' : e.message.replace(/^DME rejected /, ''));
+            return null;
+        }
+    }
+
+    /** A read or write of the DME's memory. Refused to the head unit, it is asked again as the external tester, who is
+     * kept once the DME takes it: a refused write has changed nothing. */
+    async memory(sid, data, prefix) {
+        const tester = this.tester;
+        try {
+            return await this.request(sid, data, prefix, { tester });
+        } catch (e) {
+            if (e.nrc == null || tester !== HEAD_UNIT) throw e;
+            const read = sid === 0x23;
+            try {
+                const r = await this.request(sid, data, prefix, { tester: EXTERNAL, timeoutMs: read ? 1500 : undefined });
+                this.tester = EXTERNAL;
+                this.log.info('BM3 ' + e.message + ' as F2, taken as F4');
+                return r;
+            } catch (again) {
+                this.log.info('BM3 ' + e.message + ' as F2, as F4: ' + again.message);
+                throw again.silent && !read ? again : e;       // a write without an answer may have been taken
+            }
+        }
+    }
+
+    /** What a write left in the DME, or null when the DME does not let it be read. */
+    async _readBack(read) {
+        try {
+            return await read();
+        } catch (e) {
+            if (e.nrc == null) throw e;
+            this.log.info('BM3 not read back as ' + hex(this.tester) + ': ' + e.message);
+            return null;
+        }
     }
 
     ready() {
@@ -159,25 +254,26 @@ class Bm3Protocol {
         const sid = this.memoryWriteService();
         if (!Array.isArray(bytes) || !bytes.length || bytes.length > 0xFF) throw new Error('invalid memory-write data');
         const prefix = sid === 0x3E ? [0x3D] : [];
-        return this.request(sid, [0x14].concat(addressBytes(address), [bytes.length], bytes), prefix);
+        return this.memory(sid, [0x14].concat(addressBytes(address), [bytes.length], bytes), prefix);
     }
 
     async currentMap() {
         this.ready();
         const addr = addressBytes(this.profile.mapSwActAddr);
-        const r = await this.request(0x23, [0x14].concat(addr, [0x01]), []);
+        const r = await this.memory(0x23, [0x14].concat(addr, [0x01]), []);
         const slot = r[1];
         if (r.length !== 2 || slot > 3) throw new Error('invalid map readback');
         return slot;
     }
 
+    /** Resolves true when the map was read back, false when the DME took it but does not let it be read. */
     async setMap(slot) {
         this.ready();
         if (!Number.isInteger(slot) || slot < 0 || slot > 3) throw new Error('invalid map selection');
         await this.writeProfileMemory(this.profile.mapSwActAddr, [slot, 0x01]);
-        const actual = await this.currentMap();
-        if (actual !== slot) throw new Error('map readback differs: ' + (actual + 1));
-        return actual;
+        const actual = await this._readBack(() => this.currentMap());
+        if (actual !== null && actual !== slot) throw new Error('map readback differs: ' + (actual + 1));
+        return actual !== null;
     }
 
     async setFlap(mode) {
@@ -187,12 +283,12 @@ class Bm3Protocol {
             auto: [0x60, 0xFD, 0x00],
         }[mode];
         if (!command) throw new Error('invalid valve mode');
-        await this.request(0x2F, command, command.slice(0, 3), 5500);
+        await this.request(0x2F, command, command.slice(0, 3), { timeoutMs: 5500 });
         return mode;
     }
 
     async setAsd(enabled) {
-        await this.request(0x2E, [0x5F, 0xFD, enabled ? 0x00 : 0x01], [0x5F, 0xFD], 8000);
+        await this.request(0x2E, [0x5F, 0xFD, enabled ? 0x00 : 0x01], [0x5F, 0xFD], { timeoutMs: 8000 });
         return !!enabled;
     }
 
@@ -211,8 +307,8 @@ class Bm3Protocol {
 
     async readBurbles() {
         const p = this.burbleProfile();
-        const enabled = await this.request(0x23, [0x14].concat(addressBytes(p.enableAddress), [0x01]), []);
-        const timing = await this.request(0x23, [0x14].concat(addressBytes(p.timingAddress), [0x18]), []);
+        const enabled = await this.memory(0x23, [0x14].concat(addressBytes(p.enableAddress), [0x01]), []);
+        const timing = await this.memory(0x23, [0x14].concat(addressBytes(p.timingAddress), [0x18]), []);
         if (enabled.length !== 2 || (enabled[1] !== 0 && enabled[1] !== 1) || timing.length !== 25) {
             throw new Error('invalid burble readback');
         }
@@ -223,6 +319,7 @@ class Bm3Protocol {
         return { enabled: enabled[1] === 1, timing: values, aggression };
     }
 
+    /** Resolves like setMap(). */
     async setBurbles(aggression) {
         if (aggression !== null && (!Number.isInteger(aggression * 2) || aggression < 0 || aggression > 12)) {
             throw new Error('burble aggression must be 0 to 12 in 0.5 steps');
@@ -233,11 +330,11 @@ class Bm3Protocol {
         const timing = Array(24).fill(value);
         await this.writeProfileMemory(p.enableAddress, [enabled ? 1 : 0]);
         await this.writeProfileMemory(p.timingAddress, timing);
-        const actual = await this.readBurbles();
-        if (actual.enabled !== enabled || actual.timing.some((b) => b !== value)) {
+        const actual = await this._readBack(() => this.readBurbles());
+        if (actual !== null && (actual.enabled !== enabled || actual.timing.some((b) => b !== value))) {
             throw new Error('burble readback differs from requested preset');
         }
-        return aggression;
+        return actual !== null;
     }
 }
 
