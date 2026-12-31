@@ -13,8 +13,8 @@
  *
  *   BM3 (bm3_protocol.js / bm3_profiles.js, formerly the separate BM3 Live app): the
  *     CustomROM is identified by its marker and must match a known ROM; the map and burbles
- *     are written to the DME's memory and confirmed by reading them back. Unknown ROMs are
- *     rejected. ASD: 2E 5FFD 00 (on) | 01 (off), no read-back.
+ *     are written to the DME's memory and confirmed by reading them back, or only accepted when
+ *     the DME does not let them be read. Unknown ROMs are rejected. ASD: 2E 5FFD 00 (on) | 01 (off), no read-back.
  *   MHD (captures by a1-mapping on PR #23; map switch confirmed on the owner's MG1,
  *     2026-10-30 - the engine note changed), DME 0x12:
  *     map switch : 2F 01 <map - 1>   -> 6F 01 <map - 1>   map 1..4 = 00..03
@@ -97,7 +97,7 @@ class TuneControl {
 
     async start(link) {
         this.link = link;
-        if (link && link.diag) this.bm3 = new Bm3Protocol(link.diag, bm3Profiles, this.ctx.spec.config || {});
+        if (link && link.diag) this.bm3 = new Bm3Protocol(link.diag, bm3Profiles, this.ctx.spec.config || {}, this.log);
         await this.refresh();
     }
 
@@ -135,10 +135,9 @@ class TuneControl {
         if (this.tuner === 'bm3') {
             try {
                 await this._identifyBm3();
-                this.map = (await this.bm3.currentMap()) + 1;
-                this.mapConfirmed = true;
+                await this._readBm3Map();
                 await this._readBurbles();
-                this.note = 'BM3 ROM ' + this.bm3.rom + ' · map ' + this.map + ' active';
+                this.note = 'BM3 ROM ' + this.bm3.rom + (this.map ? ' · map ' + this.map + ' active' : '');
                 this.noteType = 'go';
             } catch (e) {
                 this.note = 'BM3: ' + String(e && e.message || e);
@@ -180,6 +179,17 @@ class TuneControl {
         if (!this.verified) { await this.bm3.identify(); this.verified = true; }
     }
 
+    /** BM3's active map; a DME that does not let it be read leaves it unknown, and a map can still be picked. */
+    async _readBm3Map() {
+        try {
+            this.map = (await this.bm3.currentMap()) + 1;
+            this.mapConfirmed = true;
+        } catch (e) {
+            if (e.nrc == null) throw e;
+            this.log.warn('map readback: ' + e.message);
+        }
+    }
+
     async _readBurbles() {
         try {
             const s = await this.bm3.readBurbles();
@@ -205,6 +215,7 @@ class TuneControl {
                 this.note = await fn();
                 this.noteType = 'go';
                 this.want = null;
+                this.log.info('tune ' + label + ': ' + this.note);
             } catch (e) {
                 this.want = null;
                 this.note = String(e && e.message || e);
@@ -220,9 +231,14 @@ class TuneControl {
             await oneUnit(this.link.diag, this.log);
             if (this.tuner === 'bm3') {
                 await this._identifyBm3();
-                this.map = (await this.bm3.setMap(n - 1)) + 1;
-                this.mapConfirmed = true;
-                return 'Map ' + this.map + ' · confirmed by the DME';
+                try {
+                    this.mapConfirmed = await this.bm3.setMap(n - 1);
+                } catch (e) {
+                    if (e.silent) { this.map = null; this.mapConfirmed = false; }      // it may have been taken
+                    throw e;
+                }
+                this.map = n;
+                return 'Map ' + n + (this.mapConfirmed ? ' · confirmed by the DME' : ' · accepted by the DME');
             }
             if (this.tuner === 'mgf') return this._setMgfMap(n);
             const req = [0x01, n - 1];
@@ -324,9 +340,11 @@ class TuneControl {
             await oneUnit(this.link.diag, this.log);
             if (this.tuner !== 'bm3') throw new Error('Not available for this tune');
             await this._identifyBm3();
-            const v = await this.bm3.setBurbles(off ? null : this.targetAgg);
-            this.burbles = v === null ? 'off' : v.toFixed(1);
-            return 'Burbles ' + (v === null ? 'off' : v.toFixed(1)) + ' · confirmed by the DME';
+            const v = off ? 'off' : this.targetAgg.toFixed(1);
+            this.burbles = null;             // two writes: unknown until both are taken
+            const confirmed = await this.bm3.setBurbles(off ? null : this.targetAgg);
+            this.burbles = v;
+            return 'Burbles ' + v + (confirmed ? ' · confirmed by the DME' : ' · accepted by the DME');
         });
     }
 

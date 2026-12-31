@@ -953,6 +953,30 @@ async function xdriveChecks() {
     assert.strictEqual(s.d.calls.length, sent);
     assert(!s.d.calls.some((c) => c.startsWith('2f 01') || c.startsWith('2f 03')), 'a BM3 DME never gets an MHD command');
 
+    // a DME that takes a map but doesn't let it be read: accepted, not confirmed; no answer leaves the map unknown
+    {
+        const readable = s.tune.bm3.currentMap;
+        s.tune.bm3.currentMap = async () => { throw Object.assign(new Error('DME rejected 23: NRC 10'), { nrc: 0x10 }); };
+        await s.tune.refresh();
+        assert.strictEqual(s.tune.map, null);
+        assert.strictEqual(s.tune.note, 'BM3 ROM 011000');
+        await s.tune.setMap(2);
+        assert.strictEqual(s.tune.map, 2);
+        assert.strictEqual(s.tune.mapConfirmed, false);
+        assert.strictEqual(s.tune.note, 'Map 2 · accepted by the DME');
+        s.tune.bm3.currentMap = readable;
+        s.tune.bm3.setMap = async () => { throw Object.assign(new Error('DME did not answer'), { silent: true }); };
+        await s.tune.setMap(3);
+        assert.strictEqual(s.tune.map, null);
+        delete s.tune.bm3.setMap;
+        await s.tune.applyBurbles(false);
+        assert.strictEqual(s.tune.burbles, '2.5');
+        s.tune.bm3.setBurbles = async () => { throw Object.assign(new Error('DME did not answer'), { silent: true }); };
+        await s.tune.applyBurbles(true);
+        assert.strictEqual(s.tune.burbles, null, 'burbles that may have changed still shown');
+        delete s.tune.bm3.setBurbles;
+    }
+
     // BM3 picked, but the DME has no BM3 ROM: identification fails, no memory is written.
     // MG Flasher: five maps, sent as tester F4 with the sum; a map counts only on the DME's 6E
     {
