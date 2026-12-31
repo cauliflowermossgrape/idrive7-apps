@@ -71,7 +71,7 @@ function draw(cv, t, s) {
     if (on) {
         cv.roundRect(48, 104, 6, 66, 3, on.color); K.glow(cv, 51, 137, 60, on.color, 0.4);
         K.text(cv, on.name + ' wheels', 74, 142, 42, '#ffffff', { bold: true, max: 480 });
-        K.text(cv, K.pieces('since') + ' ' + day(last.at), 74, 172, 22, t.dim, { lit: true });
+        K.text(cv, K.pieces('since') + ' ' + day(last.at) + (isNum(last.km) ? K.fill(', at {n} km', { n: km(last.km) }) : ''), 74, 172, 22, t.dim, { lit: true });
         G.fact(cv, t, 48, 226, 512, 'Driven on them', isNum(odo) && isNum(last.km) ? km(odo - last.km) + ' km' : '--');
     } else {
         K.text(cv, 'No swap marked yet', 48, 142, 34, '#ffffff', { bold: true });
@@ -82,7 +82,7 @@ function draw(cv, t, s) {
         const due = isNum(rem.km) && rem.km >= CHECK_FROM;
         G.bar(cv, t, 48, 290, 512, 90, { label: 'Since the swap', value: rem.km, unit: 'km', min: 0, max: CHECK_TO, color: due ? t.crit : t.warn, zones: [{ from: CHECK_FROM, to: CHECK_TO, color: 'crit', tintOnly: true }] });
         K.text(cv, due ? 'Check the wheel bolts and pressures now' : 'After 50 to 100 km: check the wheel bolts', 48, 430, 24, due ? t.crit : t.warn, { bold: true, max: 512 });
-        K.text(cv, 'Torque: owner\'s manual', 48, 460, 21, t.dim, { max: 512 });
+        K.text(cv, 'Torque: owner\'s manual. Set the pressures for these tyres', 48, 460, 21, t.dim, { max: 512 });
     } else if (last) { K.tick(cv, 60, 292, 9, GO); K.text(cv, 'Bolts and pressures: nothing due', 82, 300, 23, GO, { max: 480 }); }
     if (s.note) K.text(cv, s.note, 48, 498 + ex, 21, t.warn, { max: 512 });
     /* the sets */
@@ -95,7 +95,8 @@ function draw(cv, t, s) {
         K.text(cv, 'This season', 654, y + 92, 20, t.dim); K.text(cv, km(p.season) + ' km', 654, y + 120, 26, t.text, { bold: true, lit: true });
         K.text(cv, 'In all', 844, y + 92, 20, t.dim); K.text(cv, km(p.total) + ' km', 844, y + 120, 26, t.text, { bold: true, lit: true });
         if (mm) G.bar(cv, t, 1030, y + 34, 300, 90, { label: 'Tread depth', value: mm, unit: 'mm', min: 0, max: 8, color: c, zones: [{ from: 0, to: x.advice, color: 'crit', tintOnly: true }] });
-        else { K.text(cv, 'Tread depth', 1030, y + 46, 20, t.dim); K.text(cv, 'Not measured: Settings', 1030, y + 78, 22, t.dim, { max: 300 }); }
+        if (mm) K.text(cv, K.fill('Change below {n} mm', { n: x.advice }), 1030, y + 152, 20, mm < x.advice ? t.crit : t.dim, { max: 330 });
+        else { K.text(cv, 'Tread depth', 1030, y + 46, 20, t.dim); K.text(cv, 'Not measured: Settings', 1030, y + 78, 22, t.dim, { max: 300 }); K.text(cv, K.fill('Change below {n} mm', { n: x.advice }), 1030, y + 110, 20, t.dim, { max: 330 }); }
         if (on === x) { K.tick(cv, 1384, y + 56, 9, GO); K.text(cv, 'On the car', 1404, y + 64, 24, GO, { bold: true, max: 150 }); }
         else if (cv.own) G.button(cv, t, 1372, y + 32, 180, 50, 'Put on', () => s.put(i), { confirm: true, key: 'wheel-set-' + x.key });
         else if (i === pick && s.armed) K.text(cv, 'Again: on', 1552, y + 64, 24, t.warn, { bold: true, align: 'right' });

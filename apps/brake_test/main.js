@@ -225,7 +225,10 @@ mgu.run({
             K.text(cv, word, 524, 108, note ? 36 : 52, col, { bold: true, max: 820 });
             const line = r ? (flatOn() ? (r.noSlope ? (settle ? 'Slope: stand still' : 'No slope read: as measured') : K.fill('Flat road (slope {n} %)', { n: (last.slope > 0 ? '+' : '') + last.slope.toFixed(1) })) : best && r.m - best.m >= 0.05 ? 'Behind your best' : '')
                 : state === 'arm' ? 'Then brake hard to a stop' : state === 'ready' ? 'To a full stop' : '';
-            if (line) K.text(cv, line, 526, 146, 25, t.dim, { max: 800 });
+            // a stop from higher up has both results: the other one beside it
+            const other = r && tests().find((x) => x.key !== showKey && last.result[x.key]), o = other && shown(last, other.key);
+            const lw = line ? K.text(cv, line, 526, 146, 25, t.dim, { max: 480 }) + 28 : 0;
+            if (o) K.text(cv, other.label + ':  ' + D(o.m).toFixed(1) + ' ' + dU() + '  ·  ' + o.s.toFixed(2) + ' s', 526 + lw, 146, 25, isNewBest(last, other.key) ? GO : t.text, { max: 540 });
             if (run || last) G.button(cv, t, 1406, 56, 150, 46, run ? 'Cancel' : 'Again', act, { key: 'cancel' });
 
             // g over the distance, the speed behind it
@@ -236,12 +239,15 @@ mgu.run({
                     { pts: tr.filter((q) => G.isNum(q[2]) && (run || q[1] > 3)).map((q) => [D(q[0]), Math.max(0, q[2])]), color: G.hue(t), width: 4, fill: 0.2 }] });
             if (tr.length) { cv.text('g', 1500, 190, 22, G.hue(t), { align: 'right', font: 'bold' }); K.text(cv, 'Speed', 1568, 190, 22, t.dim, { align: 'right' }); }
 
-            const cell = (i, name, value, c) => { const x = 524 + i * 354; K.text(cv, name, x, 444 + ex, 22, t.dim); K.text(cv, value, x, 486 + ex, 34, c || (value === '--' ? t.dim : t.text), { bold: true, lit: true }); if (i) cv.fillRect(x - 28, 424 + ex, 1, 66, withAlpha('#ffffff', 0.14)); };
+            const cell = (i, name, value, c) => { const x = 524 + i * 212; K.text(cv, name, x, 444 + ex, 22, t.dim, { max: 176 }); K.text(cv, value, x, 486 + ex, 34, c || (value === '--' ? t.dim : t.text), { bold: true, lit: true }); if (i) cv.fillRect(x - 22, 424 + ex, 1, 66, withAlpha('#ffffff', 0.14)); };
             const [top] = tests(), txt = (k) => (bests()[k] ? D(bests()[k].m).toFixed(1) + ' ' + dU() : '--');
             cell(0, 'Best ' + low.label, txt(low.key)); cell(1, 'Best ' + top.label, txt(top.key));
             cell(2, 'Peak', run || last ? (run || last).peakG.toFixed(2) + ' g' : '--');
+            cell(3, 'Speed', G.fmt(speed, 0) + ' ' + sU()); cell(4, 'g-force', G.fmt(d.gLong, 2) + ' g');
         }
 
+        let more0 = null;        // where the HMI's bar has the buttons: to the list's next page, if there is one
+        let top0 = 0;            // the first stop on the list
         /* Every stop as a bar: a longer bar is a longer stop, so fading brakes show at once. */
         function drawHistory(cv, t) {
             const ex = G.pageBottom(cv) - G.BOTTOM, ts = tests(), low = ts[1], top = ts[0], runs = bars(), done = runs.filter((x) => x.result[low.key]).slice(0, 8);
@@ -249,12 +255,16 @@ mgu.run({
             const word = !runs.length ? 'No stops yet' : n < 3 ? 'All stops' : fade > 0.04 ? 'Brakes fading' : 'Brakes consistent';
             K.text(cv, word, 48, 88, 30, n < 3 ? '#ffffff' : fade > 0.08 ? t.crit : fade > 0.04 ? t.warn : GO, { bold: true });
             if (fade > 0.04) cv.text('+' + (fade * 100).toFixed(0) + ' %', 48 + cv.textWidth(K.pieces(word), 30, { font: 'bold' }) + 16, 88, 30, t.dim);
-            if (flatOn() && runs.length) K.text(cv, 'Flat road', 1380, 86, 22, t.dim, { align: 'right' });
+            if (flatOn() && runs.length) K.text(cv, 'Flat road', 1000, 88, 22, t.dim, { align: 'right' });
             if (runs.length) G.button(cv, t, 1406, 56, 150, 46, clearArmed ? 'Yes, clear' : 'Clear', act, { key: 'clear', color: clearArmed ? t.crit : null, primary: !!clearArmed });
-            const h = 66, y0 = 142, rows = runs.slice(0, Math.floor((512 + ex - y0) / h));
+            const h = 66, y0 = 142, per = Math.floor((512 + ex - y0) / h);
+            top0 = G.clamp(top0, 0, Math.max(0, runs.length - per));
+            const rows = runs.slice(top0, top0 + per);
+            G.pager(cv, t, 1390, 56, top0, per, runs.length, (n) => { top0 = n; return render(); });
+            more0 = !cv.own && top0 + per < runs.length ? () => { top0 += per; return render(); } : null;
             if (!rows.length) return;
             const best = Math.min.apply(null, rows.map((x) => (x.result[low.key] ? x.result[low.key].m : 1e9))), long = Math.max.apply(null, rows.map((x) => (x.result[low.key] ? x.result[low.key].m : 0)).concat([1]));
-            K.text(cv, low.label, 330, 130, 21, t.dim); K.text(cv, top.label, 1210, 130, 21, t.dim); K.text(cv, 'Peak', 1552, 130, 21, t.dim, { align: 'right' });
+            K.text(cv, low.label, 330, 130, 21, t.dim); K.text(cv, top.label, 1140, 130, 21, t.dim); K.text(cv, 'From', 1452, 130, 21, t.dim, { align: 'right' }); K.text(cv, 'Peak', 1552, 130, 21, t.dim, { align: 'right' });
             rows.forEach((r, i) => {
                 const y = y0 + i * h, mid = y + h / 2, v = shown(r, low.key), o = shown(r, top.key);
                 if (i < rows.length - 1) K.hair(cv, 32, y + h, 1530, 0.17);
@@ -266,7 +276,9 @@ mgu.run({
                     cv.text(D(v.m).toFixed(1) + ' ' + dU(), 780, mid + 10, 30, isNewBest(r, low.key) ? GO : t.text, { font: 'bold' });
                     cv.text(v.s.toFixed(2) + ' s' + (v.noSlope ? ' *' : ''), 960, mid + 9, 24, t.dim);
                 } else cv.text('--', 330, mid + 9, 25, t.dim);
-                cv.text(o ? D(o.m).toFixed(1) + ' ' + dU() : '--', 1210, mid + 9, 26, o ? (isNewBest(r, top.key) ? GO : t.text) : t.dim);
+                const ow = cv.text(o ? D(o.m).toFixed(1) + ' ' + dU() : '--', 1140, mid + 9, 26, o ? (isNewBest(r, top.key) ? GO : t.text) : t.dim);
+                if (o) cv.text(o.s.toFixed(2) + ' s' + (o.noSlope ? ' *' : ''), 1156 + ow, mid + 9, 24, t.dim);
+                cv.text(Math.round(V(r.vStart)) + ' ' + sU(), 1452, mid + 9, 23, t.dim, { align: 'right' });
                 cv.text(r.peakG.toFixed(2) + ' g', 1552, mid + 9, 26, t.text, { align: 'right' });
             });
         }
@@ -287,7 +299,7 @@ mgu.run({
         let clearArmed = null;
         const actionLabel = () => ui.text('BTN_ACTION', page === 0 ? 'Cancel run' : clearArmed ? 'Yes, clear' : 'Clear log');
         const flip = () => { page = 1 - page; actionLabel(); return render(); };
-        ui.onClick('BTN_PAGE', flip);
+        ui.onClick('BTN_PAGE', () => { if (page === 1 && more0) return more0(); top0 = 0; return flip(); });
         ui.onClick('BTN_PREV', flip);
         ctx.onTab((i) => i !== page && flip());
         // Cancel run (Brake test) / Clear log, pressed twice (History): on the page, or the bar's button

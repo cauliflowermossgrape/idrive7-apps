@@ -8,7 +8,7 @@
       "description": "读取和清除各控制单元的故障码：重要故障排在最前，并标出新出现和再次出现的故障。"
     }
   },
-  "version": "2.17.0",
+  "version": "2.17.1",
   "vendor": "custom",
   "loggingId": "OA95",
   "iconGlyph": "engine",
@@ -73,7 +73,7 @@
     {"key": "health", "label": "Battery, oil and service in the report", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "checkControl", "label": "Check Control page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "rawData", "label": "Raw data in fault details", "type": "bool", "default": false, "group": "More pages and data"},
-    {"key": "plausibility", "label": "Plausibility checks", "type": "bool", "default": false, "reset": 1, "group": "More pages and data"},
+    {"key": "plausibility", "label": "Plausibility checks", "type": "bool", "default": true, "reset": 2, "group": "More pages and data"},
     {"key": "bus", "label": "Bus page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"},

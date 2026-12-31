@@ -12,8 +12,7 @@
  *
  * One set of watches serves all three: the odometer, tank and range (KombiIF statusRangeTankStatus, as Live Data
  * reads it), rpm, oil temperature and the 12 V charge (CDS), speed (Vehicle2), braking (CDS2) and torque (FES).
- * Only the first is always watched: the rest, and the timer, only while the option that needs them is on
- * (Settings > More pages: Driving wear, Battery page, Garage page).
+ * All of it always, whether or not a page shows it: no drive, refuel, milestone or engine start is missed.
  * The background asks no control unit anything: no diagnostic link here. The 12 V voltage is read with UDS only
  * while the Battery page shows (battery_read.js, over the page's read-only link in main.js), and those readings come
  * in through state.volt(); a start without the page open is kept from the broadcast signals alone.
@@ -32,7 +31,7 @@ const readJson = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, 'utf8
 
 /* With or without the screen: the drives, the starts, refuels and milestones. Never the demo. */
 async function background(bg) {
-    const { signals, log, settings } = bg;
+    const { signals, log } = bg;
     const F = (n) => path.join(bg.dataDir, n);
     const state = {
         own: readJson(F('own.json'), {}),
@@ -55,15 +54,12 @@ async function background(bg) {
 
     const sc = (raw, f, o, bad) => (typeof raw === 'number' && raw !== bad ? raw * f + o : null);
     const seen = () => { v.at = Date.now(); };
-    // what a page or option that is off would need is neither watched nor timed: { needs, iface, h }
-    const on = (k) => settings && settings.get(k) === true;
-    const wants = { wear: () => on('wear'), battery: () => on('batteryPage'), garage: () => on('garagePage') };
     const L = new StartLog({ entries: readJson(F('starts.json'), {}).entries, onEntry: (e) => { log.info('service: start ' + JSON.stringify(e)); saveStarts(); } });
     let pick = readJson(F('starts.json'), {}).pick;
     const saveStarts = () => { try { fs.writeFileSync(F('starts.json'), JSON.stringify({ entries: L.entries, pick })); } catch (e) { log.warn('service: starts: ' + e); } };
     state.L = L;
     const WATCHES = [
-        { needs: null, iface: 'de.bmw.infotainment.KombiIF', h: { statusRangeTankStatus: (x) => {
+        { iface: 'de.bmw.infotainment.KombiIF', h: { statusRangeTankStatus: (x) => {
             if (!x) return;
             const odo = sc(x.mileageKilometre, 1, 0, 16777215), tank = sc(x.fluidLevelFuelTank, 1, 0, 255), range = sc(x.range, 1, 0, 4095);
             if (odo !== null && odo > 0) v.odo = odo;
@@ -71,16 +67,16 @@ async function background(bg) {
             if (range !== null) v.range = range;
             seen();
         } } },
-        { needs: ['wear', 'battery'], iface: 'de.bmw.infotainment.vehicle.CDS', h: {
+        { iface: 'de.bmw.infotainment.vehicle.CDS', h: {
             statusEngineSpeed2: (x) => { v.rpm = sc(x && x.actualValueRPMEngineCrankshaft, 0.25, 0, 65535); if (v.rpm !== null) { L.rpm(v.rpm, Date.now()); seen(); } },
             statusEngineTemperature: (x) => { v.oil = sc(x && x.temperatureEngineOilDrive, 1, -48, 255); },
             statusBattery2: (x) => { const s = x && x.conditionBatteryChargingCondition; if (isNum(s) && s >= 0 && s <= 100) { v.soc = s; L.soc(s); } },
         } },
-        { needs: ['wear', 'garage'], iface: 'de.bmw.infotainment.vehicle.Vehicle2', h: {
+        { iface: 'de.bmw.infotainment.vehicle.Vehicle2', h: {
             statusCarSpeed2: (x) => { v.speed = sc(x && x.speedVehicleCentreOfGravity, 0.015625, 0, 65535); if (v.speed !== null) seen(); } } },
-        { needs: ['wear'], iface: 'de.bmw.infotainment.vehicle.CDS2', h: {
+        { iface: 'de.bmw.infotainment.vehicle.CDS2', h: {
             statusLongitudinalAccelerationMassCenter: (x) => { const a = sc(x && x.longitudinalAccelerationCentreOfGravity, 0.002, -65, 65535); v.gLong = a === null ? null : a / G0; } } },
-        { needs: ['wear'], iface: 'de.bmw.infotainment.drivingexcitement.FES', h: {
+        { iface: 'de.bmw.infotainment.drivingexcitement.FES', h: {
             statusActualValueTorque2: (x) => { const raw = x && x.actualValueTorqueCrankshaft; v.torque = typeof raw === 'number' && raw < 4095 ? raw * 0.5 - 1023.5 : null; } } },
     ];
 
@@ -97,25 +93,13 @@ async function background(bg) {
     const tick = () => {
         if (!v.at) return;
         const kw = isNum(v.torque) && isNum(v.rpm) ? v.torque * v.rpm / 9549 : null;
-        if (wants.wear()) rec.sample({ speed: v.speed, rpm: v.rpm, oil: v.oil, gLong: v.gLong, kw });
-        if (++n % 2 === 0 && wants.garage()) state.garage.feed({ speed: v.speed, tank: v.tank, odo: v.odo }, Date.now());
+        rec.sample({ speed: v.speed, rpm: v.rpm, oil: v.oil, gLong: v.gLong, kw });
+        if (++n % 2 === 0) state.garage.feed({ speed: v.speed, tank: v.tank, odo: v.odo }, Date.now());
         if (n % 20 === 0) saveGarage();
     };
-    let timer = null;
-    const sync = () => {
-        WATCHES.forEach((w) => {
-            const need = !w.needs || w.needs.some((k) => wants[k]());
-            if (need === !!w.sub) return;
-            if (need) w.sub = signals && signals.watch ? Promise.resolve(signals.watch(w.iface, '1', w.h, log)).catch((e) => log.warn('service: ' + w.iface + ': ' + (e && e.message || e))) : Promise.resolve();
-            else { w.sub.then((r) => r && r.shutdown && r.shutdown()).catch(() => {}); w.sub = null; }
-        });
-        const ticks = wants.wear() || wants.garage();
-        if (ticks && !timer) { timer = setInterval(tick, 1000); if (timer.unref) timer.unref(); }
-        if (!ticks && timer) { clearInterval(timer); timer = null; rec.flush(); }
-    };
-    sync();
-    if (settings && settings.onChange) settings.onChange((k) => { if (!k || ['wear', 'batteryPage', 'garagePage'].indexOf(k) >= 0) sync(); });
-    state.sync = sync;
+    WATCHES.forEach((w) => { if (signals && signals.watch) Promise.resolve(signals.watch(w.iface, '1', w.h, log)).catch((e) => log.warn('service: ' + w.iface + ': ' + (e && e.message || e))); });
+    const timer = setInterval(tick, 1000);
+    if (timer.unref) timer.unref();
     state.tick = tick;
     state.rec = rec;
 

@@ -71,24 +71,26 @@ function list(cv, G, s, height, draw) {
 }
 
 /** the page's head: a title, then small words after it, or the message; buttons right-aligned */
-function head(cv, G, title, words, msg, buttons) {
+function head(cv, G, title, words, msg, buttons, line) {
     let x = X1;
     if (cv.own) (buttons || []).slice().reverse().forEach((b) => { x -= b.w; btn(cv, G, x, 66, b.w, b.label, b.run, b.key, b); x -= 12; });
     let at = X0 + T(cv, title, X0, 108, 50, WHITE, { bold: true, max: Math.min(620, x - X0) }) + 24;
+    const at0 = at;
     if (msg && msg.text) {
         const ls = wrap(cv, msg.text, 22, x - at - 24, 2);
         ls.forEach((l, i) => T(cv, l, at, (ls.length > 1 ? 88 : 105) + i * 26, 22, msg.bad ? ORANGE : SOFT));
         return;
     }
-    words.filter(Boolean).forEach(([s, c]) => { const w = cv.textWidth(s, 25, { font: 'label', literal: true }); if (at + w < x - 12) { T(cv, s, at, 107, 25, c); at += w + 22; } });
+    words.filter(Boolean).forEach(([s, c]) => { const w = cv.textWidth(s, 25, { font: 'label', literal: true }); if (at + w < x - 12) { T(cv, s, at, line ? 90 : 107, 25, c); at += w + 22; } });
+    if (line) T(cv, line, at0, 117, 20, DIM, { max: x - at0 - 12 });
 }
 
 /** the faults. v.rows: { key, sev, word, code, unit, text, mark ('new' | 'back'), run }; v.sel the row lit */
 function faults(cv, G, v, act) {
     head(cv, G, v.title, [v.active ? [fill('{n} active', { n: v.active }), RED] : null, v.back ? [fill('{n} came back', { n: v.back }), RED] : null, v.fresh ? [fill('{n} new', { n: v.fresh }), ORANGE] : null,
-        v.gone ? [fill('{n} gone', { n: v.gone }), GREEN] : null, [v.when, DIM]], v.msg, [
+        v.gone ? [fill('{n} gone', { n: v.gone }), GREEN] : null, v.info ? [fill('{n} info', { n: v.info }), DIM] : null], v.msg, [
         { w: 180, label: 'Scan again', run: act.scan, key: 'scan' }, { w: 170, label: 'Clear all', run: act.ask, key: 'clear' },
-        v.only ? { w: 202, label: 'All units', run: act.all, key: 'all' } : { w: 202, label: 'Send to phone', run: act.phone, key: 'phone' }]);
+        v.only ? { w: 202, label: 'All units', run: act.all, key: 'all' } : { w: 202, label: 'Send to phone', run: act.phone, key: 'phone' }], v.line);
     const w = WW - 20, C = { now: RED, old: ORANGE, past: DIM }, name = { new: ['New', ORANGE], back: ['Came back', RED] };
     list(cv, G, v.scroll, v.rows.length * ROW, (sy, win) => v.rows.forEach((f, i) => {
         const y = TOP + i * ROW - sy, cy = y + ROW / 2, on = i === v.sel, c = C[f.sev];
@@ -141,6 +143,7 @@ function none(cv, G, v, act) {
     glow(cv, X0 + 56, 164, 110, GREEN, 0.35); cv.arc(X0 + 56, 164, 45, 49, 0, 360, GREEN); L.tick(cv, X0 + 56, 164, 19, GREEN, 6);
     L.text(cv, 'No faults', X0 + 136, 170, 62, WHITE, { bold: true });
     T(cv, [fill('{n} control units checked', { n: v.units }), v.when, v.gone ? fill('{n} gone since the last scan', { n: v.gone }) : ''].filter(Boolean).join('  ·  '), X0 + 138, 210, 27, DIM, { max: WW - 140 });
+    T(cv, v.line, X0, 416, 22, DIM, { max: WW });
     strip(cv, 272, 110, v.units, v.units, GREEN);
     if (v.msg.text) T(cv, v.msg.text, X0 + 460, 466, 24, v.msg.bad ? ORANGE : SOFT, { max: WW - 460 });
     if (cv.own) { btn(cv, G, X0, 430, 200, 'Scan again', act.scan, 'scan', { h: 56 }); btn(cv, G, X0 + 216, 430, 220, 'Send to phone', act.phone, 'phone', { h: 56 }); }
@@ -171,7 +174,7 @@ function detail(cv, G, v, act) {
 /** the control units. v.units: { key, name, n, sev ('now' | 'old' | 'ok' | 'na': it refused to say), run } */
 function units(cv, G, v) {
     const bad = v.units.filter((u) => u.n).length;
-    head(cv, G, fill('{n} control units', { n: v.units.length }), [bad ? [fill('{n} with faults', { n: bad }), ORANGE] : null], v.msg);
+    head(cv, G, fill('{n} control units', { n: v.units.length }), [bad ? [fill('{n} with faults', { n: bad }), ORANGE] : null], v.msg, null, v.line);
     if (!v.units.length) { L.text(cv, v.scanned ? 'No control unit answered' : 'Scan first', 800, 320, 30, DIM, { align: 'center' }); return; }
     const cw = (WW - 20) / UCOLS, C = { now: RED, old: ORANGE, ok: GREEN, na: DIM };
     list(cv, G, v.scroll, Math.ceil(v.units.length / UCOLS) * UROW, (sy, win) => v.units.forEach((u, i) => {
@@ -179,7 +182,8 @@ function units(cv, G, v) {
         if (y + UROW < win[0] || y >= win[1]) return;
         if (u.n) { L.ramp(cv, x, y + 3, cw - 10, UROW - 6, L.R.tile, 0.16); glow(cv, x + 24, cy, 20, c, 0.5); }
         cv.circle(x + 24, cy, u.n ? 6 : 4, c);
-        T(cv, u.name, x + 46, cy + 9, 26, u.n ? WHITE : SOFT, { bold: !!u.n, max: u.n ? cw - 96 : cw - 62 });      // (smaller, not cut: its address is at the end)
+        if (u.why) T(cv, u.why, x + 46, cy + 21, 18, DIM, { max: cw - 62 });
+        T(cv, u.name, x + 46, cy + (u.why ? 1 : 9), u.why ? 24 : 26, u.n ? WHITE : SOFT, { bold: !!u.n, max: u.n ? cw - 96 : cw - 62 });      // (smaller, not cut: its address is at the end)
         if (u.n) T(cv, u.n, x + cw - 24, cy + 10, 28, c, { bold: true, align: 'right' });
         const at = cv.own && u.n && u.run && inside(y + 2, UROW - 4, win);
         if (at) cv.target(x, at[0], cw - 10, at[1], u.run, u.key, 0, 'line');

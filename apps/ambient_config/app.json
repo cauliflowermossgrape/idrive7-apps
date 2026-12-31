@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.9.2",
+  "version": "2.9.3",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -97,6 +97,7 @@
     {"key": "sportPulse", "label": "Sport pulse", "type": "bool", "default": false, "group": "Lights that say something"},
     {"key": "footwellDoor", "label": "Footwell lights white with a door open (the car's own entry light)", "type": "bool", "default": true, "group": "Lights that say something"},
     {"key": "drive", "label": "Steering wheel", "type": "choice", "default": "lhd", "options": [["lhd", "Left"], ["rhd", "Right"]], "group": "Your car"},
+    {"key": "carPicture", "label": "Car picture", "type": "choice", "default": "cabin", "options": [["cabin", "Cabin"], ["car", "Whole car, turned with a finger"]], "group": "Look"},
     {"key": "decorWith", "label": "Decor lights (dash, under the door trim) with", "type": "choice", "default": "upper", "options": [["upper", "Upper lights"], ["lower", "Lower lights (like BMW)"]], "group": "Your car"},
     {"key": "dayOff", "label": "Off by day (on when the car switches to night)", "type": "bool", "default": false, "group": "Your car"},
     {"key": "footwellCar", "label": "Footwell lights always the car's (keeps the white reading light)", "type": "bool", "default": false, "group": "Your car"},

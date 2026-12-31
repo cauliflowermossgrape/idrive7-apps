@@ -82,7 +82,7 @@ function column(cv, t, i, title, dial, facts) {
     const x = 24 + i * 524, w = 504, ex = G.pageBottom(cv) - G.BOTTOM;
     G.panel(cv, t, x, TOP, w, 468, title);
     if (dial) G.dial(cv, t, x + w / 2, 216 + ex / 4, 112, dial);
-    const y0 = dial ? 372 + ex / 2 : 142, step = dial ? 50 : 64 + ex / 6;
+    const y0 = dial ? 372 + ex / 2 : 142, step = dial ? Math.min(50, (130 + ex / 2) / Math.max(1, facts.length - 1)) : 64 + ex / 6;
     facts.forEach((f, k) => G.fact(cv, t, x + 24, y0 + k * step, w - 48, f[0], f[1], f[2]));
 }
 const foot = (cv, t, s) => { if (s.note) K.text(cv, s.note, 1552, 502 + G.pageBottom(cv) - G.BOTTOM, 19, s.bad ? t.warn : t.dim, { align: 'right', max: 480 }); };
@@ -90,7 +90,7 @@ const foot = (cv, t, s) => { if (s.note) K.text(cv, s.note, 1552, 502 + G.pageBo
 function engine(cv, t, v, s) {
     const life = [v.oilHours, v.oilFuel].filter(isNum), low = life.length ? Math.min.apply(null, life) : null;
     column(cv, t, 0, 'Oil', { value: low, max: 100, unit: '% left', color: GO, ends: false, zones: [{ from: 0, to: 10, color: 'crit' }, { from: 10, to: 25, color: 'warn' }] },
-        [['Driven on it', km(v.oilKm)], ['Engine hours on it', num(v.oilEngineH, 0, 'h')]]);
+        [['By engine hours', num(v.oilHours, 0, '%')], ['By fuel used', num(v.oilFuel, 0, '%')], ['Driven on it', km(v.oilKm)], ['Engine hours on it', num(v.oilEngineH, 0, 'h')]]);
     const all = isNum(v.plugsLeft) && isNum(v.plugsDriven) ? v.plugsLeft + v.plugsDriven : 60000;
     column(cv, t, 1, 'Spark plugs', { value: v.plugsLeft, text: isNum(v.plugsLeft) ? sp(v.plugsLeft) : '--', max: Math.max(1, all), unit: 'km left', color: GO, ends: false,
         zones: [{ from: 0, to: 1000, color: 'crit' }, { from: 1000, to: 5000, color: 'warn' }] },

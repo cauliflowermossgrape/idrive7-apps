@@ -57,7 +57,7 @@ Date.now = () => clock;
     });
     const draw = async () => { await frame(); return texts.join(' | '); };
 
-    for (const [i, want] of [[0, /Accelerating/], [1, /Hardest launch/], [2, /Full power/]]) {
+    for (const [i, want] of [[0, /Accelerating/], [1, /Hardest launch/], [2, /Last 60 seconds|Last minute/], [3, /Full power/]]) {
         await tab(i);
         ok(want.test(await draw()), 'tab ' + i + ' draws (' + want + ')');
     }
@@ -113,7 +113,7 @@ Date.now = () => clock;
 
     // the speed unit (Settings > Speed unit) on the recording pages
     S.speedUnit = 'mph';
-    await tab(2);
+    await tab(3);
     t = await draw();
     ok(/mph/.test(t) && !/km\/h/.test(t), 'mph chosen: Recordings in mph, no km/h');
     S.speedUnit = 'kmh';
@@ -140,7 +140,7 @@ Date.now = () => clock;
         loop: (n, fps, fn) => { frame = fn; return { kick: noop, stop: noop }; },
         canvas: (w, h) => { const cv = new Recorder(w, h), text = cv.text.bind(cv); own(cv); texts = []; cv.text = (x, ...a) => { texts.push(String(x)); return text(x, ...a); }; return cv; },
     });
-    await tab(2);
+    await tab(3);
     await draw();
     ok(speedAt() === '140', 'Recordings opens on the newest (full power, 140 km/h)');
     await clicks.BTN_ACTION();

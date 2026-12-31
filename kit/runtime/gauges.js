@@ -486,7 +486,12 @@ function bar(cv, t, x, y, w, h, g) {
     if (g.origin != null) cv.fillRect(xo - 1, by - 7, 2, bh + 14, withAlpha(t.text, 0.7));
     if (isNum(g.peak) && (g.peak - min) / (max - min) > 0.02 && (!isNum(sv) || g.peak > sv)) cv.fillRect(X(g.peak) - 1.5, by - 4, 3, bh + 8, t.hang || (stops ? ramp(stops, (X(g.peak) - x) / bw) : c));
     const dec = g.scaleDecimals != null ? g.scaleDecimals : step % 1 ? 1 : 0;
-    const marks = g.ticks || (g.origin != null && g.origin > min && g.origin < max ? [min, g.origin, max] : [min, max]);
+    let marks = g.ticks;
+    if (!marks) {
+        marks = [];
+        for (let a = min; a <= max + 1e-9; a += step) marks.push(a);
+        if (max - marks[marks.length - 1] > step * 0.45) marks.push(max);
+    }
     marks.forEach((a) => { if (a > min + 1e-9 && a < max - 1e-9) cv.fillRect(X(a) - 1, by + bh + 4, 2, 5, withAlpha('#ffffff', 0.35)); });
     if (h >= (head ? 80 : 50)) {
         (g.labels || marks.map((a) => ({ value: a, text: fmt(a, dec) }))).forEach((l) =>
@@ -1014,6 +1019,17 @@ function button(cv, t, x, y, w, h, label, run, opts) {
     if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, 0, 'line');
     return w;
 }
+/**
+ * The arrows of a list longer than its page, right end at xr: "6-10 / 40", up, down, a page a press. top: the first row shown,
+ * per: the rows that fit, set(top) moves it. Nothing where all rows fit. Returns the width taken.
+ */
+function pager(cv, t, xr, y, top, per, total, set) {
+    if (total <= per) return 0;
+    const last = Math.max(0, total - per), move = (d) => () => set(clamp(top + d * per, 0, last)), own = cv.own;
+    if (own) { button(cv, t, xr - 52, y, 52, 46, '', move(1), { key: 'list-down', glyph: 'down', busy: top >= last }); button(cv, t, xr - 110, y, 52, 46, '', move(-1), { key: 'list-up', glyph: 'up', busy: top <= 0 }); }
+    const w = cv.text((top + 1) + '-' + Math.min(total, top + per) + ' / ' + total, xr - (own ? 126 : 0), y + 32, 22, t.dim, { align: 'right' });
+    return w + (own ? 126 : 0);
+}
 /** A button's glyph, centred at cx, cy, s px from the centre to its tips. */
 function glyph(cv, g, cx, cy, s, c) {
     const lw = Math.max(2, s * 0.32);
@@ -1095,6 +1111,6 @@ function stripes(cv, t, x, y, w) {
 
 module.exports = {
     BAR_H, TOP, BOTTOM, page, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, dial, item, meter, fact, edge, fade, hue, slider, spark, stat, readout,
-    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
+    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, pager, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

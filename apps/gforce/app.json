@@ -8,7 +8,7 @@
       "description": "绘制 G 值摩擦圆和抓地范围，记录各方向峰值及行程数据，并在符合记录条件时保存最近一分钟的行驶数据供回放。"
     }
   },
-  "version": "1.8.0",
+  "version": "1.8.1",
   "vendor": "custom",
   "loggingId": "OA9B",
   "iconGlyph": "gforce",
@@ -56,12 +56,13 @@
     {"key": "flipLong", "label": "Swap accel / brake (brake on top)", "type": "bool", "default": false, "group": "G-force"},
     {"key": "trail", "label": "Trail length", "type": "number", "unit": "s", "default": 4, "steps": [2, 4, 8, 15], "group": "G-force"},
     {"key": "moreData", "label": "More data (top speed, revs, time over 0.5 g)", "type": "bool", "default": false, "group": "More pages and data"},
-    {"key": "bbRecord", "label": "Recordings page (save the last minute)", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "bbRecord", "label": "Save the last minute (Last minute and Recordings pages)", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "bbBrake", "label": "Save on a hard stop", "type": "bool", "default": true, "when": {"bbRecord": true}, "group": "More pages and data"},
     {"key": "bbBrakeG", "label": "Hard stop from", "type": "number", "unit": "g", "default": 0.7, "steps": [0.5, 0.6, 0.7, 0.8, 0.9, 1.0], "when": {"bbRecord": true}, "group": "More pages and data"},
     {"key": "bbPower", "label": "Save at full power", "type": "bool", "default": false, "when": {"bbRecord": true}, "group": "More pages and data"},
     {"key": "bbSport", "label": "Record every Sport stretch", "type": "bool", "default": false, "when": {"bbRecord": true}, "group": "More pages and data"},
     {"key": "bbKeep", "label": "Recordings kept", "type": "number", "default": 30, "steps": [10, 20, 30, 50], "when": {"bbRecord": true}, "group": "More pages and data"},
+    {"key": "helpPage", "label": "How it works page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "bbPeakKw", "label": "Most power seen", "type": "number", "unit": "kW", "default": 0, "hidden": true},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"},

@@ -2,7 +2,7 @@
 /**
  * ready.js - is the car ready for harder driving (from Ready Check, #252)? Apart from the drawing, so it can be tested.
  *
- *   checks(s, set) -> [{ key, label, value, unit, state: 'ok' | 'cold' | 'check' | 'hot' | 'none', scale, zones, temp, warm, word, which }]
+ *   checks(s, set) -> [{ key, label, value, unit, state: 'ok' | 'cold' | 'check' | 'hot' | 'none', scale, zones, temp, warm, word, which, fuel }]
  *       s   = { oil, coolant, gearbox, soc12, range, fuel, tyres: { lowest, which } } (deg C, %, km, l, share of target)
  *       set = { warmOil, warmCoolant, warmGearbox }
  *   verdict(list) -> { state, hot: [key], cold: [key] }
@@ -34,7 +34,7 @@ function checks(s, set) {
     const r = s.range;
     out.push({ key: 'fuel', label: 'Fuel', value: r, unit: 'km', scale: [0, 800],
         zones: [{ from: 0, to: 80, color: 'crit' }, { from: 80, to: 150, color: 'warn' }, { from: 150, to: 800, color: 'go' }],
-        state: !isNum(r) ? 'none' : r < 150 ? 'check' : 'ok', word: r < 80 ? 'Fill up soon' : 'Running low' });
+        state: !isNum(r) ? 'none' : r < 150 ? 'check' : 'ok', word: r < 80 ? 'Fill up soon' : 'Running low', fuel: s.fuel });
     const ty = s.tyres || {}, lo = ty.lowest;
     out.push({ key: 'tyres', label: 'Tyre pressure', value: isNum(lo) ? Math.round(lo * 100) : null, unit: '%', scale: [70, 110],
         zones: [{ from: 70, to: 90, color: 'crit' }, { from: 90, to: 95, color: 'warn' }, { from: 95, to: 110, color: 'go' }],

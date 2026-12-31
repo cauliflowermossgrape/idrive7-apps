@@ -84,19 +84,23 @@ function drive(cv, t, s) {
     if (!d) return none(cv, t, s);
     const y0 = 110, facts = [
         ['Time', d.secs >= 3600 ? dur(d.secs) : dur(d.secs) + ' min'],
+        isNum(d.moving) && d.secs ? ['Moving', Math.round(100 * d.moving / d.secs) + ' %'] : null,
         ['Average', one(d.vAvg, 'km/h')],
         ['Top speed', one(d.vMax, 'km/h')],
         ['Most power', isNum(d.kwMax) ? Math.round(d.kwMax) + ' kW  ·  ' + Math.round(d.kwMax * 1.36) + ' hp' : '--'],
         ['Hard brakes', isNum(d.brakes) ? String(d.brakes) : '--', d.brakes ? 'warn' : null],
-    ];
+    ].filter(Boolean);
     if (isNum(d.warm)) facts.push(['Oil warm after', Math.round(d.warm / 60) + ' min']);
     K.tile(cv, 24, y0, 452, 402 + ex);
     K.text(cv, title(d), 56, y0 + 38, 23, d.live ? GO : t.dim, { lit: !d.live });
     const kw = cv.text(isNum(d.km) ? d.km.toFixed(1) : '--', 56, y0 + 100, 60, isNum(d.km) ? t.text : t.dim, { font: 'num' });
     cv.text('km', 66 + kw, y0 + 100, 28, t.dim);
-    const h = (402 + ex - 128) / 6;
+    const h = (402 + ex - 128) / Math.max(6, facts.length);
     facts.forEach((f, i) => G.fact(cv, t, 56, y0 + 128 + (i + 0.55) * h, 388, f[0], f[1], f[2]));
     speedChart(cv, t, 500, y0 + 12, 1076, 250 + ex, d);
+    // the most g each way
+    const g = [['Accelerating', d.gFwd], ['Braking', d.gBrake], ['Sideways', d.gSide]].filter((q) => isNum(q[1])).map((q) => K.pieces(q[0]) + ' ' + q[1].toFixed(2) + ' g');
+    if (g.length) K.text(cv, K.pieces('Most g') + ':  ' + g.join('  ·  '), 1568, y0 + 20, 22, t.text, { align: 'right', lit: true });
     const w = 336, y = 424 + ex;
     range(cv, t, s, 508, y, w, 'Engine oil', d.oilMin, d.oilMax, G.hue(t), 125);
     range(cv, t, s, 508 + w + 28, y, w, 'Coolant', d.coolMin, d.coolMax, G.hue(t), 118);
@@ -107,19 +111,24 @@ function drive(cv, t, s) {
 function list(cv, t, s) {
     const l = s.list, ex = G.pageBottom(cv) - G.BOTTOM;
     if (!l.length) return none(cv, t, s);
-    const cols = [[56, 'Start'], [330, 'Time'], [520, 'Distance'], [740, 'Average'], [980, 'Engine oil'], [1300, 'Gearbox oil']], y0 = 142;
+    const cols = [[56, 'Start'], [260, 'Time'], [400, 'Distance'], [700, 'Average'], [860, 'Engine oil'], [1100, 'Coolant'], [1340, 'Gearbox oil']], y0 = 142;
     cols.forEach(([x, lab]) => K.text(cv, lab, x, 130, 21, t.dim));
+    // the distance as a bar too, and what the latest came to
+    const last = l.slice(0, 12), most = Math.max(1, ...l.map((d) => d.km || 0));
+    K.text(cv, K.fill('{n} km in {m} drives', { n: Math.round(last.reduce((a, d) => a + (d.km || 0), 0)), m: last.length }), 500, 130, 21, t.dim, { max: 190 });
     const rg = (lo, hi) => (isNum(lo) ? Math.round(s.T(lo)) + ' - ' + Math.round(s.T(hi)) + s.tU() : '--');
     const h = 60, per = Math.floor((512 + ex - y0) / h), first = Math.max(0, Math.min(s.sel - per + 1, l.length - per));
     l.slice(first, first + per).forEach((d, k) => {
         const i = first + k, top = y0 + k * h, y = top + 39, put = (x, str, c) => cv.text(str, x, y, 26, c || t.text, { font: i === s.sel ? 'bold' : 'label' });
         if (i === s.sel) K.blade(cv, 24, top + 2, 1552, h - 4); else K.hair(cv, 40, top + h, 1500, 0.17);
         put(56, day(d.start) + '  ' + hm(d.start), d.live ? GO : null);
-        put(330, d.secs >= 3600 ? dur(d.secs) : dur(d.secs) + ' min');
-        put(520, isNum(d.km) ? d.km.toFixed(1) + ' km' : '--');
-        put(740, isNum(d.vAvg) ? Math.round(d.vAvg) + ' km/h' : '--');
-        put(980, rg(d.oilMin, d.oilMax), d.oilMax > 125 ? t.crit : null);
-        put(1300, rg(d.gbMin, d.gbMax), d.gbMax > GEAR_HOT ? t.crit : null);
+        put(260, d.secs >= 3600 ? dur(d.secs) : dur(d.secs) + ' min');
+        put(400, isNum(d.km) ? d.km.toFixed(1) + ' km' : '--');
+        if (isNum(d.km)) { cv.roundRect(530, y - 15, 140, 12, 3, withAlpha('#ffffff', 0.08)); cv.roundRect(530, y - 15, Math.max(4, 140 * d.km / most), 12, 3, withAlpha(G.hue(t), 0.8)); }
+        put(700, isNum(d.vAvg) ? Math.round(d.vAvg) + ' km/h' : '--');
+        put(860, rg(d.oilMin, d.oilMax), d.oilMax > 125 ? t.crit : null);
+        put(1100, rg(d.coolMin, d.coolMax));
+        put(1340, rg(d.gbMin, d.gbMax), d.gbMax > GEAR_HOT ? t.crit : null);
         if (s.own && s.onPick) cv.target(24, top + 2, 1552, h - 4, () => s.onPick(i), 'drv' + d.start, 0, 'line');
     });
 }
@@ -200,8 +209,10 @@ function beforeAfter(cv, t, s) {
     cv.text(day(mk.at) + ' ' + hm(mk.at) + kmTxt + (marks.length > 1 ? '  ·  ' + (k + 1) + ' / ' + marks.length : ''), 48, 172, 21, t.dim);
     if (!sd.after.length || !sd.before.length) K.text(cv, !sd.before.length ? 'No drives before this mark' : 'Drive a few times: the change shows here', 520, 152, 26, t.warn, { bold: true });
     else if (!hl.length) K.text(cv, 'Nothing better or worse: normal variation', 520, 152, 26, t.text, { bold: true });
-    else hl.slice(0, 2).forEach((h, i) => { cv.circle(530 + i * 530, 143, 7, col(h.state)); cv.text(h.text, 548 + i * 530, 152, 23, t.text, { font: 'bold' }); });
-    const cx = 960, half = 260, y0 = 226, rowH = Math.min(40, (506 + ex - y0) / Math.max(1, rs.length));
+    else hl.forEach((h, i) => { const x = 520 + (i % 2) * 530, y = 134 + Math.floor(i / 2) * 32; cv.circle(x + 8, y - 8, 7, col(h.state)); cv.text(h.text, x + 26, y, 22, t.text, { font: 'bold' }); });
+    const few = Math.min(sd.before.length, sd.after.length) < 3;
+    K.text(cv, K.fill('{n} drives before, {m} after', { n: sd.before.length, m: sd.after.length }) + (few ? ': ' + K.pieces('few, clearer with more') : ''), 1552, 200, 20, few ? t.warn : t.dim, { align: 'right', lit: true });
+    const cx = 960, half = 260, y0 = 240, rowH = Math.min(40, (506 + ex - y0) / Math.max(1, rs.length));
     const real = rs.filter((r) => isNum(r.pct)).map((r) => Math.abs(r.pct));
     const scale = Math.max(20, Math.ceil(Math.max.apply(null, real.concat([0])) / 10) * 10);
     const X = (pct) => cx + G.clamp(pct / scale, -1, 1) * half;

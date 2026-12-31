@@ -104,7 +104,7 @@ ok(new Sanity(saved).events.length === saved.events.length, 'and they load back'
     const { Recorder } = require(path.join(KIT, 'record'));
     const themes = require(path.join(KIT, 'themes'));
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    ok(spec.settings.some((x) => x.key === 'plausibility' && x.default === false && x.reset === 1), 'Settings: Plausibility checks, off by default (also where it was on before)');
+    ok(spec.settings.some((x) => x.key === 'plausibility' && x.default === true && x.reset === 2), 'Settings: Plausibility checks, on by default (also where it was off before)');
     ['de.bmw.infotainment.vehicle.Vehicle2', 'de.bmw.infotainment.vehicle.CDS2', 'de.bmw.infrastructure.EnvironmentalInformation'].forEach((i) =>
         ok(spec.signals[i] && spec.signals[i]._optional, i.split('.').pop() + ' declared, optional'));
     ok(spec.signals['de.bmw.infotainment.vehicle.CDS'].statusEngineSpeed2 === 'rs', 'CDS rpm declared');

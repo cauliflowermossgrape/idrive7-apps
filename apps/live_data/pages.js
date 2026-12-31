@@ -12,7 +12,7 @@
  *     v.cols     2: the rows side by side; v.tiles: large, three across ({ name, text, unit, dim, warn }; v.note under them)
  *     v.scroll   { y, max } where it scrolls (v.key names its glide), null where it is paged
  *     v.cursor   the row the knob is on (paged, browsing), else -1
- *     v.empty    the text when there are no rows
+ *     v.empty    the text when there are no rows; v.count: a small line under the groups (how many values were read)
  *   screens(cv, G, items, more)  the row over the gauges: the screens, a new one, the layout
  *   trips(cv, G, v)              the trip computer: the periods on the left, the chosen one's figures on the right
  *   units(cv, G, v)              the control units side by side
@@ -54,7 +54,8 @@ function list(cv, G, v) {
     const x = v.nav ? X0 + NAV + 14 : X0, w = X1 - x, top = v.title ? HEAD : TOP, bottom = G.pageBottom(cv) - 6;
     if (v.title) head(cv, G, v.title, v.words, v.buttons);
     if (v.progress != null) { cv.roundRect(X0, 114, X1 - X0, 3, 1, white(0.1)); cv.roundRect(X0, 114, Math.max(4, (X1 - X0) * v.progress), 3, 1, L.C.line); }
-    if (v.nav) nav(cv, v.nav, TOP, bottom);
+    if (v.nav) nav(cv, v.nav, TOP, bottom - (v.count ? 36 : 0));
+    if (v.nav && v.count) T(cv, v.count, X0 + 22, bottom - 6, 21, DIM, { lit: true, max: NAV - 40 });
     const rows = v.rows || [];
     if (!rows.length) { T(cv, v.empty || 'Nothing to show', x + w / 2, 300, 29, DIM, { align: 'center', max: w - 40 }); return false; }
     if (v.tiles) {
@@ -127,6 +128,7 @@ function screens(cv, G, items, right) {
 function trips(cv, G, v) {
     const bottom = G.pageBottom(cv) - 6, x = X0 + NAV + 30, w = X1 - x;
     nav(cv, v.nav, TOP, bottom - 74, 60);
+    (v.help || []).forEach((l, i, a) => T(cv, l, x + 10, bottom - 4 - (a.length - 1 - i) * 26, 20, DIM, { max: w - 20 }));
     const by = bottom - 62;
     L.tile(cv, X0, by, NAV - 20, 58);
     T(cv, v.price.label, X0 + 20, by + 38, 25, SOFT, { max: 170 });
@@ -134,12 +136,12 @@ function trips(cv, G, v) {
     target(cv, X0, by, NAV - 20, 58, v.price.run, 'price');
     if (v.empty) { T(cv, v.empty, x + w / 2, 300, 29, DIM, { align: 'center', max: w - 40 }); return; }
     if (v.table) {
-        const rh = 70;
+        const rh = Math.min(70, (bottom - TOP - 56 - (v.help || []).length * 28) / v.table.rows.length), z = Math.min(28, rh * 0.56);
         let cx = x;
         v.table.cols.forEach((c, k) => {
             const ax = c.align === 'right' ? cx + c.w - 10 : cx + 10;
             T(cv, c.label, ax, TOP + 30, 23, DIM, { align: c.align || 'left', max: c.w - 14 });
-            v.table.rows.forEach((r, i) => T(cv, r[k], ax, TOP + 48 + i * rh + rh / 2 + 10, k ? 30 : 27, k ? WHITE : SOFT, { lit: true, bold: !!k, align: c.align || 'left', max: c.w - 14 }));
+            v.table.rows.forEach((r, i) => T(cv, r[k], ax, TOP + 48 + i * rh + rh / 2 + 9, z, k ? WHITE : SOFT, { lit: true, bold: !!k, align: c.align || 'left', max: c.w - 14 }));
             cx += c.w;
         });
         v.table.rows.forEach((r, i) => hair(cv, x, TOP + 48 + i * rh, w, 0.3));
@@ -169,19 +171,19 @@ function trips(cv, G, v) {
 }
 
 /* ------------------------------------------------------------------- units -- */
-const UCOLS = 4, UROW = 54, USHOWN = UCOLS * 7;
+const UCOLS = 4, USHOWN = UCOLS * 10;
 /** v: { title, words, buttons, busy (seconds) or null, units: [{ name, sub, ok, on, run, key }], empty: [line, line] } */
 function units(cv, G, v) {
     head(cv, G, v.title, v.words, v.buttons);
     if (v.busy != null) L.spin(cv, X1 - 250, 85, 11, v.busy, WHITE);
     if (!v.units.length) { v.empty.forEach((s, i) => T(cv, s, 800, 290 + i * 44, i ? 24 : 32, i ? DIM : SOFT, { align: 'center', max: 1300 })); return; }
-    const cw = (X1 - X0) / UCOLS;
+    const cw = (X1 - X0) / UCOLS, UROW = Math.min(54, (G.pageBottom(cv) - 8 - HEAD) / Math.ceil(Math.min(USHOWN, v.units.length) / UCOLS));
     v.units.slice(0, USHOWN).forEach((u, i) => {
         const x = X0 + (i % UCOLS) * cw, y = HEAD + 4 + Math.floor(i / UCOLS) * UROW, cy = y + UROW / 2;
         if (u.on) L.blade(cv, x, y + 3, cw - 12, UROW - 6); else hair(cv, x + 14, y + UROW, cw - 40, 0.2);
         cv.circle(x + 18, cy, 5, u.ok ? GREEN : DIM);
-        const sw = u.sub ? T(cv, u.sub, x + cw - 24, cy + 7, 19, DIM, { lit: true, align: 'right', max: 130 }) : 0;
-        T(cv, u.name, x + 38, cy + 9, 26, u.on ? WHITE : SOFT, { bold: true, max: cw - 80 - sw, cut: true });
+        T(cv, u.name, x + 38, cy + (u.sub ? 0 : 9), u.sub ? 24 : 26, u.on ? WHITE : SOFT, { bold: true, max: cw - 70, cut: true });
+        if (u.sub) T(cv, u.sub, x + 38, cy + 20, 18, DIM, { lit: true, max: cw - 70 });
         target(cv, x, y + 2, cw - 12, UROW - 4, u.run, u.key);
     });
     if (v.units.length > USHOWN) T(cv, '+ ' + (v.units.length - USHOWN), X1, 506, 20, DIM, { lit: true, align: 'right' });

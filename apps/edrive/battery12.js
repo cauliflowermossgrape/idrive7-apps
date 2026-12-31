@@ -34,7 +34,7 @@ const G = require('./kit/gauges');
 const { getLanguage } = require('./kit/i18n');
 
 const GO = '#2fd27a';
-const FAST_MS = 1000;             // the 12 V pages shown and in use: the voltage this often (regen)
+const FAST_MS = 1000;             // the 12 V pages shown and in use: the voltage this often (regen, trend)
 const SHOWN_MS = 3000;            // the screen counts as shown when drawn this recently
 const VOLT_TIMEOUT_MS = 1500;     // one voltage candidate's wait (the kit's 4 s is for one-off reads)
 const DIAG_OPTS = { retryBaseMs: 150, pendingTimeoutMs: 1500, callTimeoutMs: 2000 };
@@ -47,6 +47,7 @@ const SOC_MS = 30000;             // the charge (40AD, else 56F0)
 const SLOW_MS = 30 * 60000;       // capacity, health: they change over months
 const FAIL_MS = 5 * 60000;        // a value that failed 3 times in a row: only this often
 const NEVER_MS = 30 * 60000;      // one that never answered (this engine unit has none): only this often
+const TREND_MS = 2 * 60000;       // the voltage in place of the current: last 2 minutes, every reading
 const HIST_MS = 60 * 60000, HIST_STEP = 5000;
 const DECEL_KMH = 1.5, DECEL_MS = 2000, DECEL_MIN_KMH = 8, REGEN_HOLD_MS = 3000;
 const CHARGE_V = 13.2;            // no current reading: charging at or above this voltage
@@ -143,7 +144,7 @@ module.exports = function battery12(ctx, sh) {
     /* ---------- the voltage: the source that answered keeps being asked ---------- */
     // res[i]: what candidate i did last - 'ok', 'nrc' (refused), 'none' (no reply, the unit isn't there), 'bad' (FF)
     const vs = { pick: G.isNum(st.v12Pick) ? st.v12Pick : null, miss: 0, fails: 0, tryT: 0, res: {} };
-    const hist = [];
+    const trend = [], hist = [];
     const trip = { regenS: 0, regenN: 0, chargeS: 0, wasRegen: false, minV: null, maxV: null };
     let histT = 0;
     // search order: those that answered before, untried ones, refused / FF, and last the ones that never reply
@@ -193,6 +194,8 @@ module.exports = function battery12(ctx, sh) {
     }
     function onVolt(v, now) {
         L.v12 = v; L.v12T = now;
+        trend.push({ t: now, v });
+        while (trend.length && now - trend[0].t > TREND_MS) trend.shift();
         trip.minV = trip.minV === null ? v : Math.min(trip.minV, v);
         trip.maxV = trip.maxV === null ? v : Math.max(trip.maxV, v);
         if (now - histT >= HIST_STEP) {
@@ -371,11 +374,22 @@ module.exports = function battery12(ctx, sh) {
         }
         G.segBar(cv, t, 524, 122, 1028, 40 + Math.round(ex / 6), { panel: false, value: shown, min: 11, max: 15.5, step: 0.25, scale: { every: 1, labelY: 34, size: 20 },
             color: !G.isNum(v) || old ? 'dim' : v >= CHARGE_V ? GO : null, zones: [{ from: 11, to: 12.2, color: 'crit' }, { from: 12.2, to: 12.4, color: 'warn' }], marks: [{ value: CHARGE_V, color: GO }] });
+        [['low', 11.6], ['resting', 12.8], ['charging', 14.35]].forEach(([n, at]) => K.text(cv, n, 524 + (at - 11) / 4.5 * 1028, 149 + Math.round(ex / 12), 20, withAlpha('#ffffff', 0.8), { align: 'center' }));
 
         /* ---- the battery's facts, this drive ---- */
         const step = 48 + ex / 9, y0 = y1 + 56 + 36, i = d.i, gone = d.gone || {}, out = sh.ambient();
-        const facts = (x0, rows) => rows.slice(0, 5).forEach((f, k) => G.fact(cv, t, x0, y0 + k * step, 480, f[0], f[1], f[2]));
-        G.panel(cv, t, 500, y1, 528, 512 - y1, 'Battery');
+        // no current from this engine unit: the voltage of the last minutes beside the facts - the jumps to ~14.7 V are the
+        // lift-offs and braking (REGEN), the rest the battery feeding the car
+        const trendMode = !G.isNum(i) && (d.demo || ((fails.i12 || 0) > 0 && diag.available)), pw = trendMode ? 344 : 528, x2 = 1576 - pw;
+        const facts = (x0, rows) => rows.slice(0, 5).forEach((f, k) => G.fact(cv, t, x0, y0 + k * step, pw - 48, f[0], f[1], f[2]));
+        if (trendMode) {
+            G.panel(cv, t, 860, y1, 356, 512 - y1, 'Voltage, last 2 min');
+            const now = Date.now(), pts = d.demo ? Array.from({ length: 61 }, (z, k) => [-k / 30, demo.sample(now - k * 2000).v]).reverse() : trend.map((q) => [(q.t - now) / 60000, q.v]);
+            const lo = pts.some((q) => q[1] < 12) ? 11 : 12;      // 12-15 V, or 11-15 V when it went below 12 V
+            G.chart(cv, t, 868, y1 + 60, 340, 512 + ex - y1 - 72, { xMin: -2, xMax: 0, xStep: 0.5, xFmt: (z) => (z % 1 ? '' : String(z)), xUnit: 'min', yMin: lo, yMax: 15, yStep: (15 - lo) / 2, yFmt: (q) => q.toFixed(1),
+                series: [{ pts, color: G.hue(t), fill: 0.12 }], marks: [{ y: CHARGE_V, color: GO }], empty: 'collecting...' });
+        }
+        G.panel(cv, t, 500, y1, pw, 512 - y1, 'Battery');
         facts(524, [
             ['Health (SOH)', G.isNum(d.soh) ? G.fmt(d.soh, 0) + ' %' : '--', !G.isNum(d.soh) ? null : d.soh < 60 ? t.crit : d.soh < 80 ? t.warn : null],
             // the capacity registered in the engine unit (the original battery's beside it when it differs)
@@ -388,16 +402,19 @@ module.exports = function battery12(ctx, sh) {
             (gone.t || gone.alt) && ['Engine', d.engine === true ? 'running' : d.engine === false ? 'off' : '--', d.engine === true ? GO : null],
             gone.t && gone.alt && ['Voltage from', d.vFrom || '--'],
         ].filter(Boolean));
-        G.panel(cv, t, 1048, y1, 528, 512 - y1, 'This drive');
+        G.panel(cv, t, x2, y1, pw, 512 - y1, 'This drive');
         G.button(cv, t, 1576 - 16 - 120, y1 + 12, 120, 40, 'Reset', () => { touched(); resetTrip(); return sh.render(); }, { key: 'trip12', confirm: true });
         const tr = d.trip, hs = (d.socHist || []).filter(G.isNum);
-        facts(1072, [
+        facts(x2 + 24, [
             ['Charging', mmss(tr.chargeS), GO],
             ['Regen', mmss(tr.regenS) + '  ·  ' + times(tr.regenN)],
             ['Voltage range', G.isNum(tr.minV) ? G.fmt(tr.minV, 2) + ' - ' + G.fmt(tr.maxV, 2) + ' V' : '--'],
-            ['Charge earlier', hs.length ? hs.map((q) => Math.round(q)).join('  ') + ' %' : '--'],
+            [pw < 400 ? 'Earlier' : 'Charge earlier', hs.length ? hs.map((q) => Math.round(q)).join('  ') + ' %' : '--'],
         ]);
-        K.text(cv, s.note, 1072, 500 + ex, 21, s.color === t.dim ? t.dim : t.text, { max: 480 });
+        // (beside the word for it on the voltage's panel where This drive is too narrow)
+        const wx = 524 + cv.textWidth('Voltage', 26, { font: 'bold' }) + 60 + cv.textWidth(K.pieces(s.text), 26, { font: 'bold' });
+        if (trendMode) K.text(cv, s.note, wx, 85, 21, s.color === t.dim ? t.dim : t.text, { max: 1370 - wx });
+        else K.text(cv, s.note, x2 + 24, 500 + ex, 21, s.color === t.dim ? t.dim : t.text, { max: pw - 48 });
     }
 
     function renderHistory(cv, t, d) {

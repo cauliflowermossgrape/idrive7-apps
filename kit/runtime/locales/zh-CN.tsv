@@ -4219,3 +4219,124 @@ This gearbox is not on the checked list	此变速箱不在已验证列表中
 Its control unit: {n}	控制单元：{n}
 To read it anyway: Settings, Other gearboxes, Try any	仍要读取：设置，其他变速箱，尝试任意
 Running	运转中
+Car picture	车辆画面
+Cabin	座舱
+Whole car, turned with a finger	整车，可用手指转动
+{n} faulty	{n} 个故障
+One colour on all lights	所有灯光同一颜色
+Same as always: the Colour tab's colour	与平时相同：颜色页的颜色
+Same theme in all apps	所有应用使用相同主题
+Flat road	平路
+Next view	下一视图
+compared with {n}	与 {n} 比较
+nothing changed since {n}	自 {n} 以来无变化
+{n} info	{n} 条信息
+Together	合计
+Relearn	重新学习
+Readings	读数
+{n} readings	{n} 个读数
+Every check passes	所有检查均通过
+It never asks for a pull,	它从不要求全力加速，
+only says whether the engine is ready	只提示发动机是否就绪
+What your pulls say	加速记录说明
+Learning: {n} of {m} pulls with the checks kept	学习中：{n}/{m} 次加速已保存检查
+{n} of {m} pulls went wrong ({p}), otherwise {q}	{m} 次加速中 {n} 次异常（{p}），其他情况 {q}
+Before E{n}	之前 E{n}
+after E{n}	之后 E{n}
+In use	使用中
+Use	使用
+Read the engine unit through full-throttle pulls	全油门加速时读取发动机控制单元
+Reading page (where the value comes from, finding it in bootmod3)	读数页（数值来源、在 bootmod3 中查找）
+Close the app while flashing the DME	刷写 DME 时请关闭本应用
+from Settings until learned	学习完成前使用设置值
+Pull Guard is off (Settings)	Pull Guard 已关闭（设置）
+GPS: a station you used before	GPS：以前用过的加油站
+GPS: a new place, pick the brand once	GPS：新地点，请选择一次品牌
+No GPS fix at this fill-up: pick the station	本次加油无 GPS 定位：请选择加油站
+No reading from before this fill-up	本次加油前无读数
+Timing: ignition against your other pulls at a similar E%	点火角：与相近 E% 的其他加速对比
+Save the last minute (Last minute and Recordings pages)	保存最近一分钟（最近一分钟页和记录页）
+How it works page	工作原理页
+Last 60 seconds	最近 60 秒
+Saving now	正在保存
+Saving	保存中
+Calm stretches kept once a second	平稳路段每秒保存一次
+Braking	制动
+Sideways	横向
+Length	时长
+Most {n}	最大 {n}
+With standing	含停车
+Upshift	升挡
+Changes here only affect	此处的更改仅影响
+{n} shifts under load (over {m} Nm or 0.08 g). Green: your best	{n} 次负载换挡（超过 {m} Nm 或 0.08 g）。绿色：你的最佳
+Last shifts ({n})	最近换挡（{n}）
+lowest {n} g	最低 {n} g
+{n} kickdowns, {m} held the gear	{n} 次强制降挡，{m} 次保持挡位
+Gearbox {n}	变速箱 {n}
+Revs up {n}	转速上升 {n}
+Newest: {n}	最新：{n}
+In gear {n}	入挡 {n}
+Gearbox now {n}	当前变速箱 {n}
+Limiter {n}x	断油 {n} 次
+Peak {n}	峰值 {n}
+Cold rev	冷车转速
+One more limiter hit to learn it: {n}	再触及一次断油即可学会：{n}
+Drivetrain loss {n} %	传动损耗 {n} %
+Engine off: waiting for the start	发动机关闭：等待启动
+Engine off: reading	发动机关闭：读取中
+Engine running: reading	发动机运转：读取中
+This start is saved	本次启动已保存
+On My items: Next item picks it, Reset service twice marks it done (the car's items are not reset).	在“我的项目”中：“下一项”进行选择，按两次“重置保养”标记为完成（车辆自身项目不会重置）。
+The odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. It only reads.	车辆本来就发送的里程、油箱、车速和发动机信号，以及打开电池页时通过 UDS 读取的 12 V 电压。仅读取。
+{n} % used	已用 {n} %
+, at {n} km	，{n} km 时
+White line: what counts as normal	白线：视为正常的值
+Torque: owner's manual. Set the pressures for these tyres	扭矩：见车主手册。请设置这些轮胎的胎压
+Change below {n} mm	低于 {n} mm 时更换
+Tread depth	胎纹深度
+By engine hours	按发动机小时
+By fuel used	按耗油量
+Temperature trend page	温度趋势页
+Temperature trend	温度趋势
+Moving	行驶占比
+Average	平均
+{n} km in {m} drives	{m} 次行程共 {n} km
+{n} drives before, {m} after	之前 {n} 次行程，之后 {m} 次
+It is ready for harder driving	可以更激烈地驾驶
+Keep it gentle: no full throttle, no high revs	请温和驾驶：不要全油门，不要高转速
+{n} l in the tank	油箱内 {n} l
+Lowest: {n}	最低：{n}
+Outside {n}	车外 {n}
+Dashed: the forecast	虚线：预测
+The first readings come in a few seconds	几秒后显示读数
+Gentle below {n} rpm	低于 {n} rpm 为温和
+Cold: oil under {n}	冷车：机油低于 {n}
+Cool-down left	剩余冷却时间
+Past the safe rev limit	超过安全转速
+Temperatures page (oil and electronics, this drive)	温度页（油温和电子元件，本次行程）
+Shift table page (every shift in one table)	换挡表页（所有换挡在一张表中）
+Every counter on the Clutches page	离合器页显示所有计数器
+Understanding the data page	数据说明页
+{n} not read	{n} 个未读取
+Locked	锁止
+Lowest (mbar)	最低（mbar）
+Average (mbar)	平均（mbar）
+Highest (mbar)	最高（mbar）
+Chip 1	芯片 1
+Chip 2	芯片 2
+{n} min recorded	已记录 {n} 分钟
+Converter	变矩器
+Pressure learned	已学习压力
+Cold correction	冷车修正
+Cold learned	冷车已学习
+At start	启动时
+Chart	图表
+Hours	小时
+Holds / new	现容量 / 新车
+Driving / climate	行驶 / 空调
+Climate & on-board	空调及车载用电
+Climate on	空调开启
+Climate off	空调关闭
+Charge from - to	充电起止
+A trip runs from the engine start until the engine has been off for 10 minutes.	行程从发动机启动开始，到熄火 10 分钟后结束。
+Currency: Settings.	货币：设置。

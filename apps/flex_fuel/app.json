@@ -2,7 +2,7 @@
   "id": "flex_fuel",
   "title": "Flex Fuel",
   "description": "The ethanol content of your fuel (E%) live from the engine unit (MHD, bootmod3 or any flex fuel kit that feeds the DME), how much E85 and pump fuel to fill for a target blend (litres or gallons), and its history. Read only",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "vendor": "custom",
   "loggingId": "OAA5",
   "iconGlyph": "E%",
@@ -54,6 +54,7 @@
       "title": "Flex Fuel",
       "buttons": [
         ["BTN_PAGE", "Next page"],
+        ["BTN_VIEW", "Next view"],
         ["BTN_PROBE", "Check sources again"],
         ["BTN_SETTINGS", "Settings"]
       ]
@@ -72,12 +73,13 @@
     {"key": "tankSize", "label": "Tank size by hand (Auto: until learned)", "type": "number", "unit": "l", "default": 60, "when": {"volumeUnit": ["l"]}, "steps": [40, 42, 45, 50, 52, 55, 57, 59, 60, 63, 65, 68, 70, 74, 78, 80, 85, 90, 100], "group": "Tank"},
     {"key": "tankSizeGal", "label": "Tank size by hand (Auto: until learned)", "type": "number", "unit": "gal", "default": 15.9, "when": {"volumeUnit": ["gal"]}, "labels": {"13.2": "13.2 gal (50 l)", "15.6": "15.6 gal (59 l: G20, G80)", "15.9": "15.9 gal (60 l)", "18": "18 gal (68 l)", "21.9": "21.9 gal (83 l: G05)"}, "steps": [10, 11, 12, 13, 13.2, 14, 15, 15.6, 15.9, 16, 17, 18, 19, 20, 21, 21.9, 22, 23, 24, 25, 26], "group": "Tank"},
     {"key": "volumeUnit", "label": "Volume unit", "type": "choice", "default": "l", "options": [["l", "Litres"], ["gal", "US gallons"]], "group": "Tank"},
+    {"key": "pullGuard", "label": "Read the engine unit through full-throttle pulls", "type": "bool", "default": true, "group": "More pages and data"},
     {"key": "pullPage", "label": "Pulls page (ready check, verdict after each pull)", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "stationPage", "label": "Stations page (what their fuel really holds)", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "historyPage", "label": "History page", "type": "bool", "default": false, "group": "More pages and data"},
-    {"key": "sourcePage", "label": "Reading page (where the value comes from)", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "sourcePage", "label": "Reading page (where the value comes from, finding it in bootmod3)", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "interval", "label": "Read every", "type": "number", "unit": "s", "default": 5, "markDefault": true, "steps": [2, 5, 10, 30], "group": "More pages and data"},
-    {"key": "historyDays", "label": "History shows", "type": "number", "unit": "days", "default": 30, "steps": [1, 7, 30, 90, 365], "hidden": true},
+    {"key": "historyDays", "label": "History shows", "type": "number", "unit": "days", "default": 30, "steps": [1, 7, 30, 90, 365], "group": "More pages and data"},
     {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
     {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"},
     {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto", "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]], "group": "Look"},

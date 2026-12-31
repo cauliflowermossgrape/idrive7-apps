@@ -228,22 +228,23 @@ the unit and kept across reboots.
 | **Flex Fuel** | The fuel's ethanol content (E%) from a flex fuel kit (bootmod3, MHD or any kit that feeds the DME), read only: from the DME's ethanol value (`550D`, OBD PID 52), set by hand, or found in bootmod3's own memory (experimental). A fill-up planner: how much E85 and pump fuel (93, ...) for a target blend, for a full tank, filling up to an amount or adding an amount, in litres or US gallons, with the station's E85 strength and the tank size set or learned from the car's fuel level. E% history, and a Source page with each source's raw reply. **Pull Guard**: OK, WATCH or STOP after every full-throttle pull (knock retard, timing, lambda, rail pressure, boost against target). **Send Check**: READY or WAIT for a hard pull, and why. **Station Truth**: how much ethanol each station's fuel really had, the station known by GPS. These three aren't checked on a car yet. [More](apps/flex_fuel/README.md) |
 
 **Pages and data that are options.** An app opens with what is used every day. The rest is switched on in
-*Settings > More pages and data*, is off by default, and asks the car for nothing while it is off:
+*Settings > More pages and data* and is off by default. *Settings > Same theme in all apps* shares one app's theme with the rest:
 
 | App | Options |
 |---|---|
-| **M Vitals** | Fuel & ignition page, Fuel mix (E85) page |
+| **M Vitals** | Fuel & ignition page, Fuel mix (E85) page, tyre sensor battery |
 | **Drag Timer** | more data with each run (slope, trap speed, shifts), Best times page, 250-300 km/h, custom window |
 | **Virtual Dyno** | more data with each run, the ECU's torque over the curve |
-| **G-Force** | top speed, revs and time over 0.5 g, Recordings page |
+| **G-Force** | top speed, revs and time over 0.5 g, Last minute and Recordings pages, How it works page |
 | **Redline** | more data on the tach; Learned, Shift times, Pull, Kickdown and Cold vs hot pages |
-| **Warm-Up** | Cold starts page, comparing drives, a CSV of each drive |
+| **Warm-Up** | Temperature trend page, Cold starts page, comparing drives, a CSV of each drive |
 | **Flex Fuel** | Pulls, Stations, History and Reading pages |
 | **eDrive** | Diagnostics page |
-| **Service** | Wheels, 12 V battery, Garage and Diagnostics pages, how hard your driving is on the car, service reset |
-| **Fault Scanner** | Check Control, plausibility and Bus pages, raw data in fault details |
+| **Service** | Wheels, 12 V battery, Garage, Diagnostics and How it works pages, how hard your driving is on the car, service reset |
+| **Fault Scanner** | Check Control and Bus pages, raw data in fault details |
 | **Live Data** | Battery, Car signals, Control units and Log pages, all engine values |
-| **Transmission Config** | Heat history, Details and Gears pages, cold shift maps |
+| **Transmission Config** | Temperatures, Shift table, Heat history, Details, Gears and Understanding the data pages, cold shift maps, every clutch counter |
+| **Ambient config** | the whole car as a picture, turned with a finger |
 
 **Experimental:** [Transmission Config](apps/zf8hp/README.md) (ZF 8HP) reads clutch adaptations, shift maps,
 temperature history and live transmission data; it is read-only, requires the verified EGS

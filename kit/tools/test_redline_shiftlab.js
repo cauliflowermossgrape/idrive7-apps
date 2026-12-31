@@ -162,7 +162,7 @@ ok(/Strongest in gear 1/.test(p) && /Most g in each gear/.test(p) && /0\.63 g/.t
     ok(!at.some((a) => a.s === '1000') && at.some((a) => a.s === '2000'), n + ' gears: no "1000" on the "0.0"');
 });
 p = page('kick', demo);
-ok(/Sport drops a gear fastest/.test(p) && /Kept the gear \d+x/.test(p) && /Last kickdowns/.test(p) && /Stayed in/.test(p), 'demo Kickdown: per mode, the last ones');
+ok(/Sport drops a gear fastest/.test(p) && /Kept the gear \d+x/.test(p) && /\d+ kickdowns, \d+ held the gear/.test(p) && /Stayed in/.test(p), 'demo Kickdown: per mode, the last ones');
 p = page('cold', demo);
 ok(/Cold oil: shifts take \d+ % longer/.test(p) && /Upshift/.test(p) && /Kickdown/.test(p) && /70 - 90 °C/.test(p), 'demo Cold vs hot: the bands');
 const none = { shifts: [], ratios: {}, curves: {}, perGear: [], kicks: [], gb: null };
@@ -175,7 +175,7 @@ ok(Pages.PAGES.length === 4 && Pages.WHICH.length === 4, 'four pages');
 // main.js: fed in the live branch of the sample loop (never the demo drive), the tabs and the setting
 const src = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
 ok(/if \(!car\.data\(\)\.demo\) \{[\s\S]{0,800}feedLab\(d, t, tq\);/.test(src), 'main.js feeds the shift timing from live data only');
-ok(Pages.WHICH.every((k) => new RegExp(k + ": '" + k + "Page'").test(src)) && /LAB_PAGES\.some\(\(k\) => settings\.get\(k\) === true\)\) return;/.test(src), 'main.js: each page an option, nothing timed while all are off');
+ok(Pages.WHICH.every((k) => new RegExp(k + ": '" + k + "Page'").test(src)), 'main.js: each page an option');
 ok(/writeAtomic\(LAB_FILE/.test(src), 'main.js: shiftlab.json written whole (temp file and rename)');
 ok(/!lab\.changed && !kick\.changed && Date\.now\(\) - labSavedAt < LAB_PULL_MS/.test(src) && /LAB_PULL_MS = 5 \* 60000/.test(src), 'main.js: the pull alone saved every 5 minutes, a shift or kick within 30 s');
 ok(/known: \(g\) => shiftMap\.ratio\(g\)/.test(src) && /new KickLog\(\{ fullTorque \}\)/.test(src), 'main.js: the shift map\'s ratios and full-load torque');

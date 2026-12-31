@@ -41,7 +41,9 @@ function reading(cv, t, i, title, key, v) {
     G.dial(cv, t, x + w / 2, 206 + ex / 4, 106, { value: v, text: V(v), unit: 'V', min: sc.min, max: sc.max, color: c, ends: false, scaleDecimals: 1,
         zones: sc.bands.filter((z) => z[3] !== 'go').map((z) => ({ from: z[0], to: z[1], color: z[3] })) });
     K.text(cv, b ? b[2] : 'Not read yet', x + w / 2, 318 + ex / 3, 27, c, { align: 'center', bold: true });
-    if (b) K.text(cv, sc.say[b[2].toUpperCase()], x + w / 2, 348 + ex / 3, 20, t.dim, { align: 'center', max: w - 30 });
+    if (b) K.text(cv, sc.say[b[2].toUpperCase()], x + w / 2, 344 + ex / 3, 20, t.dim, { align: 'center', max: w - 30 });
+    // the limits between its bands
+    K.text(cv, sc.bands.map((z, k) => K.pieces(z[2]) + ' ' + (k ? '>' : '<') + ' ' + (k ? z[0] : z[1]).toFixed(1)).join('   '), x + w / 2, 364 + ex / 2, 17, t.dim, { align: 'center', max: w - 30, lit: true });
 }
 
 function today(cv, t, s) {
@@ -54,8 +56,11 @@ function today(cv, t, s) {
     reading(cv, t, 2, 'Running', 'run', from ? from.run : runNow);
     const ex = G.pageBottom(cv) - G.BOTTOM, y = 384 + ex / 2, tr = s.trace || [], now = s.now, span = 10 * 60;
     K.text(cv, 'Now', 48, y + 40, 22, t.dim); K.text(cv, isNum(live.v) ? V(live.v) + ' V' : s.source ? '-- V' : 'Looking for the voltage', 48, y + 84, 40, isNum(live.v) ? '#ffffff' : t.dim, { bold: true, max: 250 });
-    const more = from ? K.pieces('Above: last start') + ' ' + dd(from.at) : isNum(live.soc) ? K.pieces('Charge') + ' ' + Math.round(live.soc) + ' %' : '';
-    if (more) K.text(cv, more, 48, y + 116, 22, t.dim, { lit: true });
+    const PH = { rest: isNum(c.rest) ? 'Engine off: waiting for the start' : 'Engine off: reading', crank: 'Starting: watching the dip', run: 'Engine running: reading', done: 'This start is saved' };
+    K.text(cv, PH[s.phase] || '', 100, y + 40, 20, t.dim, { max: 220 });
+    const more = from ? K.pieces('Above: last start') + ' ' + dd(from.at) : '';
+    if (more) K.text(cv, more, 48, y + 108, 20, t.dim, { lit: true, max: 262 });
+    if (isNum(live.soc)) K.text(cv, K.pieces('Charge') + ' ' + Math.round(live.soc) + ' %', 48, y + 130, 20, t.dim, { lit: true });
     const ch = G.chart(cv, t, 310, y + 4, 1260, 122 + ex / 2, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
         xFmt: (x) => (x === 0 ? 'now' : Math.round(x / 60) + ' min'), yFmt: (q) => q.toFixed(0) + ' V', padLeft: 60,
         series: [{ pts: tr.map((q) => [(q.t - now) / 1000, q.v]), color: t.accent, width: 3, fill: 0.12 }], empty: 'No readings yet' });

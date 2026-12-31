@@ -13,8 +13,9 @@
  *   Control units: every unit that answered, those with faults first; one tapped lists its faults alone.
  *   Report (Send to phone, or Settings > Faults as QR): the last scan on a plain-text code for a phone camera.
  *
- * Settings > More pages and data, each off by default. Off, nothing of it is watched, read, timed or drawn:
- *   Check Control: the active messages from CheckControlMaster, named via the cluster's KombiInterface_2 lists.
+ * Settings > More pages and data. Off, nothing of it is watched, read, timed or drawn (Plausibility is on by default):
+ *   Check Control: the active messages from CheckControlMaster, named via the cluster's KombiInterface_2 lists (their
+ *           number shows on the Faults page either way).
  *   Bus: how fast each unit answers our requests (NRC 78 waits counted) and how many we send a second.
  *   Plausibility (plausibility.js, three pages: Checks, History, How it works): values that have to agree, watched
  *           while the page shows: speed against rpm on the learned gears, oil against coolant, the forward g against
@@ -293,11 +294,11 @@ mgu.run({
             }
         }
 
-        /** Watches that run only while wanted: the page showing and their setting on. open(): their promises. */
+        /** Watches that run only while wanted: the page showing and their setting (key), if any, on. open(): their promises. */
         const listener = (name, key, open, first) => {
             let subs = null;
             return () => {
-                const on = !away && !!settings.get(key);
+                const on = !away && (!key || !!settings.get(key));
                 if (on && !subs) {
                     if (first) first();
                     subs = Promise.all(open());
@@ -309,7 +310,7 @@ mgu.run({
                 }
             };
         };
-        const listenCC = listener('Check Control', 'checkControl', () => [
+        const listenCC = listener('Check Control', null, () => [
             ctx.signals.watch('de.bmw.infotainment.checkcontrol.CheckControlMaster', '1', {
                 basicList: (v) => walk(v, (o) => {
                     if (o.ccmId === undefined) return;
@@ -517,7 +518,7 @@ mgu.run({
         // a new one first, then brakes, airbag, engine, steering, gearbox, stability and power before comfort units
         const STATE = [[0x01, 'Active', 'now'], [0x80, 'Warning', 'now'], [0x04, 'Pending', 'old'], [0x08, 'Stored', 'old'], [0, 'History', 'past']];
         const FIRST = [0x29, 0x01, 0x12, 0x13, 0x30, 0x18, 0x19, 0x1C, 0x16, 0x07, 0x10, 0x14];
-        const state = (d) => { const s = STATE.find((x) => !x[0] || d.status & x[0]); return d.mem === 'info' ? ['Info', 'past'] : [s[1], s[2]]; };
+        const state = (d) => { const s = STATE.find((x) => !x[0] || d.status & x[0]); return [s[1], d.mem === 'info' ? 'past' : s[2]]; };
         function rank(d) {
             const i = STATE.findIndex((x) => !x[0] || d.status & x[0]), u = FIRST.indexOf(d.addr), m = mark(d);
             const g = skip(d) ? 20 : d.mem === 'info' ? 10 : m === 'back' && i > 1 ? 2 : i > 1 ? i + 1 : i;
@@ -528,7 +529,7 @@ mgu.run({
         function saysOf(d) {
             const desc = describe(d.addr, d.code), other = desc && desc.startsWith(OTHER);   // (the marker is UI text, the rest is the fault's)
             return (skip(d) ? translateUI('BMW: can be ignored. ') : '')
-                + (desc ? (other ? translateUI(OTHER) : '') + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '');
+                + (desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '') + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '');
         }
         /** The faults listed, sorted and worded: made once a scan (a text can cost a look into the packed database). */
         let rowsOf = {};
@@ -575,7 +576,7 @@ mgu.run({
             out.push(!scan ? 'Faults: no scan yet' : 'Faults: ' + fm.length + ' stored, ' + active + ' active, in ' + scan.ecus.filter((e) => e.dtcs.length).length + ' of '
                 + scan.ecus.length + ' units (scan ' + when(scan.at) + ')' + (c ? ', ' + c.fresh.size + ' new and ' + c.gone.length + ' gone since ' + when(c.at) : ''));
             const ccl = ccList();
-            if (settings.get('checkControl')) out.push('Check Control: ' + (ccl.length ? ccl.map((m) => m.name || 'message ' + m.id).join(', ') : 'none'));
+            out.push('Check Control: ' + (ccl.length ? ccl.map((m) => m.name || 'message ' + m.id).join(', ') : 'none'));
             const h = demo ? { soc12: 84, oil: 96, coolant: 91, service: [{ name: 'Engine oil', colour: 3, way: '12 300 km', date: '09/2027' }, { name: 'Brake fluid', colour: 2, way: '', date: '03/2027' }] } : health;
             out.push('12 V battery: ' + (h.soc12 === null ? 'not sent yet' : h.soc12 + ' % charged'));
             out.push('Engine: oil ' + (h.oil === null ? '--' : Math.round(h.oil) + ' C') + ', coolant ' + (h.coolant === null ? '--' : Math.round(h.coolant) + ' C'));
@@ -654,6 +655,14 @@ mgu.run({
             phone: () => { ctx.sheet(report()); }, back: () => { if (detail && detail.raw) detail.raw = false; else detail = null; changed(); }, raw: () => openRaw() };
         const said = () => (msg ? { text: translateUI(msg), bad: phase === 'error' || /^(Not cleared|Info memory|No control)/.test(msg) } : { text: '' });
 
+        /** The scan in a line: the units that answered, the scan it is compared with, the Check Control messages now. */
+        function scanLine(c, noUnits) {
+            const n = ccList().length;
+            return [noUnits ? '' : L.fill('{n} control units', { n: scan.ecus.length }), L.fill('scan {n}', { n: when(scan.at) }),
+                !c ? '' : c.fresh.size || c.gone.length ? L.fill('compared with {n}', { n: when(c.at) }) : L.fill('nothing changed since {n}', { n: when(c.at) }),
+                'Check Control ' + n].filter(Boolean).join('  ·  ');
+        }
+
         function drawFaults(cv) {
             if (phase === 'scanning' || phase === 'clearing') {
                 const scanning = phase === 'scanning', before = scan && scanning && !!scan.demo === useDemo() ? scan.ecus.length : 0;
@@ -664,18 +673,19 @@ mgu.run({
             if (asking) { P.ask(cv, G, asking, act); return; }
             if (!scan) { P.first(cv, G, { msg: said() }, act); return; }
             const all = listed(), c = diff();
-            if (!all.length) { P.none(cv, G, { units: scan.ecus.length, when: when(scan.at), gone: c ? c.gone.length : 0, msg: said() }, act); return; }
+            if (!all.length) { P.none(cv, G, { units: scan.ecus.length, when: when(scan.at), gone: c ? c.gone.length : 0, line: scanLine(c), msg: said() }, act); return; }
             const from = scrolls ? 0 : sub * perPage, rows = scrolls ? all : all.slice(from, from + perPage);
-            P.faults(cv, G, { title: only === null ? all.length + ' ' + plural(all.length, 'fault', 'faults') : ecuName(only), only: only !== null,
+            const nf = all.filter((f) => f.d.mem === 'fault').length;
+            P.faults(cv, G, { title: only === null ? nf + ' ' + plural(nf, 'fault', 'faults') : ecuName(only), only: only !== null, info: all.length - nf, line: scanLine(c),
                 active: all.filter((f) => f.d.mem === 'fault' && f.d.status & 1).length, back: all.filter((f) => f.mark === 'back').length, fresh: all.filter((f) => f.mark === 'new').length,
                 gone: only === null && c ? c.gone.length : 0, when: when(scan.at), msg: said(), rows, sel: Math.max(0, rows.findIndex((f) => f.key === selKey)), scroll: scroll.faults }, act);
         }
 
         function drawUnits(cv) {
             const sev = (e) => (!e.dtcs.length ? (e.nrc ? 'na' : 'ok') : e.dtcs.some((d) => d.mem === 'fault' && d.status & 0x81) ? 'now' : 'old'), ORDER = { now: 0, old: 1, na: 2, ok: 2 };
-            const l = (scan ? scan.ecus : []).map((e) => ({ key: 'ecu' + e.addr, addr: e.addr, name: ecuName(e.addr), n: e.dtcs.length, sev: sev(e), run: () => showOnly(e.addr) }))
+            const l = (scan ? scan.ecus : []).map((e) => ({ key: 'ecu' + e.addr, addr: e.addr, name: ecuName(e.addr), n: e.dtcs.length, sev: sev(e), why: e.nrc ? translateUI(NRC[e.nrc] || 'NRC ' + hex(e.nrc)) : '', run: () => showOnly(e.addr) }))
                 .sort((a, b) => ORDER[a.sev] - ORDER[b.sev] || a.addr - b.addr);
-            P.units(cv, G, { units: l, scanned: !!scan, msg: null, scroll: scroll.units });
+            P.units(cv, G, { units: l, scanned: !!scan, msg: null, line: scan ? scanLine(diff(), true) : '', scroll: scroll.units });
         }
 
         function drawCC(cv, t) {
@@ -692,7 +702,7 @@ mgu.run({
             const before = scan && (scan.demo ? demoPrev : prev), known = c && before.ecus.some((e) => e.addr === d.addr);
             const desc = describe(d.addr, d.code);
             P.detail(cv, G, { unit: ecuName(d.addr), code: d.code, text: desc ? saysOf(d) : translateUI('No text for this code in the database'), word: s[0], sev: s[1], raw: !!settings.get('rawData'),
-                why: translateUI(skip(d) ? 'BMW says this one can be ignored.' : WHY[s[0]]),
+                why: translateUI(skip(d) ? 'BMW says this one can be ignored.' : WHY[d.mem === 'info' ? 'Info' : s[0]]),
                 facts: [['Warning light', translateUI(d.status & 0x80 ? 'On' : 'Off'), d.status & 0x80 ? L.RED : null], ['Confirmed', translateUI(d.status & 0x08 ? 'Yes' : 'No')],
                     ['Since last scan', translateUI(m === 'back' ? 'Came back' : m === 'new' ? 'New' : known ? 'Same' : '--'), m === 'back' ? L.RED : m ? L.ORANGE : null],
                     at ? ['Cleared', when(at)] : ['Last scan', scan ? when(scan.at) : '--']] }, act);

@@ -209,19 +209,21 @@ mgu.run({
 
         function drawMain(cv, t) {
             const ex = G.pageBottom(cv) - G.BOTTOM, now = Date.now(), cur = shownRun(), rec = live.state === 'pull';
-            const base = store().baseline, cmp = cur && base && !isBase(cur) ? base : null, d = car.data();
+            const base = store().baseline, cmp = base && !rec && !isBase(cur) ? base : null, d = car.data();
             const cy = 226 + ex / 3, delta = (v, unit, dec) => (Math.abs(v) < 0.5 / Math.pow(10, dec) ? 'same' : (v > 0 ? '+' : '') + v.toFixed(dec) + ' ' + unit);
             K.tile(cv, 24, 44, 452, 468 + ex);
-            const p = rec ? pw(live.power) : cur ? pw(cur.peakP) : null, dP = cmp ? pw(cur.peakP) - pw(cmp.peakP) : 0;
+            const p = rec ? pw(live.power) : cur ? pw(cur.peakP) : null, dP = cur && cmp ? pw(cur.peakP) - pw(cmp.peakP) : 0;
             G.dial(cv, t, 250, cy, 158, { id: 'power', label: rec ? 'Power now' : 'Power', value: p, unit: pU(), decimals: 0, min: 0, max: powerMax(),
-                sub: rec ? null : cmp ? delta(dP, pU(), 0) : cur ? K.fill('at {n} rpm', { n: cur.peakPrpm }) : null, subColor: cmp && !rec ? (dP >= 0 ? GO : t.crit) : null });
+                sub: rec || !cur ? null : cmp ? delta(dP, pU(), 0) : K.fill('at {n} rpm', { n: cur.peakPrpm }), subColor: cur && cmp ? (dP >= 0 ? GO : t.crit) : null });
             // under it the torque, or the revs while a pull runs
             const y = 432 + ex, rMax = engine.value('maxRpm', { diesel: 6000, petrol: 8000 }), dec = tUnit()[2];
-            const val = rec ? d.rpm : cur ? tq(cur.peakT) : null, max = rec ? rMax : nice(Math.max(500 * tUnit()[0], ...store().runs.slice(0, 5).map((r) => tq(r.peakT) * 1.12)), tUnit()[4]), dT = cmp ? tq(cur.peakT) - tq(cmp.peakT) : 0;
+            const val = rec ? d.rpm : cur ? tq(cur.peakT) : null, max = rec ? rMax : nice(Math.max(500 * tUnit()[0], ...store().runs.slice(0, 5).map((r) => tq(r.peakT) * 1.12)), tUnit()[4]), dT = cur && cmp ? tq(cur.peakT) - tq(cmp.peakT) : 0;
             K.text(cv, rec ? 'Engine speed' : 'Torque', 56, y, 25, '#ffffff', { bold: true });
+            const revs = cur && !rec ? (cmp ? cur.peakPrpm + ' / ' + cur.peakTrpm + ' rpm' : K.fill('at {n} rpm', { n: cur.peakTrpm })) : rec ? G.fmt(d.gLong, 2) + ' g' : '';
+            K.text(cv, revs, rec ? 250 : 56, rec ? y - 34 : y - 30, rec ? 26 : 21, rec ? t.text : t.dim, { align: rec ? 'center' : 'left' });
             const uw = cv.text(' ' + (rec ? 'rpm' : tU()), 444, y, 24, t.dim, { align: 'right' });
             const vw = cv.text(G.fmt(val, rec ? 0 : dec), 444 - uw, y, 44, G.isNum(val) ? t.text : t.dim, { align: 'right', font: 'num' });
-            if (cmp && !rec) cv.text(delta(dT, '', dec).trim(), 444 - uw - vw - 14, y, 22, dT >= 0 ? GO : t.crit, { align: 'right', font: 'bold' });
+            if (cur && cmp) cv.text(delta(dT, '', dec).trim(), 444 - uw - vw - 14, y, 22, dT >= 0 ? GO : t.crit, { align: 'right', font: 'bold' });
             G.segBar(cv, t, 56, y + 18, 388, 30, { panel: false, value: val, min: 0, max, step: max / 10, color: rec ? G.hue(t) : TORQUE });
 
             const fresh = live.state === 'done' && now < live.until, short = live.state === 'short' && now < live.until;
@@ -233,7 +235,7 @@ mgu.run({
                 G.button(cv, t, 1406, 56, 150, 46, 'Reset', () => { cleared = true; lastRun = null; return render(); }, { key: 'reset', confirm: true });
                 G.button(cv, t, 1146, 56, 244, 46, isBase(cur) ? 'Stop comparing' : 'Compare with this', pin, { key: 'pin' });
             }
-            if (!cur && !rec) {
+            if (!cur && !rec && !cmp) {
                 [['1', 'Hold a steady speed for 3 seconds', 'It measures the slope of the road'], ['2', 'Full throttle in 3rd gear', 'From about 2000 rpm, on a flat road'], ['3', 'Lift near the limiter', 'The power and torque curves appear here']].forEach(([n, a, b], i) => {
                     const ry = 142 + i * (112 + ex / 4);
                     cv.text(n, 560, ry + 68, 64, G.hue(t), { align: 'center', font: 'num' });
@@ -243,15 +245,15 @@ mgu.run({
                 });
                 return;
             }
-            const k = tqScale() > 1 ? ' x10' : '', full = more() && cur && cur.method === 2 && !rec;
+            const k = tqScale() > 1 ? ' x10' : '', full = more() && cur && !rec;
             legend(cv, t, 524, 140, [[K.fill('Power ({n})', { n: pU() }), G.hue(t)], [K.fill('Torque ({n})', { n: tU() + k }), TORQUE]]
                 .concat(settings.get('ecuTorque') ? [['ECU torque', t.warn]] : [], cmp ? [['Baseline', withAlpha('#ffffff', 0.38)]] : []));
             drawCurves(cv, t, 500, 156, 1076, 356 + ex - (full ? 34 : 0), cur, cmp);
             // how it was measured: power at the wheels, the correction to standard air, the road, the engine unit's torque
             if (full) {
                 const how = [K.fill('Wheels {n}', { n: Math.round(pw(cur.peakP * (1 - cur.loss / 100))) + ' ' + pU() }), cur.gear ? K.fill('Gear {n}', { n: cur.gear }) : null,
-                    cur.corr ? cur.corr.toUpperCase() + ' x' + cur.cf.toFixed(3) : null,
-                    cur.accel !== 'sensor' ? (cur.slopeKnown ? K.fill('Slope {n} %', { n: (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) }) : 'Slope unknown') : null,
+                    K.fill('Drivetrain loss {n} %', { n: cur.loss }), cur.corr ? cur.corr.toUpperCase() + ' x' + cur.cf.toFixed(3) : null,
+                    cur.method === 2 && cur.accel !== 'sensor' ? (cur.slopeKnown ? K.fill('Slope {n} %', { n: (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) }) : 'Slope unknown') : null,
                     G.isNum(cur.ecuLoss) ? K.fill('Loss by ECU torque {n} %', { n: Math.round(cur.ecuLoss) }) : null].filter(Boolean);
                 let x = 524; how.forEach((s) => { x += K.text(cv, s, x, 504 + ex, 22, t.dim) + 34; });
             }
@@ -275,7 +277,11 @@ mgu.run({
                 cv.text(String(Math.round(pw(r.peakP))), 826, mid + 3, 36, t.text, { align: 'right', font: 'num' });
                 cv.text(G.fmt(tq(r.peakT), tUnit()[2]), 1010, mid + 3, 36, t.text, { align: 'right', font: 'num' });
                 cv.text(' ' + tU(), 1014, mid, 23, t.dim);
-                if (more()) K.text(cv, (r.gear ? K.fill('Gear {n}', { n: r.gear }) + '  ' : '') + Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h  ' + r.weight + ' kg' + (r.corr ? '  ' + r.corr.toUpperCase() : ''), 1120, mid, 21, t.dim, { max: 300 });
+                K.text(cv, r.peakPrpm + ' / ' + r.peakTrpm + ' rpm', 1080, more() ? mid - 14 : mid, 21, t.dim, { max: 320 });
+                if (more()) {
+                    K.text(cv, K.fill('Wheels {n}', { n: Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU() }) + '  -' + r.loss + ' %', 1240, mid - 14, 21, t.dim, { max: 220 });
+                    K.text(cv, (r.gear ? K.fill('Gear {n}', { n: r.gear }) + '  ' : '') + Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h  ' + r.weight + ' kg' + (r.corr ? '  ' + r.corr.toUpperCase() : '') + (r.method === 2 && r.calc === 'full' ? '  1.7' : ''), 1080, mid + 12, 21, t.dim, { max: 360 });
+                }
                 if (isBase(r)) K.text(cv, 'Baseline', 1544, mid, 23, GO, { align: 'right', bold: true });
                 else if (st.baseline) { const v = pw(r.peakP) - pw(st.baseline.peakP); cv.text((v > 0 ? '+' : '') + Math.round(v) + ' ' + pU(), 1544, mid, 25, v >= 0 ? GO : t.crit, { align: 'right', font: 'bold' }); }
             });

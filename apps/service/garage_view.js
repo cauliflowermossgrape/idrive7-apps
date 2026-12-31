@@ -39,7 +39,7 @@ function fuel(cv, t, s) {
         cv.roundRect(44, 212, 4, 172, 2, GO); K.glow(cv, 46, 298, 90, GO, 0.25);
         cv.text('Refuel seen', 64, 230, 20, GO, { font: 'bold' });
         cv.text('+' + p.litres + ' l', 64, 284, 48, t.text, { font: 'num' });
-        cv.text(ago(p.at, now) + (isNum(p.km) ? ', at ' + sp(p.km) + ' km' : ''), 230, 280, 21, t.dim);
+        cv.text(p.before + ' l > ' + p.after + ' l, ' + ago(p.at, now) + (isNum(p.km) ? ', at ' + sp(p.km) + ' km' : ''), 200, 280, 20, t.dim);
         cv.text('Saved as ' + [s.brand && s.brand !== 'none' ? brandName(s.spec, s.brand) : '', s.octane > 0 ? s.octane + ' octane' : ''].filter(Boolean).concat(['refuel']).join(' '), 64, 318, 20, t.text, { font: 'bold' });
         if (cv.own && s.act) {
             G.button(cv, t, 64, 334, 230, 44, 'Save refuel', s.act.save, { primary: true, key: 'gl-save' });

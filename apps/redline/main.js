@@ -337,7 +337,7 @@ async function runRedline(ctx) {
         }
 
         /* ---------- shift timing (Shift times / Pull / Kickdown / Cold vs hot pages; from Shift Lab, #253) ----------
-         * Only while one of those pages is switched on in Settings.
+         * Always, also while those pages are off: the drives are there when one is switched on.
          * Fed from Redline's own readings in the sample loop below (rpm, speed, gear, torque, g forward, the driving
          * mode, the gearbox oil), never from the demo drive. The accelerator pedal stays out (its scaling is unchecked,
          * above): a kickdown is found from the jump in engine torque to near the shift map's full-load torque, and marked
@@ -364,9 +364,7 @@ async function runRedline(ctx) {
         const labSave = setInterval(() => saveLab(false), 30000);
         if (labSave.unref) labSave.unref();
         process.on('exit', () => saveLab(true));
-        const LAB_PAGES = ['timesPage', 'pullPage', 'kickPage', 'coldPage'];
         function feedLab(d, t, tq) {
-            if (!LAB_PAGES.some((k) => settings.get(k) === true)) return;          // none of its pages on: nothing timed or kept
             const s = { rpm: d.rpm, speed: d.speed, gear: d.gear, torque: tq, gLong: fresh(extra.gLong, 500), mode: driveMode.v, gb: gearbox.value() };
             lab.minTorque = settings.get('labMinTorque') || 150;
             lab.feed(s, t); kick.feed(s, lab.ratios, t);
@@ -640,7 +638,10 @@ async function runRedline(ctx) {
             cv.text(G.isNum(rpm) ? String(Math.round(rpm / 10) * 10) : '--', rx - uw - 4, y1, 130, G.isNum(rpm) ? (shiftNow ? '#ff4a4a' : t.text) : t.dim, { align: 'right', font: 'num' });
             K.hair(cv, 1092, 376 + low, 460, 0.2);
             low1('Shift at', String(sp.rpm), 1092, sp.cold ? t.cold : t.text);
-            if (more) low1('Peak', peakRpm ? String(Math.round(peakRpm)) : '--', 1260, t.text);
+            if (more) {
+                low1('Peak', peakRpm ? String(Math.round(peakRpm)) : '--', 1260, t.text);
+                K.text(cv, K.fill('Limiter {n}x', { n: limiterHits }), 1092, 502 + low, 23, limiterHits ? VCOL.LIMITER : t.dim);
+            }
             if (lastShift) {
                 low1('Last shift', G.nameCase(lastShift.verdict), rx, VCOL[lastShift.verdict], true);
                 K.text(cv, (lastShift.from !== '?' ? lastShift.from + ' - ' + lastShift.to + '  ' : '') + lastShift.rpm + ' rpm', rx, 502 + low, 23, t.dim, { align: 'right' });
@@ -655,8 +656,8 @@ async function runRedline(ctx) {
             const pct = n ? Math.round(cnt('SPOT ON') / n * 100) : null;
             K.tile(cv, 24, 44, 452, 468 + ex);
             G.dial(cv, t, 250, 220 + ex / 4, 150, { id: 'spot', label: 'Spot on', value: pct, unit: '%', min: 0, max: 100, color: 'ok', sub: n ? K.fill('{n} shifts', { n }) : null });
-            [['Early', cnt('EARLY'), VCOL.EARLY], ['Late', cnt('LATE') + cnt('COLD REV'), VCOL.LATE], ['Limiter', cnt('LIMITER'), VCOL.LIMITER]].forEach((c, i) => {
-                const x = 112 + i * 138;
+            [['Early', cnt('EARLY'), VCOL.EARLY], ['Late', cnt('LATE'), VCOL.LATE], ['Cold rev', cnt('COLD REV'), VCOL['COLD REV']], ['Limiter', cnt('LIMITER'), VCOL.LIMITER]].forEach((c, i) => {
+                const x = 84 + i * 111;
                 K.text(cv, String(c[1]), x, 446 + ex * 0.8, 42, c[1] ? c[2] : t.dim, { align: 'center', bold: true });
                 K.text(cv, c[0], x, 482 + ex * 0.8, 22, t.dim, { align: 'center' });
             });
@@ -669,22 +670,25 @@ async function runRedline(ctx) {
             const say = !n ? ['Everyday shifts', t.text] : Math.abs(avg) <= 200 ? ['You shift on the point', GREEN] : avg < 0 ? ['You shift a bit early', YELLOW] : ['You shift a bit late', VCOL.LATE];
             K.text(cv, say[0], 524, 98, 40, say[1], { bold: true });
             K.text(cv, n ? K.fill('{n} rpm from the shift point on average', { n: (avg >= 0 ? '+' : '') + Math.round(avg) }) : K.fill('Last one at {n} rpm', { n: last.rpm }), 524, 134, 23, t.dim);
+            // this session's highest revs and top speed
+            K.text(cv, K.fill('Peak {n}', { n: Math.round(sessionRpm) + ' rpm, ' + G.fmt(mph() ? peakSpeed / MPH : peakSpeed, 0) + (mph() ? ' mph' : ' km/h') }), 1364, 134, 23, t.dim, { align: 'right' });
             G.button(cv, t, 1396, 56, 160, 46, 'Reset', resetMax, { key: 'reset', confirm: true });
             // each shift: the bar runs from the shift point in the middle, left when early, right when late
-            const y0 = 150, rows = 6, rh = (506 + ex - y0) / rows, bx = 740, bw = 460, mid = bx + bw / 2;
+            const y0 = 150, rows = 9, rh = (508 + ex - y0) / rows, bx = 750, bw = 430, mid = bx + bw / 2;
             shifts.slice(0, rows).forEach((s, i) => {
                 const y = y0 + i * rh, m = y + rh / 2, dt = new Date(s.at), p = (k) => String(k).padStart(2, '0'), c = VCOL[s.verdict];
                 if (i) K.hair(cv, 508, y, 1060, 0.17);
-                K.text(cv, s.from === '?' ? 'Upshift' : s.from + ' - ' + s.to, 524, m - 1, 27, '#ffffff', { bold: true });
-                K.text(cv, p(dt.getHours()) + ':' + p(dt.getMinutes()), 524, m + 23, 19, t.dim);
-                cv.roundRect(bx, m - 12, bw, 24, 5, withAlpha('#ffffff', 0.07));
-                cv.fillRect(mid - 1, m - 17, 2, 34, withAlpha('#ffffff', 0.4));
+                K.text(cv, s.from === '?' ? 'Upshift' : s.from + ' - ' + s.to, 524, m + 9, 26, '#ffffff', { bold: true, max: 100 });
+                K.text(cv, p(dt.getHours()) + ':' + p(dt.getMinutes()) + ':' + p(dt.getSeconds()), 636, m + 8, 21, t.dim);
+                cv.roundRect(bx, m - 9, bw, 18, 4, withAlpha('#ffffff', 0.07));
+                cv.fillRect(mid - 1, m - 13, 2, 26, withAlpha('#ffffff', 0.4));
                 const off = G.clamp((s.rpm - s.target) / 1500, -1, 1) * bw / 2, x = mid + off, stops = [withAlpha(c, 0.22), withAlpha(c, 0.7), c];
-                if (Math.abs(off) > 1) cv.rampRect(Math.min(mid, x), m - 12, Math.abs(off), 24, 4, off < 0 ? stops.reverse() : stops);
+                if (Math.abs(off) > 1) cv.rampRect(Math.min(mid, x), m - 9, Math.abs(off), 18, 4, off < 0 ? stops.reverse() : stops);
                 K.glow(cv, x, m, 34, c, 0.5);
-                cv.roundRect(x - 2.5, m - 16, 5, 32, 2.5, '#ffffff');
-                cv.text(String(s.rpm), 1360, m + 15, 40, t.text, { align: 'right', font: 'num' });
-                K.text(cv, G.nameCase(s.verdict), 1552, m + 9, 26, c, { align: 'right', bold: true });
+                cv.roundRect(x - 2.5, m - 13, 5, 26, 2.5, '#ffffff');
+                cv.text(String(s.rpm), 1290, m + 11, 32, t.text, { align: 'right', font: 'num' });
+                K.text(cv, '/ ' + s.target, 1302, m + 8, 21, t.dim);
+                K.text(cv, G.nameCase(s.verdict), 1552, m + 8, 24, c, { align: 'right', bold: true });
             });
         }
 
@@ -830,7 +834,7 @@ async function runRedline(ctx) {
             const status = missing ? 'The HUD needs cluster-render: install Cluster renderer from the MGU Store'
                 : !on ? 'Redline is not on the HUD yet' : playing ? 'Playing on the HUD...' : hud && hud.status() === 'HUD: on' && !still ? 'Stop the car to play it on the HUD'
                     : comfort && cmode === 'same' ? modeName + ' uses the Sport HUD. Change anything here to give it its own.'
-                        : comfort && cmode === 'own' ? 'Changes here only affect ' + modeName + ', its size and place too.' : '';
+                        : comfort && cmode === 'own' ? 'Changes here only affect ' + modeName + ', its size and place too.' : hud ? hud.status() : '';
             if (cv.chrome) K.text(cv, status, 40, 351, 20, missing || !on ? t.warn : t.dim, { bold: true, max: 780 });
             // the layouts, small, to tap, the name under each: three rows, a column of three at a time; with more than
             // three columns' worth they scroll sideways (the arrows either side, by touch or the controller) at the
@@ -1126,7 +1130,7 @@ async function runRedline(ctx) {
         /** 'Petrol car', 'Diesel hybrid' ...: the engine profile (the car's or the setting's), hybrid once seen. */
         const carKind = () => {
             const fuel = engine.profile() === 'diesel' ? 'Diesel' : 'Petrol';
-            return fuel + (electrical.hybrid() ? ' hybrid' : ' car') ;
+            return fuel + (electrical.hybrid() ? ' hybrid' : ' car');
         };
         function drawLearned(cv, t) {
             const ex = G.pageBottom(cv) - G.BOTTOM;
@@ -1136,8 +1140,8 @@ async function runRedline(ctx) {
             const pts = learnedView.pts.filter((p) => p[0] >= 1000 && p[0] <= maxRpm()).map((p) => [p[0], p[1] * tk]), best = pts.reduce((m, p) => (p[1] > m[1] ? p : m), [0, 0]);
             K.text(cv, known ? 'Your best shift points' : 'Still learning your engine', 48, 96, 40, t.text, { bold: true });
             // frozen learning first, else what is still missing
-            K.text(cv, !learning() ? 'Learning off: values kept' : known ? K.fill('From your engine: {n}', { n: Math.round(best[1]) + ' ' + tu[1] + ', ' + best[0] + ' rpm' })
-                : K.fill('Full-throttle pulls up to {n} rpm fill it in', { n: redline() }), 48, 132, 23, learning() ? t.dim : t.warn, { max: 780 });
+            K.text(cv, resetArmed() ? 'Press Reset learned again to forget it all' : !learning() ? 'Learning off: values kept' : known ? K.fill('From your engine: {n}', { n: Math.round(best[1]) + ' ' + tu[1] + ', ' + best[0] + ' rpm' })
+                : K.fill('Full-throttle pulls up to {n} rpm fill it in', { n: redline() }), 48, 132, 23, learning() && !resetArmed() ? t.dim : t.warn, { max: 780 });
             G.chart(cv, t, 40, 150, 800, 350 + ex, {
                 xMin: 1000, xMax: maxRpm(), xStep: 1000, xFmt: (v) => String(v), padLeft: 64,
                 yMin: 0, yMax: Math.max(ts, Math.ceil(best[1] / ts) * ts + ts / 2), yStep: tu[3],
@@ -1145,13 +1149,15 @@ async function runRedline(ctx) {
             });
             // each gear: the point in use (learned, held under the redline and over the minimum, warm oil), its bar
             K.tile(cv, 864, 44, 712, 468 + ex);
-            const y0 = 56, rh = (ex > 20 ? 40 : 37), lo = 2000;
+            const y0 = 78, rh = (ex > 20 ? 38 : 34), lo = 2000;
+            [['Gear', 888], ['rpm per km/h', 1400], ['Shift at', 1552]].forEach((c, i) => K.text(cv, c[0], c[1], 72, 19, t.dim, { align: i ? 'right' : 'left' }));
             for (let g = 1; g <= 7; g++) {
                 const m = y0 + (g - 0.5) * rh, k = shiftMap.ratio(g), pr = shiftMap.ratioProgress(g), at = G.isNum(table[g]) ? normalShift(g) : null;
                 K.text(cv, g + ' - ' + (g + 1), 888, m + 9, 25, '#ffffff', { bold: true });
-                G.segBar(cv, t, 980, m - 9, 380, 16, { panel: false, value: at, min: lo, max: maxRpm(), step: maxRpm(), ramp: 'hot', limit: redline() });
+                G.segBar(cv, t, 970, m - 9, 280, 16, { panel: false, value: at, min: lo, max: maxRpm(), step: maxRpm(), ramp: 'hot', limit: redline() });
                 if (at !== null) cv.text(String(at), 1552, m + 12, 32, t.text, { align: 'right', font: 'num' });
-                else K.text(cv, k ? '--' : pr.n ? K.fill('learning {n}', { n: pr.n + '/' + pr.of }) : '--', 1552, m + 8, 22, t.dim, { align: 'right' });
+                else K.text(cv, '--', 1552, m + 8, 22, t.dim, { align: 'right' });
+                K.text(cv, k ? k.toFixed(1) : pr.n ? K.fill('learning {n}', { n: pr.n + '/' + pr.of }) : '--', 1400, m + 8, k ? 24 : 19, k ? t.text : t.dim, { align: 'right' });
             }
             // the redline, the reaction time, the car: what is used and where it is from, each with its reset
             const lim = limiter.value(), lead = hud ? hud.learned() : null, y1 = y0 + 7 * rh + 6, fh = (506 + ex - y1) / 3;
@@ -1164,11 +1170,11 @@ async function runRedline(ctx) {
                 K.text(cv, sub, 1040, m + 23, 19, t.dim, { max: 340 });
                 if (reset) G.button(cv, t, 1412, m - 20, 140, 40, label || 'Reset', () => { reset(); learnedView = null; return render(); }, { key, confirm: true });
             };
-            row(0, 'Redline', redline() + ' rpm', redlineSource() === 'manual' ? 'Set by hand' : lim ? 'Learned from the limiter' : wait ? 'One more limiter hit to learn it' : 'Until the limiter is hit twice', limiter.forget.bind(limiter), 'resetRedline');
+            row(0, 'Redline', redline() + ' rpm', redlineSource() === 'manual' ? 'Set by hand' : lim ? 'Learned from the limiter' : wait ? K.fill('One more limiter hit to learn it: {n}', { n: wait + ' rpm' }) : 'Until the limiter is hit twice', limiter.forget.bind(limiter), 'resetRedline');
             row(1, 'Reaction', lead ? lead.ms + ' ms' : '--', !lead ? '' : lead.auto ? K.fill('Learned from {n} shifts', { n: lead.shifts }) : 'Set by hand', () => { if (hud) hud.resetLead(); }, 'resetLead');
             // what Redline has found this car to be: its engine (hybrid once it has shown a high-voltage battery) and
             // whether it sends tyre pressures (the HUD's tyre options only appear then)
-            row(2, 'Car', carKind(), tyres.seen() ? 'Tyre sensors' : 'No tyre sensors', () => { shiftMap.forget(); limiter.forget(); launch.forget(); if (hud) hud.resetLead(); }, 'resetAll', 'Reset all');
+            row(2, 'Car', carKind(), (tyres.seen() ? 'Tyre sensors' : 'No tyre sensors') + (['diesel', 'petrol'].indexOf(settings.get('engine')) >= 0 ? ' · Set by hand' : ''), () => { shiftMap.forget(); limiter.forget(); launch.forget(); if (hud) hud.resetLead(); }, 'resetAll', 'Reset all');
         }
 
         /* ---------- Logs (Settings, its last row): the important lines of Redline's logs and cluster-render's ----------
@@ -1298,7 +1304,7 @@ async function runRedline(ctx) {
             const t = ctx.theme(), d = car.data(), now = Date.now();
             let cv;
             cv = G.page(ctx.canvas(W, H), t);
-            if (pages().indexOf(page) < 0) page = 'tach';
+            if (pages().indexOf(page) < 0 && !(page === 'learned' && resetArmed())) page = 'tach';
             if (page === 'tach') drawTach(cv, t, d, now); else if (page === 'log') drawLog(cv, t); else if (page === 'learned') drawLearned(cv, t); else if (page === 'looks') drawLooks(cv, t);
             else ShiftPages.draw(cv, t, page, Object.assign(labView(), { minTorque: settings.get('labMinTorque') || 150, clear: d.demo ? null : clearLab }));
             header(cv, t, d);
@@ -1316,10 +1322,20 @@ async function runRedline(ctx) {
             log.info('peaks reset'); return render();
         }
         ui.onClick('BTN_RESET', resetMax);
+        // where the HMI draws the bar (software renderer) the Learned page has no buttons: this bar button forgets
+        // everything learned, on a second press within 5 s
+        let resetLearnAt = 0;
+        const resetArmed = () => Date.now() - resetLearnAt < 5000;
+        ui.onClick('BTN_RESET_LEARNED', () => {
+            if (!resetArmed()) { resetLearnAt = Date.now(); page = 'learned'; return render(); }
+            resetLearnAt = 0; shiftMap.forget(); limiter.forget(); launch.forget(); if (hud) hud.resetLead(); learnedView = null;
+            log.info('learned data reset from the bar button');
+            return render();
+        });
         ctx.hideButton('BTN_RESET_LEARNED');
         ctx.hideButton('BTN_RESET');
-        // 30 fps with the GPU renderer; 15 fps in software (PNG frames)
-        ctx.loop('MAIN', 15, render, { maxFps: 30 });
+        // every screen refresh (60 fps) with the GPU renderer; 15 fps in software (PNG frames)
+        ctx.loop('MAIN', 15, render);
         // 1.14 / 1.15's "In Comfort / Eco Pro" carried into the Sport / Comfort profiles, once
         const moved = Hud.migrateProfiles(settings);
         if (moved && moved !== 'none') log.info('hud: In Comfort (' + moved + ') carried into the Comfort profile');

@@ -556,11 +556,11 @@ async function runLiveData(ctx) {
             });
             if (!units.some((u) => u.sgbd === 'BATT48') || !units.some((u) => u.sgbd === 'PCU48')) rows.push({ header: '48 V' });
             if (!units.some((u) => u.sgbd === 'BATT48')) {
-                rows.push({ note: true, name: '48 V battery', text: 'Not identified' });
+                rows.push({ note: true, name: '48 V battery: scan required; absence is inconclusive', text: 'Not identified' });
             }
             if (!units.some((u) => u.sgbd === 'PCU48')) {
                 const unsupported = units.some((u) => u.variant === 'PCU48_2');
-                rows.push({ note: true, name: '48 V converter',
+                rows.push({ note: true, name: unsupported ? '48 V converter: PCU48_2' : '48 V converter: scan required',
                     text: unsupported ? 'Unsupported layout' : 'Not identified' });
             }
             return rows;
@@ -1698,7 +1698,7 @@ async function runLiveData(ctx) {
                 title: 'Control units', busy: busy ? Date.now() / 1000 : null,
                 words: [[msg || (units.length ? units.length + ' ' + plural(units.length, 'answered', 'answered') : ''), phase === 'error' ? LOOK.ORANGE : null]],
                 buttons: [{ label: busy ? 'Scanning...' : 'Scan units', w: 200, run: scanUnits, key: 'scan', busy }],
-                units: units.map((u, i) => ({ name: unitName(u), sub: details() ? '0x' + hex(u.addr) : u.variant || '', ok: !u.silent, on: browsing && i === cursor, run: () => goUnit(u), key: 'unit:' + u.addr })),
+                units: units.map((u, i) => ({ name: unitName(u), sub: '0x' + hex(u.addr) + (u.variant ? '  ·  ' + u.variant : '') + (u.index && (details() || !u.variant) ? '  ·  index ' + u.index : ''), ok: !u.silent, on: browsing && i === cursor, run: () => goUnit(u), key: 'unit:' + u.addr })),
                 empty: busy ? ['Scanning...'] : ['Scan units to see the car\'s control units (ignition on)'],
             });
         }
@@ -1731,6 +1731,13 @@ async function runLiveData(ctx) {
             });
         }
 
+        /** "12 of 40 values read" for a page's whole view */
+        const countRead = (rows, u) => {
+            const items = rows.filter((r) => !r.header && !r.note && !r.tile);
+            const ok = items.filter((r) => { const x = r.unit || u; return r.useful ? usefulRows(x, r.useful).every((y) => state(x.res[y.key]) === 'ok') : state(x.res[r.key]) === 'ok'; }).length;
+            return items.length ? ok + ' ' + translate('of') + ' ' + items.length + ' ' + translate('values read') : '';
+        };
+
         /** Engine: the engine unit's values worth a look, a group at a time */
         function drawEngine(cv, t, pg) {
             const u = engineUnit(), list = listRows(pg), rows = list.map((row) => valueRow(u, row));
@@ -1742,21 +1749,23 @@ async function runLiveData(ctx) {
                     const zone = SCR.scale('', row.useful.item.name, n.u, null).zones.find((z) => n.n >= z.from);
                     return { name, text: n.n.toFixed(n.d).replace(/^-(?=[0.]+$)/, ""), unit: ascii(n.u), warn: !!zone };
                 });
-                drawList(cv, pg, { rows: tiles, tiles: true, note: u.silent ? 'The engine unit isn\'t answering (ignition on?)' : null });
+                drawList(cv, pg, { count: countRead(engineView(), u), rows: tiles, tiles: true, note: u.silent ? 'The engine unit isn\'t answering (ignition on?)' : null });
                 return;
             }
             if (u.silent) rows.unshift({ name: 'The engine unit isn\'t answering (ignition on?)', warn: true });
-            if (cv.own && listRows(pg).some((r) => r.useful && isTotal(r.useful))) rows.push({ name: 'Reset drive totals', run: () => driveReset('by hand', true), key: 'drivereset' });
-            drawList(cv, pg, { rows, empty: u.demo ? 'Loading...' : 'The engine unit has no values to show' });
+            const totals = (l) => l.some((r) => r.useful && isTotal(r.useful));
+            if (cv.own && (totals(listRows(pg)) || (pg.name === 'Fuel' && totals(engineView())))) rows.push({ name: 'Reset drive totals', run: () => driveReset('by hand', true), key: 'drivereset' });
+            drawList(cv, pg, { count: countRead(engineView(), u), rows, empty: u.demo ? 'Loading...' : 'The engine unit has no values to show' });
         }
-        const drawEnergy = (cv, t, pg) => drawList(cv, pg, { rows: listRows(pg).map((row) => valueRow(null, row)), empty: 'No battery or converter values are available' });
+        const drawEnergy = (cv, t, pg) => drawList(cv, pg, { count: countRead(energyView(), null), rows: listRows(pg).map((row) => valueRow(null, row)), empty: 'No battery or converter values are available' });
         const drawSignals = (cv, t, pg) => drawList(cv, pg, {
+            count: (() => { const l = sigView().filter((r) => r.sig); return l.filter((r) => { const v = sigValue(r.sig); return v && !v.bad; }).length + ' ' + translate('of') + ' ' + l.length + ' ' + translate('with a value'); })(),
             rows: listRows(pg).map(({ sig }) => { const v = sigText(sig); return { name: sig.name, source: sigSource(sig), sourceWarn: !!(sig.q || sig.raw), text: ascii(v.text), dim: v.dim, lit: false }; }),
             empty: 'Nothing has come from the car yet',
         });
 
         /** Trips: a period on the left, its figures on the right; the last trips as a table */
-        const PERIODS = ['trip', 'last', 'today', 'week', 'month', 'all'];
+        const PERIODS = ['trip', 'last', 'today', 'week', 'month', 'all', 'compare'];
         let tripSel = 0;
         const figure = (label, n, u, d) => {
             if (typeof n !== 'number') return { label, value: '--', unit: '' };
@@ -1765,32 +1774,47 @@ async function runLiveData(ctx) {
         };
         function drawTrips(cv) {
             const now = Date.now(), cu = currency(), tr = tc.cur || tc.trips[tc.trips.length - 1], sel = PERIODS[tripSel];
-            const names = [tc.cur || !tr ? 'This trip' : 'Last trip', 'Last trips', 'Today', 'Last 7 days', 'Last 30 days', 'All recorded'];
+            const names = [tc.cur || !tr ? 'This trip' : 'Last trip', 'Last trips', 'Today', 'Last 7 days', 'Last 30 days', 'All recorded', 'Compare'];
             const v = { nav: PERIODS.map((k, i) => ({ name: names[i], on: i === tripSel, key: 'period:' + k, run: () => { tripSel = i; changed(); } })),
                 price: { label: 'Fuel price', value: tc.price ? tc.price.toFixed(2) + ' ' + cu : translate('Not set'), run: openPrice } };
-            const sums = (x, cost) => [figure('Distance', x.km, 'km', 1), figure('Consumption', TRIPS.per100(x), 'l/100 km', 1), figure('Fuel used', x.l, 'l', 1),
+            const sums = (x, cost) => [figure('Distance', x.km, 'km', 1), figure('Consumption', TRIPS.per100(x), 'l/100 km', 1), figure('Fuel used', x.l, 'l', 2),
                 { label: 'Cost', value: cost === null || cost === undefined ? '--' : cost.toFixed(2), unit: cost == null ? '' : cu }];
+            // the average with the fuel burned standing in it, beside the one without
+            const withStanding = (x) => { const f = figure('', x.km >= 1 ? x.l / x.km * 100 : null, 'l/100 km', 1); return f.value + (f.unit ? ' ' + f.unit : ''); };
+            const standing = (x) => [['Fuel while standing', unitText(x.lIdle || 0, 'l', 2)], ['With standing', withStanding(x)]];
             if (!tr) v.empty = 'The first trip starts with the engine';
             else if (sel === 'trip') {
                 const time = tr.driveMs + tr.idleMs;
                 v.when = day(tr.start) + ', ' + clock(tr.start) + (tc.cur ? '' : ' - ' + clock(tr.end));
                 v.big = sums(tr, tc.cost(tr)).concat({ label: 'Time', value: dur(time), unit: 'h' }, figure('Average speed', time > 60000 ? tr.km / (time / 3600000) : null, 'km/h', 0));
-                v.small = [['Fuel while standing', unitText(tr.lIdle, 'l', 2)], ['Top speed', unitText(tr.vmax, 'km/h', 0)]];
-                if (tr.odo0 !== null) v.small.push(['Odometer', unitText(tr.odo1, 'km', 0)]);
+                v.small = standing(tr).concat([['Top speed', unitText(tr.vmax, 'km/h', 0)]]);
+                if (tr.odo0 !== null) v.small.push(['Odometer', Math.round(U.shown({ n: tr.odo0, u: 'km', d: 0 }).n) + ' - ' + unitText(tr.odo1, 'km', 0)]);
                 if (tr.tank0 !== null) v.small.push(['Tank', unitText(tr.tank0, 'l', 0) + ' - ' + unitText(tr.tank1, 'l', 0)]);
                 if (details()) v.when += '  ·  ' + ((tc.cur ? Object.keys(tr.src) : (tr.src || '').split('+').filter(Boolean)).map((x) => translate(x === 'signal' ? 'car signal' : x)).join(', ') || translate('no fuel figure yet'));
                 if (tr.noFuelMs > 60000) v.note = translate('No fuel figure') + ': ' + dur(tr.noFuelMs) + ' h';
             } else if (sel === 'last') {
-                const w = 168, num = (label) => ({ label, w, align: 'right' });
-                v.table = { cols: [{ label: 'Started', w: 240 }, num('Time'), num('Distance'), num('Fuel'), num(shownUnit('l/100 km')), { label: 'Cost', w: 190, align: 'right' }],
+                const num = (label, w) => ({ label, w, align: 'right' }), sum = tc.total('last', now), l100 = (x) => figure('', TRIPS.per100(x), 'l/100 km', 1).value;
+                const time = tc.trips.reduce((a, x) => a + x.driveMs + x.idleMs, 0);
+                v.table = { cols: [{ label: 'Started', w: 196 }, num('Time', 114), num('Distance', 146), num('Fuel', 126), num(shownUnit('l/100 km'), 116), num('Cost', 146), num('Top speed', 142), num('Tank', 134)],
                     rows: tc.trips.slice().reverse().map((x) => {
                         const c = tc.cost(x);
-                        return [day(x.start) + ', ' + clock(x.start), dur(x.driveMs + x.idleMs) + ' h', unitText(x.km, 'km', 1), unitText(x.l, 'l', 1), figure('', TRIPS.per100(x), 'l/100 km', 1).value, c === null ? '--' : c.toFixed(2) + ' ' + cu];
-                    }) };
+                        return [day(x.start) + ', ' + clock(x.start), dur(x.driveMs + x.idleMs) + ' h', unitText(x.km, 'km', 1), unitText(x.l, 'l', 2), l100(x), c === null ? '--' : c.toFixed(2) + ' ' + cu,
+                            unitText(x.vmax, 'km/h', 0), x.tank0 !== null && x.tank0 !== undefined ? Math.round(U.shown({ n: x.tank0, u: 'l', d: 0 }).n) + ' - ' + unitText(x.tank1, 'l', 0) : '--'];
+                    }).concat(sum.n > 1 ? [[translate('Total'), dur(time) + ' h', unitText(sum.km, 'km', 1), unitText(sum.l, 'l', 2), l100(sum), sum.cost === null ? '--' : sum.cost.toFixed(2) + ' ' + cu, '', '']] : []) };
                 if (!tc.trips.length) v.empty = 'No finished trip yet';
+            } else if (sel === 'compare') {
+                const num = (label, w) => ({ label, w, align: 'right' }), c = tc.cur;
+                const rows = [['This trip', c ? { n: 1, km: c.km, l: c.l, lIdle: c.lIdle, cost: tc.cost(c) } : { n: 0 }], ['Last ' + TRIPS.KEEP + ' trips', tc.total('last', now)], ['Today', tc.total('today', now)],
+                    ['Last 7 days', tc.total('week', now)], ['Last 30 days', tc.total('month', now)], ['All recorded', tc.total('all', now)]];
+                v.table = { cols: [{ label: '', w: 240 }, num('Trips', 100), num('Distance', 170), num('Fuel', 160), num(shownUnit('l/100 km'), 130), num('With standing', 160), num('Cost', 160)],
+                    rows: rows.map(([n, x]) => (!x.n ? [translate(n), '0', '--', '--', '--', '--', '--'] : [translate(n), String(x.n), unitText(x.km, 'km', 1), unitText(x.l, 'l', 2), figure('', TRIPS.per100(x), 'l/100 km', 1).value,
+                        figure('', x.km >= 1 ? x.l / x.km * 100 : null, 'l/100 km', 1).value, x.cost === null ? '--' : x.cost.toFixed(2) + ' ' + cu])) };
+                v.help = [flow.k || sigDemo() ? 'Fuel: from the car\'s own fuel signal' : 'Fuel: from the engine unit until the car\'s fuel signal has learned its scaling',
+                    'A trip runs from the engine start until the engine has been off for 10 minutes.  Currency: Settings.'];
             } else {
                 const x = tc.total(sel, now);
                 v.big = sums(x.n ? x : { km: null, l: null }, x.n ? x.cost : null).concat({ label: 'Trips', value: String(x.n), unit: '' });
+                if (x.n) v.small = standing(x);
                 if (sel === 'all' && tc.all.since) v.when = translate('Since') + ' ' + day(tc.all.since) + ' ' + new Date(tc.all.since).getFullYear();
             }
             PAGES.trips(cv, G, v);

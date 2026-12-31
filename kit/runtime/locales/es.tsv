@@ -3129,3 +3129,137 @@ This gearbox is not on the checked list	Este cambio no está en la lista comprob
 Its control unit: {n}	Su centralita: {n}
 To read it anyway: Settings, Other gearboxes, Try any	Para leerlo igual: Ajustes, Otras cajas de cambios, Probar cualquiera
 Running	En marcha
+Car picture	Imagen del coche
+Cabin	Habitáculo
+Whole car, turned with a finger	Coche entero, se gira con el dedo
+{n} faulty	{n} con fallo
+One colour on all lights	Un color en todas las luces
+Same as always: the Colour tab's colour	Como siempre: el color de la pestaña Color
+Same theme in all apps	El mismo tema en todas las apps
+Flat road	Carretera llana
+Next view	Vista siguiente
+compared with {n}	comparado con {n}
+nothing changed since {n}	sin cambios desde {n}
+{n} info	{n} info
+Together	En total
+Relearn	Reaprender
+Readings	Lecturas
+{n} readings	{n} lecturas
+Every check passes	Todas las comprobaciones correctas
+It never asks for a pull,	Nunca pide una aceleración,
+only says whether the engine is ready	solo dice si el motor está listo
+What your pulls say	Qué dicen tus aceleraciones
+Learning: {n} of {m} pulls with the checks kept	Aprendiendo: {n} de {m} aceleraciones con las comprobaciones guardadas
+{n} of {m} pulls went wrong ({p}), otherwise {q}	{n} de {m} aceleraciones fallaron ({p}), si no {q}
+Before E{n}	Antes E{n}
+after E{n}	después E{n}
+In use	En uso
+Use	Usar
+Read the engine unit through full-throttle pulls	Leer la centralita del motor durante aceleraciones a fondo
+Reading page (where the value comes from, finding it in bootmod3)	Página Lectura (de dónde viene el valor, buscarlo en bootmod3)
+Close the app while flashing the DME	Cierra la app al programar la DME
+from Settings until learned	de Ajustes hasta aprenderlo
+Pull Guard is off (Settings)	Pull Guard está desactivado (Ajustes)
+GPS: a station you used before	GPS: una gasolinera ya usada
+GPS: a new place, pick the brand once	GPS: lugar nuevo, elige la marca una vez
+No GPS fix at this fill-up: pick the station	Sin GPS en este repostaje: elige la gasolinera
+No reading from before this fill-up	Sin lectura anterior a este repostaje
+Timing: ignition against your other pulls at a similar E%	Encendido frente a tus otras aceleraciones con E% similar
+Save the last minute (Last minute and Recordings pages)	Guardar el último minuto (páginas Último minuto y Grabaciones)
+How it works page	Página Cómo funciona
+Last 60 seconds	Últimos 60 segundos
+Saving now	Guardando ahora
+Saving	Guardando
+Calm stretches kept once a second	Tramos tranquilos guardados una vez por segundo
+Braking	Frenada
+Sideways	Lateral
+Accelerating	Aceleración
+Length	Duración
+Most {n}	Máx. {n}
+Compare	Comparar
+With standing	Con paradas
+Upshift	Subida de marcha
+Changes here only affect	Los cambios aquí solo afectan a
+{n} shifts under load (over {m} Nm or 0.08 g). Green: your best	{n} cambios con carga (más de {m} Nm o 0,08 g). Verde: el mejor
+Last shifts ({n})	Últimos cambios ({n})
+lowest {n} g	mínimo {n} g
+{n} kickdowns, {m} held the gear	{n} kickdowns, {m} mantuvieron la marcha
+Gearbox {n}	Caja {n}
+Revs up {n}	Suben rpm {n}
+Newest: {n}	Último: {n}
+In gear {n}	En marcha {n}
+Gearbox now {n}	Caja ahora {n}
+Limiter {n}x	Limitador {n}x
+Peak {n}	Pico {n}
+Cold rev	Rpm en frío
+rpm per km/h	rpm por km/h
+One more limiter hit to learn it: {n}	Falta un toque del limitador para aprenderlo: {n}
+Drivetrain loss {n} %	Pérdida de transmisión {n} %
+Engine off: waiting for the start	Motor apagado: esperando el arranque
+Engine off: reading	Motor apagado: leyendo
+Engine running: reading	Motor en marcha: leyendo
+This start is saved	Este arranque está guardado
+On My items: Next item picks it, Reset service twice marks it done (the car's items are not reset).	En Mis elementos: Siguiente elemento lo elige, Restablecer servicio dos veces lo marca hecho (los del coche no se restablecen).
+The odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. It only reads.	Las señales de odómetro, depósito, velocidad y motor que el coche ya envía, y la tensión de 12 V por UDS con la página Batería abierta. Solo lee.
+{n} % used	{n} % usado
+, at {n} km	, a los {n} km
+Between services	Entre servicios
+White line: what counts as normal	Línea blanca: lo que se considera normal
+Torque: owner's manual. Set the pressures for these tyres	Par: manual del propietario. Ajusta las presiones para estos neumáticos
+Change below {n} mm	Cambiar por debajo de {n} mm
+Tread depth	Profundidad del dibujo
+By engine hours	Por horas de motor
+By fuel used	Por combustible usado
+Temperature trend page	Página Evolución de temperatura
+Temperature trend	Evolución de temperatura
+Moving	En movimiento
+Average	Media
+{n} km in {m} drives	{n} km en {m} trayectos
+{n} drives before, {m} after	{n} trayectos antes, {m} después
+It is ready for harder driving	Listo para conducir más fuerte
+Keep it gentle: no full throttle, no high revs	Con suavidad: sin acelerar a fondo ni altas rpm
+{n} l in the tank	{n} l en el depósito
+Lowest: {n}	Mínimo: {n}
+Outside {n}	Exterior {n}
+Dashed: the forecast	Discontinua: la previsión
+The first readings come in a few seconds	Las primeras lecturas llegan en unos segundos
+Hard above {n} rpm	Fuerte por encima de {n} rpm
+Gentle below {n} rpm	Suave por debajo de {n} rpm
+Cold: oil under {n}	Frío: aceite por debajo de {n}
+Cool-down left	Enfriamiento restante
+Past the safe rev limit	Por encima del límite seguro
+Temperatures page (oil and electronics, this drive)	Página Temperaturas (aceite y electrónica, este trayecto)
+Shift table page (every shift in one table)	Página Tabla de cambios (todos en una tabla)
+Every counter on the Clutches page	Todos los contadores en la página Embragues
+Understanding the data page	Página Entender los datos
+{n} not read	{n} sin leer
+Locked	Bloqueado
+Lowest (mbar)	Mínimo (mbar)
+Average (mbar)	Media (mbar)
+Highest (mbar)	Máximo (mbar)
+Chip 1	Chip 1
+Chip 2	Chip 2
+{n} min recorded	{n} min grabados
+Converter	Convertidor
+Pressure learned	Presión aprendida
+Cold correction	Corrección en frío
+Cold learned	Aprendido en frío
+At start	Al inicio
+Chart	Gráfico
+Hours	Horas
+Holds / new	Ahora / nueva
+Driving / climate	Conducción / clima
+Climate & on-board	Clima y consumo a bordo
+Climate on	Clima encendido
+Climate off	Clima apagado
+Charge from - to	Carga de - a
+A trip runs from the engine start until the engine has been off for 10 minutes.	Un viaje va desde el arranque hasta 10 minutos con el motor apagado.
+Currency: Settings.	Moneda: Ajustes.
+Recordings	Grabaciones
+How it works	Cómo funciona
+How the recordings work	Cómo funcionan las grabaciones
+Garage	Garaje
+Wheels	Ruedas
+Drives	Trayectos
+Next	Siguiente
+Hardest braking	Frenada más fuerte

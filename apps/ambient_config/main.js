@@ -10,6 +10,7 @@
  *                  the same colour as always (the Colour tab's), BMW's colour, or its own (the Colour and Animations
  *                  tabs change that mode's look until Done)
  *   Favourites     six saved looks, each the cabin in its colours: tap to put one on
+ * Settings > Car picture: the cabin, or the whole car from above (carplan.js), turned with a finger.
  * In the settings: the welcome sweep, Sport pulse, Redline's shift flash, and what goes over every look, off until
  * switched on: Turn signal glow (that side's door lines blink green with it), Open door red (its line blinking) and
  * Hazard red (every light pulses red while the hazards are on).
@@ -39,6 +40,7 @@ const { Lever, Beams, leverLog, pullsOf, holdOf, HOLDS } = require('./lever');
 const { SpeedWatch } = require('./speed_watch');
 const { t: translate } = require('./kit/i18n');
 const { drawCarView } = require('./carview');
+const { drawCarPlan, MAX_PITCH, MAX_ROLL } = require('./carplan');
 const { sample } = require('./lin');
 const S = require('./scenes');
 
@@ -464,7 +466,24 @@ mgu.run({
 
         /* ---- the two pages that change the look: what to choose at the left, the cabin at the right ---- */
         const CAB = { x: 700, y: 44, w: 878 };              // the cabin's picture (its height: carview.js RATIO)
-        const cabin = (cv, t, colourOf) => drawCarView(cv, t, CAB, shown(), colourOf, { rhd: rhd() });
+        // the whole car, the rear lights too, and how a finger has turned it: leaned back (pitch), rolled about its length
+        const PLAN = { x: 800, y: 60, w: 678, h: 380 }, turned = { pitch: 0, roll: 0 };
+        const planOn = () => settings.get('carPicture') === 'car';
+        const cabin = (cv, t, colourOf) => (planOn() ? drawCarPlan(cv, t, PLAN, shown(), colourOf, Object.assign({ rhd: rhd() }, turned))
+            : drawCarView(cv, t, CAB, shown(), colourOf, { rhd: rhd() }));
+        let hold = null;                                    // the finger on the car: where it went down, how the car stood
+        if (ctx.onTouch) ctx.onTouch((phase, x, y) => {
+            if (phase === 1) {
+                hold = planOn() && page <= 1 && x >= PLAN.x && x < PLAN.x + PLAN.w && y >= PLAN.y && y < PLAN.y + PLAN.h ? { x, y, at: 0, r: turned.roll, p: turned.pitch } : null;
+                return !!hold;
+            }
+            if (!hold) return false;
+            turned.roll = G.clamp(hold.r + (x - hold.x) * 0.25, -MAX_ROLL, MAX_ROLL);
+            turned.pitch = G.clamp(hold.p + (y - hold.y) * 0.25, 0, MAX_PITCH);
+            if (phase === 3 || Date.now() - hold.at > 60) { hold.at = Date.now(); redraw(); }
+            if (phase === 3) hold = null;
+            return true;
+        });
         const COL = { x: 40, w: 600 };                      // the column of choices
         const SWATCHES = QUICK;
 
@@ -494,15 +513,20 @@ mgu.run({
         function foot(cv, t, l) {
             const x = CAB.x + 60, y = 500;
             if (others.comfort) { cv.fillRect(CAB.x + 20, 348, 850, 164, withAlpha('#07090d', 0.86)); return warnOthers(cv, t, x, 380, 1560 - x); }
-            const same = nearest(l.upper.rgb) === nearest(l.lower.rgb), up = nearest(l.upper.rgb), lo = nearest(l.lower.rgb);
-            if (!editing && lights.state === 'ours') {
+            const up = nearest(l.upper.rgb), lo = nearest(l.lower.rgb), at = (v) => ' ' + v.bright + '%';
+            if (editing || lights.state === 'ours') {
                 let a = x;
+                const bad = lights.lights.filter((q) => q.fault).length, n = lights.lights.length;
+                if (!editing) {
+                    const s = lights.error || (lights.blind ? 'One colour on all lights' : K.fill('{n} lights', { n })), w = cv.text(s, x, y - 34, 19, lights.error ? t.warn : t.dim, { max: 760 });
+                    if (bad && !lights.error) cv.text(K.fill('{n} faulty', { n: bad }), x + w + 24, y - 34, 19, t.warn);
+                }
                 const dot = (rgb, s) => { cv.circle(a + 9, y - 8, 9, rgb); a += 28; a += cv.text(s, a, y, 22, t.text) + 34; };
-                if (same) dot(l.upper.rgb, up); else { dot(l.upper.rgb, 'Upper: ' + up); dot(l.lower.rgb, 'Lower: ' + lo); }
+                dot(l.upper.rgb, 'Upper: ' + translate(up) + at(l.upper)); dot(l.lower.rgb, 'Lower: ' + translate(lo) + at(l.lower));
                 if (l.kind !== 'solid') cv.text(S.NAMES[l.kind], a, y, 22, t.dim);
                 return null;
             }
-            return editing ? null : status(cv, t, x, y);
+            return status(cv, t, x, y);
         }
 
         function drawColour(cv, t) {
@@ -525,7 +549,7 @@ mgu.run({
                 less: () => stepHue(-15), more: () => stepHue(15), set: (f, phase) => dragTo('hue', f, phase) });
             G.slider(cv, t, x, 418, COL.w, { label: 'Brightness', text: c.bright + '%', value: c.bright / 100, color: sel === 'White' ? '#ffffff' : pure, key: 'b',
                 less: () => setBright(c.bright - 10), more: () => setBright(c.bright + 10), set: (f, phase) => dragTo('bright', f, phase) });
-            if (editing) return null;
+            if (editing) return foot(cv, t, l);
             const by = 58, bw = 190;
             G.button(cv, t, x + COL.w - 2 * bw - 14, by, bw, 42, 'BMW\'s colour', () => { control.carColour(); return redraw(); }, { primary: !control.on(), key: 'car' });
             G.button(cv, t, x + COL.w - bw, by, bw, 42, 'Save favourite', () => { control.saveFav(); return redraw(); }, { key: 'save' });
@@ -567,7 +591,8 @@ mgu.run({
         /* a row for each driving mode: its colour; pressed, the Colour and Animations pages change it until Done */
         function drawModes(cv, t) {
             const cur = control.modeKey(), rows = ambient.modes(), on = settings.get('follow') !== false;
-            cv.text('Colour by driving mode', 40, 84, 28, t.text, { font: 'bold' });
+            const tw = cv.text('Colour by driving mode', 40, 84, 28, t.text, { font: 'bold' });
+            cv.text('Same as always: the Colour tab\'s colour', 40 + tw + 28, 83, 20, t.dim);
             G.segment(cv, t, 1240, 54, 320, 46, [[true, 'On'], [false, 'Off']].map(([v, n]) => ({ label: n, on: on === v, key: 'tog-follow-' + n, run: () => { settings.set('follow', v); return redraw(); } })));
             const y0 = 116, step = Math.min(74, Math.floor(390 / Math.max(1, rows.length)));
             rows.forEach((m, i) => {
@@ -608,7 +633,7 @@ mgu.run({
                 cv.noclip();
                 if (on) G.picked(cv, t, x, y + 170, w, 50);
                 cv.text(nearest(f.upper.rgb) + (nearest(f.lower.rgb) !== nearest(f.upper.rgb) ? ' / ' + translate(nearest(f.lower.rgb)) : ''), x + 20, y + 204, 24, t.text, { font: 'bold' });
-                if (f.kind !== 'solid') cv.text(S.NAMES[f.kind], x + 320, y + 204, 20, t.dim, { align: 'right' });
+                cv.text((f.kind !== 'solid' ? translate(S.NAMES[f.kind]) + '  ' : '') + f.upper.bright + (f.lower.bright !== f.upper.bright ? ' / ' + f.lower.bright : '') + '%', x + 350, y + 204, 20, t.dim, { align: 'right' });
                 cv.target(x, y, w, 168, () => { control.useFav(i); return redraw(); }, 'fav-' + i, 0, 'line');
                 G.button(cv, t, x + w - 128, y + 176, 118, 40, 'Delete', () => { control.dropFav(i); return redraw(); }, { key: 'del-' + i, confirm: true });
             }

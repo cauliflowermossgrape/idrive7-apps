@@ -8,7 +8,7 @@
       "description": "实时显示发动机、温度、进气、燃油、点火、轮胎和底盘数据。"
     }
   },
-  "version": "2.29.1",
+  "version": "2.29.2",
   "vendor": "custom",
   "loggingId": "OA93",
   "iconGlyph": "gauge",
@@ -124,7 +124,7 @@
     {"key": "xdrive", "label": "xDrive card", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide (RWD)"]], "group": "Chassis"},
     {"key": "showTyres", "label": "Tyre card", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide"]], "group": "Chassis"},
     {"key": "showTyreTemp", "label": "Tyre temperatures", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide"]], "group": "Chassis"},
-    {"key": "showTyreDetails", "label": "Tyre sensor battery", "type": "choice", "default": "off", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide"]], "group": "Chassis"},
+    {"key": "showTyreDetails", "label": "Tyre sensor battery", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide"]], "group": "Chassis"},
     {"key": "flipLong", "label": "G-force circle: swap accel / brake (brake on top)", "type": "bool", "default": false, "group": "Chassis"},
     {"key": "fuelPage", "label": "Page: Fuel & ignition", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "showHpfp", "label": "High pressure fuel", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Show"], ["off", "Hide"]], "when": {"fuelPage": true}, "group": "More pages and data"},

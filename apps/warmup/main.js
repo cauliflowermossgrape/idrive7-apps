@@ -10,7 +10,8 @@
  *     time (30 s - 3 min) that counts down while driving gently or idling, in the dial's place
  *   - Drives page (issues #235, #251): each of the latest drives summed up, and the list (drives.js, recorded in the
  *     background: app.json autostart, kit/runtime/drivelog.js)
- *   - off until switched on in Settings: Cold starts (coldstarts.js: how many starts were with cold oil, how many went
+ *   - off until switched on in Settings: Temperature trend (the last 20 minutes of each temperature with a forecast of up
+ *     to 5 minutes, rpm and power of the last 3 minutes with the cool-down's limits), Cold starts (coldstarts.js: how many starts were with cold oil, how many went
  *     past the safe rev limit), Compare and Before / After for the drives, a CSV of each drive
  *   - home-screen widget (app.json startWidget): the state, the oil, "ready in", coolant and gearbox oil at a glance
  */
@@ -36,10 +37,10 @@ const TYPICAL = { oil: { drive: 4, idle: 1.5 }, coolant: { drive: 7, idle: 3 }, 
 const HIST = { oil: 1, coolant: 2, gearbox: 5 };   // a value's place in a hist entry
 const GEAR_HOT = 125;                      // deg C: ease off
 const GEAR_C = '#b98cff';                  // the gearbox's colour in the trend
-const NAMES = { warm: 'Warm-up', drives: 'Drives', cold: 'Cold starts' };
+const NAMES = { warm: 'Warm-up', drives: 'Drives', trend: 'Temperature trend', cold: 'Cold starts' };
 const G0 = 9.80665, CONFIRM_MS = 5000;
 const KOMBI = 'de.bmw.infotainment.KombiIF', TPMS = 'de.bmw.infotainment.vehicle.TPMS';
-const CDS = 'de.bmw.infotainment.vehicle.CDS';
+const ENV = 'de.bmw.infrastructure.EnvironmentalInformation', CDS = 'de.bmw.infotainment.vehicle.CDS';
 const TYRES = [['FL', 'front left'], ['FR', 'front right'], ['RL', 'rear left'], ['RR', 'rear right']];
 const RPM = { factor: 0.25, invalid: 65535 }, TEMP = { offset: -48, invalid: 255 };
 
@@ -94,14 +95,15 @@ mgu.run({
         const { ui, settings } = ctx;
         const bgd = ctx.background || await background(ctx), cs = bgd.cs, drives = bgd.drives;
         let page = 'warm', dview = 0, sel = 0, markSel = 0, armed = 0;
-        const pages = () => ['warm', 'drives'].concat(cs && settings.get('coldPage') ? ['cold'] : []);
+        const pages = () => ['warm', 'drives'].concat(settings.get('trendPage') ? ['trend'] : [], cs && settings.get('coldPage') ? ['cold'] : []);
         const views = () => (settings.get('compareViews') ? 4 : 2);
         // engine profile (diesel / petrol): the Auto redline and cold limit
         const engine = new Engine({ settings, dataDir: ctx.dataDir, log: ctx.log });
-        // what else to check: the 12 V charge and range as Live Data reads them
-        const x = { soc12: null, range: null, fuel: null, p: {}, pt: {} };
+        // what else to check: the 12 V charge and range as Live Data reads them; the outside temperature
+        const x = { soc12: null, range: null, fuel: null, outside: null, p: {}, pt: {} };
         const car = new Car(ctx, ['rpm', 'speed', 'temps', 'torque'], {
             [Engine.SIGNAL[0]]: engine.handlers(),
+            [ENV]: { ExteriorTemperature: (v) => { const r = v && v.temperatureExterior; if (G.isNum(r) && r !== 255) x.outside = r * 0.5 - 40; } },
             [CDS]: { statusBattery2: (v) => { const c = v && v.conditionBatteryChargingCondition; if (G.isNum(c) && c >= 0 && c <= 100) x.soc12 = c; } },
             [KOMBI]: { statusRangeTankStatus: (v) => {
                 if (v && G.isNum(v.range) && v.range < 4095) x.range = v.range;
@@ -134,7 +136,9 @@ mgu.run({
         const gearT = (d) => (d.demo ? (G.isNum(d.oil) ? d.oil - 12 : null) : gearbox.temp());
 
         /* ---------- tracking ---------- */
-        const hist = [];             // [t, oil, coolant, rpm, speed, gearbox] every 5 s, 4 min; t = steady clock (mono)
+        const hist = [];             // [t, oil, coolant, rpm, speed, gearbox] every 5 s, 20 min; t = steady clock (mono)
+        const power = [];            // [t, rpm, kW] every second, 3 min
+        let lastPow = 0;
         // the head unit sets its clock after start-up: wall-clock times can jump by hours, which
         // would throw the measured rate off. A steady clock only ever moves forward.
         const mono = () => { const h = process.hrtime(); return h[0] * 1000 + h[1] / 1e6; };
@@ -147,6 +151,7 @@ mgu.run({
             const dt = lastT ? G.clamp(t - lastT, 0, 250) / 1000 : 0, m = mono(); lastT = t;
             if (G.isNum(d.rpm)) {
                 const kw = G.isNum(d.torque) ? d.torque * d.rpm / 9549 : 0;
+                if (m - lastPow > 1000) { lastPow = m; power.push([m, d.rpm, Math.max(0, kw)]); while (power.length > 190) power.shift(); }
                 const hard = d.rpm > HARD_RPM || kw > HARD_KW;
                 const gentle = d.rpm < GENTLE_RPM && kw < GENTLE_KW;
                 if (hard) {
@@ -164,9 +169,9 @@ mgu.run({
             if (drives && !d.demo) drives.value('gearbox', gearbox.temp());
             if (m - lastHist > 5000 && (G.isNum(d.oil) || G.isNum(d.coolant))) {
                 lastHist = m; hist.push([m, d.oil, d.coolant, d.rpm, d.speed, gearT(d)]);
-                while (hist.length > 48) hist.shift();
+                while (hist.length > 240) hist.shift();
             }
-        }, () => { hist.length = 0; hardS = 0; needS = 0; cool = 0; doneAt = 0; });
+        }, () => { hist.length = 0; power.length = 0; hardS = 0; needS = 0; cool = 0; doneAt = 0; });
 
         const F = () => settings.get('tempUnit') === 'f';
         const T = (c) => (G.isNum(c) ? (F() ? c * 9 / 5 + 32 : c) : null);
@@ -223,11 +228,11 @@ mgu.run({
                 out.word = 'Turbo cool-down'; out.col = 'warn'; out.line = gentle ? 'Keep it gentle' : 'Paused - stay under ' + GENTLE_RPM + ' rpm';
             } else if (cooling) { out.word = 'Cooled'; out.col = GO; out.line = 'OK to switch off'; }
             else if (v.state === 'none' || !G.isNum(d.oil)) { out.word = 'No oil temp'; out.col = 'dim'; out.line = ''; }
-            else if (v.state === 'ok') { out.word = 'Ready'; out.col = GO; out.line = 'All warm'; }
+            else if (v.state === 'ok') { out.word = 'Ready'; out.col = GO; out.line = 'All warm'; out.why = 'It is ready for harder driving'; }
             else {
                 const near = d.oil >= set.warmOil - 20;
                 out.word = near ? 'Warming up' : 'Cold'; out.col = near ? 'warn' : 'cold';
-                out.line = all.some((e) => e.state === 'off') ? 'Engine off' : min ? 'Ready in about ' + (min > 60 ? '>60' : Math.max(1, Math.round(min))) + ' min' : 'Drive to warm up';
+                out.line = all.some((e) => e.state === 'off') ? 'Engine off' : min ? 'Ready in about ' + (min > 60 ? '>60' : Math.max(1, Math.round(min))) + ' min' : 'Drive to warm up'; out.why = 'Keep it gentle: no full throttle, no high revs';
             }
             return out;
         }
@@ -236,10 +241,11 @@ mgu.run({
         /** One thing checked as a bar: its value, its bands, a word under its name where there is something to say. */
         function checkRow(cv, t, y, h, c, e, last) {
             const f = c.temp ? T : (v) => v, st = ROW[c.state], tyre = c.key === 'tyres';
-            const sub = c.state === 'cold' ? (e && e.state === 'warming' ? '~' + Math.max(1, Math.round(e.min)) + ' min' : st[0]) : c.state === 'ok' ? '' : c.temp || c.state === 'none' ? st[0] : tyre ? 'Low: ' + c.which : c.word;
-            G.meter(cv, t, 500, y, 1076, h, { name: c.label, sub, subColor: st[1], value: f(c.value), unit: c.temp ? tU() : c.unit, decimals: 0, min: f(c.scale[0]), max: f(c.scale[1]), color: c.state === 'none' ? 'dim' : st[1],
+            const at = c.temp ? K.fill('Warm at {n}', { n: deg(c.warm) }) : c.key === 'fuel' && G.isNum(c.fuel) ? K.fill('{n} l in the tank', { n: Math.round(c.fuel) }) : tyre ? c.which && K.fill('Lowest: {n}', { n: c.which }) : '';
+            const sub = c.state === 'cold' ? (e && e.state === 'warming' ? '~' + Math.max(1, Math.round(e.min)) + ' min, ' + deg(c.warm) : at) : c.state === 'ok' ? at : c.temp || c.state === 'none' ? st[0] : tyre ? 'Low: ' + c.which : c.word;
+            G.meter(cv, t, 500, y, 1076, h, { name: c.label, sub, subColor: c.state === 'ok' ? 'dim' : st[1], value: f(c.value), unit: c.temp ? tU() : c.unit, decimals: 0, min: f(c.scale[0]), max: f(c.scale[1]), color: c.state === 'none' ? 'dim' : st[1],
                 zones: c.zones.filter((z) => z.color === 'warn' || z.color === 'crit').map((z) => ({ from: f(Math.max(z.from, c.scale[0])), to: f(Math.min(z.to, c.scale[1])), color: z.color, tintOnly: true })),
-                marks: c.temp ? [{ value: f(c.warm), color: GO }] : null, id: 'wu' + c.key, last });
+                marks: c.temp ? [{ value: f(c.warm), color: GO }] : null, id: 'wu' + c.key, last, lit: c.state === 'cold' });
         }
 
         /* Warm-up: the oil (or the cool-down) on the dial, the state in one word, everything else as a bar. */
@@ -252,22 +258,59 @@ mgu.run({
                 G.dial(cv, t, 250, 250 + ex / 3, 176, { id: 'oil', label: 'Engine oil', value: T(d.oil), unit: tU(), decimals: 0, min: T(0), max: T(150), ready: T(s.set.warmOil),
                     zones: [{ from: T(Ready.HOT.oil[0]), to: T(Ready.HOT.oil[1]), color: 'warn' }, { from: T(Ready.HOT.oil[1]), to: T(150), color: 'crit' }], color: ROW[oil.state][1] });
             }
-            K.text(cv, count ? 'Then switch off' : K.fill('Warm at {n}', { n: deg(s.set.warmOil) }), 250, 470 + ex * 0.7, 24, t.dim, { align: 'center' });
+            const eo = s.est.oil;
+            K.text(cv, count ? 'Then switch off' : K.pieces(K.fill('Warm at {n}', { n: deg(s.set.warmOil) })) + (eo && eo.state === 'warming' ? ', ~' + Math.max(1, Math.round(eo.min)) + ' min' : ''), 250, 470 + ex * 0.7, 24, t.dim, { align: 'center', lit: !count });
 
             const col = t[s.col] || s.col;
             K.glow(cv, 640, 90, 190, col, 0.16);
             K.text(cv, s.word, 524, 112, 58, col, { bold: true, max: 640 });
-            if (s.line) K.text(cv, s.line, 526, 152, 27, t.text, { max: 640 });
+            if (s.line) K.text(cv, s.line, 526, 150, 27, t.text, { max: 640 });
+            const out = d.demo ? 4 : x.outside;
+            const says = [s.why ? K.pieces(s.why) : '', G.isNum(out) ? K.fill('Outside {n}', { n: deg(out) }) : ''].filter(Boolean);
+            if (says.length) K.text(cv, says.join('  ·  '), 526, 180, 21, t.dim, { max: 700, lit: true });
             const lim = limit(d.oil);
             K.text(cv, 'Safe rev limit', 1552, 82, 23, t.dim, { align: 'right' });
             const uw = cv.text(' rpm', 1552, 134, 26, t.dim, { align: 'right' });
             cv.text(lim ? String(lim) : '--', 1552 - uw, 134, 50, !lim ? t.dim : t.text, { align: 'right', font: 'num' });
 
+            // how much of the revs is open yet
+            const red = engine.redline(), fl = lim ? G.clamp(lim / red, 0, 1) : 0;
+            cv.roundRect(1252, 150, 300, 10, 5, withAlpha('#ffffff', 0.1));
+            if (fl) { cv.roundRect(1252, 150, 300 * fl, 10, 5, col); K.glow(cv, 1252 + 300 * fl, 155, 22, col, 0.6); cv.fillRect(1250 + 300 * fl, 145, 4, 20, '#ffffff'); }
+
             // the oil has the dial; the gearbox oil only where the car sends it
             const rows = s.list.filter((c) => (c.key === 'oil' ? count : c.key === 'gearbox' ? c.state !== 'none' : true));
-            const top = 172, h = Math.min(78, (512 + ex - top) / rows.length);
+            const top = 196, h = Math.min(78, (512 + ex - top) / rows.length);
             K.hair(cv, 508, top, 1060, 0.17);
             rows.forEach((c, i) => checkRow(cv, t, top + i * h, h, c, s.est[c.key], i === rows.length - 1));
+        }
+
+        /* Temperature trend (Settings): the last 20 minutes and what comes next; under it what the cool-down goes by. */
+        function renderTrend(cv, t, d) {
+            const ex = G.pageBottom(cv) - G.BOTTOM, now = hist.length ? hist[hist.length - 1][0] : mono(), span = G.clamp(hist.length ? (now - hist[0][0]) / 60000 : 0, 5, 20);
+            const lines = [['Engine oil', 1, 'oil', settings.get('warmOil'), d.oil, G.hue(t)], ['Coolant', 2, 'coolant', settings.get('warmCoolant'), d.coolant, GO], ['Gearbox oil', 5, 'gearbox', settings.get('warmGearbox'), gearT(d), GEAR_C]]
+                .filter((l) => l[1] !== 5 || G.isNum(l[4]));
+            const at = (m) => (m - now) / 60000, series = [];
+            let lx = 48;
+            lines.forEach(([name, i, key, target, cur, c]) => {
+                cv.roundRect(lx, 72, 26, 5, 2, c);
+                lx += 36 + K.text(cv, K.pieces(name) + ' ' + deg(cur), lx + 36, 82, 23, t.text, { lit: true }) + 34;
+                series.push({ pts: hist.filter((h) => G.isNum(h[i])).map((h) => [at(h[0]), T(h[i])]), color: c, width: 4 });
+                const e = eta(key, cur, target, d), mins = e.state === 'warming' ? Math.min(5, e.min) : 0;
+                if (mins) series.push({ pts: Array.from({ length: 21 }, (_, k) => [mins * k / 20, T(cur + e.rate * mins * k / 20)]), color: c, width: 3, dash: true });
+            });
+            K.text(cv, 'Dashed: the forecast', 1552, 82, 21, t.dim, { align: 'right' });
+            const minutes = (v) => (Math.round(v) === 0 ? 'now' : (v > 0 ? '+' : '') + Math.round(v) + ' min');
+            const ch = G.chart(cv, t, 24, 96, 1552, 240 + ex / 2, { xMin: -span, xMax: 5, xStep: span > 12 ? 5 : 2.5, xFmt: minutes, yMin: T(0), yMax: T(140), yStep: F() ? 63 : 35, padLeft: 64,
+                marks: Array.from(new Set(lines.map((l) => l[3]))).map((v) => ({ y: T(v), color: GO, label: K.fill('Warm at {n}', { n: deg(v) }) })), series, empty: 'The first readings come in a few seconds' });
+            cv.fillRect(ch.X(0), ch.py, 2, ch.ph, withAlpha('#ffffff', 0.4));
+            const y = 356 + ex / 2, last = power.length ? power[power.length - 1] : null, pn = last ? last[0] : now, top = Math.max(7000, ...power.map((q) => q[1] || 0)), kTop = Math.max(200, ...power.map((q) => q[2] || 0));
+            let px = 48;
+            [[K.pieces('Engine speed') + ' ' + (last ? Math.round(last[1]) : '--') + ' rpm', G.hue(t)], [K.pieces('Power') + ' ' + (last ? Math.round(last[2]) : '--') + ' kW', t.warn]].forEach(([n, c]) => { cv.roundRect(px, y - 2, 26, 5, 2, c); px += 36 + K.text(cv, n, px + 36, y + 8, 22, t.text, { lit: true }) + 34; });
+            if (needS > 0) K.text(cv, K.pieces('Cool-down left') + ' ' + Math.ceil(Math.max(0, needS - cool)) + ' s', 1552, y + 8, 22, cool < needS ? t.warn : GO, { align: 'right', bold: true, lit: true });
+            G.chart(cv, t, 24, y + 18, 1552, 512 + ex - y - 18, { xMin: -3, xMax: 0, xStep: 1, xFmt: minutes, yMin: 0, yMax: top, yStep: top / 2, yFmt: (v) => String(Math.round(v / 100) * 100), padLeft: 64,
+                marks: [{ y: HARD_RPM, color: t.crit, label: K.fill('Hard above {n} rpm', { n: HARD_RPM }) }, { y: GENTLE_RPM, color: GO, label: K.fill('Gentle below {n} rpm', { n: GENTLE_RPM }) }],
+                series: [{ pts: power.map((q) => [(q[0] - pn) / 60000, q[1]]), color: G.hue(t), width: 3 }, { pts: power.map((q) => [(q[0] - pn) / 60000, q[2] / kTop * top]), color: t.warn, width: 2.5 }] });
         }
 
         /* Cold starts (Settings): the three counts, the latest starts, Reset. */
@@ -276,8 +319,10 @@ mgu.run({
             const since = new Date(st.since), two = (n) => (n < 10 ? '0' : '') + n;
             K.tile(cv, 24, 44, 452, 468 + ex);
             G.dial(cv, t, 250, 230 + ex / 3, 156, { id: 'cold', label: 'With cold oil', value: st.cold, text: String(st.cold), min: 0, max: Math.max(1, st.starts), unit: pct(st.cold), color: 'cold', ends: false });
+            K.text(cv, K.fill('Cold: oil under {n}', { n: deg(COLD_C) }), 250, 372 + ex * 0.5, 21, t.dim, { align: 'center' });
             G.fact(cv, t, 56, 412 + ex * 0.6, 388, 'Engine starts', String(st.starts));
             G.fact(cv, t, 56, 462 + ex * 0.8, 388, 'Cold and revved', String(st.revved) + (st.revved ? '  ·  ' + pct(st.revved) : ''), st.revved ? 'warn' : null);
+            K.text(cv, 'Past the safe rev limit', 56, 500 + ex, 21, t.dim, { max: 388 });
             K.text(cv, 'Latest starts', 524, 88, 28, '#ffffff', { bold: true });
             cv.text('since ' + since.getDate() + '.' + two(since.getMonth() + 1) + '.' + since.getFullYear(), cv.own ? 1400 : 1552, 88, 22, t.dim, { align: 'right' });
             G.button(cv, t, 1424, 56, 128, 44, 'Reset', () => { cs.reset(); return render(); }, { key: 'reset', confirm: true });
@@ -300,7 +345,8 @@ mgu.run({
                 const l = drives.drives();
                 badges[0] = d.demo && !l.length && { text: 'DEMO' };
                 badges.push(l[0] && l[0].live && { text: 'Driving', color: GO });
-            } else if (page === 'cold') renderCold(cv, t);
+            } else if (page === 'trend') renderTrend(cv, t, d);
+            else if (page === 'cold') renderCold(cv, t);
             else renderWarm(cv, t, d);
             G.frame(cv, t, list.map((k) => NAMES[k]), list.indexOf(page), badges);
             return ui.image('MAIN_GFX', cv);
@@ -434,7 +480,13 @@ mgu.run({
         };
         ui.onClick('BTN_PREV_DRIVE', prevDrive);       // (not BTN_PREV: the kit leaves that page-turning id off its own bar)
         ui.onClick('BTN_NEXT', nextDrive);
-        ui.onClick('BTN_VIEW', () => { page = 'drives'; dview = (dview + 1) % views(); return render(); });
+        ui.onClick('BTN_VIEW', () => {
+            // the drives' views, then the pages switched on in Settings
+            const l = pages().slice(1), i = l.indexOf(page);
+            if (page === 'drives' && dview < views() - 1) dview++;
+            else { page = l[(i + 1) % l.length]; if (page === 'drives') dview = i < 0 ? (dview + 1) % views() : 0; }
+            return render();
+        });
         ui.onClick('BTN_MARK', markChange);
         // where the kit runs the screen they are on the Drives page (drivesButtons), its views its tabs
         if (ctx.hideButton) ['BTN_PREV_DRIVE', 'BTN_NEXT', 'BTN_VIEW', 'BTN_MARK'].forEach((id) => ctx.hideButton(id));

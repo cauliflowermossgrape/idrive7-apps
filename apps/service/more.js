@@ -13,7 +13,9 @@
  *   Garage         refuels seen by themselves and saved with one tap, consumption per tank and per station; parts,
  *                  mods and care noted from one Settings list; odometer milestones (Fuel / Parts / Milestones)
  *
- *   Wheels, Battery and Garage show only while they are on in Settings; off, nothing of theirs is watched.
+ *   How it works   the same in plain words
+ *
+ *   Wheels, Battery, Garage and How it works show only while they are on in Settings.
  *
  *   create(ctx, changed) -> { TABS, tabs() (those on), has(name), draw(cv, t, name), rows(carDemo), openOwn(row), markOwn(key), OWN,
  *                             select(name), nextView(name), act(name), extraDemo() }
@@ -24,6 +26,7 @@
  * display and its resets stay as they are; these are the app's own lists in its data folder.
  */
 const G = require('./kit/gauges');
+const K = require('./kit/look');
 const { ITEMS, status } = require('./own_items');
 const Wear = require('./own_wear');
 const Wheels = require('./own_wheels');
@@ -34,10 +37,10 @@ const { Garage } = require('./garage');
 const { StartLog } = require('./battery_log');
 const Extras = require('./extras');
 
-const TABS = ['My items', 'Wheels', 'Battery', 'Garage'];
-const PAGE_ON = { Wheels: 'wheelsPage', Battery: 'batteryPage', Garage: 'garagePage' };      // the setting that shows a page
+const TABS = ['My items', 'Wheels', 'Battery', 'Garage', 'How it works'];
+const PAGE_ON = { Wheels: 'wheelsPage', Battery: 'batteryPage', Garage: 'garagePage', 'How it works': 'helpPage' };      // the setting that shows a page
 const VIEWS = {
-    'My items': [['overview', 'Items'], ['driving', 'Driving']],
+    'My items': [['overview', 'Items'], ['history', 'History'], ['driving', 'Driving']],
     Battery: [['today', 'Today'], ['history', 'History']],
     Garage: [['fuel', 'Fuel'], ['parts', 'Parts'], ['milestones', 'Milestones']],
 };
@@ -73,7 +76,7 @@ function create(ctx, changed) {
         armed = { key, at: Date.now() }; changed(); return false;
     };
     const armedKey = () => (armed && Date.now() - armed.at < CONFIRM_MS ? armed.key : null);
-    const viewsOf = (name) => (name === 'My items' && !settings.get('wear') ? VIEWS[name].slice(0, 1) : VIEWS[name]);
+    const viewsOf = (name) => (name === 'My items' && !settings.get('wear') ? VIEWS[name].slice(0, 2) : VIEWS[name]);
     const viewOf = (name) => (VIEWS[name] ? viewsOf(name)[view[name] % viewsOf(name).length][0] : null);
     const tabs = () => TABS.filter((n) => !PAGE_ON[n] || settings.get(PAGE_ON[n]) === true);
 
@@ -151,7 +154,7 @@ function create(ctx, changed) {
     function viewSwitch(cv, t, name) {
         const v = viewsOf(name);
         if (!v || v.length < 2) return;
-        const w = 160 * v.length;
+        const w = 140 * v.length;
         if (cv.own) G.segment(cv, t, 1566 - w, 48, w, 44, v.map((x, i) => ({ label: x[1], on: i === view[name] % v.length, key: 'view-' + i,
             run: () => { view[name] = i; armed = null; changed(); return null; } })));
         else cv.text(v[view[name] % v.length][1] + ' ' + (view[name] % v.length + 1) + '/' + v.length + ', details: next view',
@@ -207,12 +210,30 @@ function create(ctx, changed) {
         say(type + ' noted at ' + (G.isNum(odo) ? OwnView.km(odo) + ' km' : 'today'));
     }
 
+    function help(cv, t) {
+        G.panel(cv, t, 24, 44, 1552, 468, 'How your own pages work');
+        [
+            ['Your own intervals, next to BMW\'s.', 'Set them in Settings (engine oil every 7 000 km, brake fluid every 24 months; 0 is off). Once one is marked done it is also on the Service page, named "(own)".'],
+            ['Mark what was done.', (cv.own ? 'Tap the card, then Mark done and Confirm done.' : 'On My items: Next item picks it, Reset service twice marks it done (the car\'s items are not reset).') + ' Saved with today\'s date and odometer.'],
+            ['How hard the driving was.', 'Every drive is counted in the background: short cold trips, stop and go, hot oil, hard braking, high load. Driving shows the extra wear: an estimate, not BMW data.'],
+            ['Wheels and the 12 V battery.', 'Mark the set that goes on, for km per set and the bolts reminder. With the Battery page open the 12 V voltage is read: resting, starting and charging.'],
+            ['The garage.', 'A refuel is seen by itself (the tank level rising while parked) and saved with one tap. Parts and care from Settings, and every 10 000 km, keep their dates.'],
+        ].forEach((r, i) => {
+            const yy = 124 + i * 72;
+                        cv.text(String(i + 1), 70, yy + 12, 40, G.hue(t), { align: 'center', font: 'bold' });
+            K.text(cv, r[0], 108, yy, 25, '#ffffff', { bold: true });
+            K.text(cv, r[1], 108, yy + 30, 20, t.dim, { max: 1440 });
+        });
+        cv.text('The odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. It only reads.', 48, 500, 19, t.dim);
+    }
+
     function draw(cv, t, name) {
         const now = Date.now(), s = src();
         if (name === 'My items') drawIntervals(cv, t, s, now);
         else if (name === 'Wheels') drawWheels(cv, t, s, now);
         else if (name === 'Battery') drawBattery(cv, t, s, now);
-        else GarageView.draw(cv, t, viewOf('Garage'), garageState(s, now));
+        else if (name === 'Garage') GarageView.draw(cv, t, viewOf('Garage'), garageState(s, now));
+        else help(cv, t);
         viewSwitch(cv, t, name);
     }
 

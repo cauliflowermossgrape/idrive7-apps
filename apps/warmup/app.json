@@ -8,7 +8,7 @@
       "description": "根据机油和冷却液温度估算剩余暖机时间，提示何时可提高负荷，并提供安全转速上限、涡轮冷却倒计时和冷启动计数。支持汇总并比较每次行程，以及对比调整前后的数据。"
     }
   },
-  "version": "1.13.0",
+  "version": "1.13.1",
   "vendor": "custom",
   "loggingId": "OA9A",
   "iconGlyph": "temp",
@@ -117,6 +117,7 @@
     {"key": "warmGearbox", "label": "Gearbox oil is warm at", "type": "number", "unit": "°C", "unitBy": "tempUnit", "units": {"f": {"unit": "°F", "mul": 1.8, "add": 32}}, "default": 60, "steps": [40, 50, 60, 70, 80], "group": "Your car"},
     {"key": "cooldown", "label": "Turbo cool-down after hard driving", "type": "bool", "default": true, "group": "Your car"},
     {"key": "tempUnit", "label": "Temperature unit", "type": "choice", "default": "c", "options": [["c", "Celsius"], ["f", "Fahrenheit"]], "group": "Your car"},
+    {"key": "trendPage", "label": "Temperature trend page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "coldPage", "label": "Cold starts page", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "compareViews", "label": "Compare drives, before and after a change", "type": "bool", "default": false, "group": "More pages and data"},
     {"key": "compareWith", "label": "Compare a drive with", "type": "choice", "default": "prev", "options": [["prev", "The drive before"], ["avg10", "The average of the 10 before it"]], "when": {"compareViews": true}, "group": "More pages and data"},

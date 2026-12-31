@@ -403,7 +403,7 @@ const checks = [
         assert(t.includes('12.65'), 'the voltage from OBD 42: ' + t.join(' | '));
         assert.strictEqual(state(dir).v12Pick, SPEC.config.battery.v12.findIndex((c) => c.ecu === 18 && c.obd === '42'), 'the source kept');
         assert(!t.includes('Current') && !t.includes('Power'), 'no current from this engine unit: no row for it');
-        ['48', '~43 / 90 Ah', '90 Ah  (orig. 80)', '50  52  49  47  51 %', '92 %', 'Health (SOH)', 'Low - use a battery charger']
+        ['48', '~43 / 90 Ah', '90 Ah  (orig. 80)', '50  52  49  47  51 %', '92 %', 'Health (SOH)', 'Low - use a battery charger', 'resting', '-2']
             .forEach((x) => assert(t.includes(x), x + ' in ' + t.join(' | ')));
         // the temperature and the alternator this engine unit does not give: the engine and the voltage's source in their place
         assert(!t.includes('Temperature') && !t.includes('Alternator') && t.includes('Outside') && t.includes('Engine') && t.includes('Voltage from')
@@ -506,7 +506,7 @@ const checks = [
         assert.deepStrictEqual([s.hybrid, s.bev, s.lastSoc, s.cap], [true, true, 86.86, 74.2], JSON.stringify(s));
         assert.strictEqual(b.reader.raws['7:DDBC'].why, 'out of range', 'DDBC\'s zero is not a charge');
         const t = await b.draw();
-        ['87 %', 'down to 0 %', '62.3 / 74.2 kWh'].forEach((x) => assert(t.includes(x), x + ' in ' + t.join(' | ')));
+        ['87 %  ·  291 - 357 km', 'down to 0 %', '62.3 / 74.2 kWh'].forEach((x) => assert(t.includes(x), x + ' in ' + t.join(' | ')));
         assert(!t.some((x) => /HYBRID|ENGINE|engine/i.test(x)), 'nothing about an engine: ' + t.join(' | '));
         // before any driving is learned: 74.21 kWh at 19.5 kWh / 100 km (10 °C: no outside temperature) x 86.86 %
         const big = b.texts.find((x) => x.x === 250 && /^\d+$/.test(x.str));

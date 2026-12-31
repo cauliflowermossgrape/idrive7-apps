@@ -1106,7 +1106,7 @@ mgu.run({
             G.dial(cv, t, 250, 236 + ex / 3, 170, { label: bev ? 'Real range' : 'Real electric range', value: has ? d.soc : null, min: 0, max: 100, ready: bev || !has ? null : e.res,
                 text: hold ? 'Hybrid' : has ? String(Math.round(D(e.mid))) : '--', unit: hold ? '' : U,
                 color: !has ? 'dim' : d.soc < 10 ? 'crit' : d.soc < 25 ? 'warn' : GO });
-            K.text(cv, (has ? G.fmt(d.soc, 0) : '--') + ' %', 250, 420 + ex * 0.6, 38, d.stale ? t.warn : t.text, { align: 'center', bold: true });
+            K.text(cv, (has ? G.fmt(d.soc, 0) : '--') + ' %' + (has && !hold ? '  ·  ' + Math.round(D(e.lo)) + ' - ' + Math.round(D(e.hi)) + ' ' + U : ''), 250, 420 + ex * 0.6, 32, d.stale ? t.warn : t.text, { align: 'center', bold: true });
             // what to know about it: low battery / engine on, else a missing or old charge reading, else where the range ends
             const eu = d.engine ? model.enginePctPerKm(d.speed) : null;
             let l1, l2 = '', lc = t.dim;
@@ -1128,7 +1128,7 @@ mgu.run({
 
             /* the battery's power now: regen to the left, use to the right (live.js) */
             lv.drawPowerBar(cv, t, 524, 52, 1028);
-            const y0 = 208 + Math.round(ex / 3), th = 304 + ex - Math.round(ex / 3), step = 52 + ex / 9;
+            const y0 = 208 + Math.round(ex / 3), th = 304 + ex - Math.round(ex / 3), step = 47 + ex / 9;
 
             /* this drive, from the battery's own power readings (live.js) */
             const tp = lv.trip(), clim = Math.min(tp.climate || 0, tp.out), used = tp.out > 0.005, kwh = (v) => G.fmt(v, v >= 10 ? 1 : 2) + ' kWh';
@@ -1136,19 +1136,21 @@ mgu.run({
             G.button(cv, t, 1028 - 16 - 120, y0 + 12, 120, 40, 'Reset', () => { lv.action('battery'); return render(); }, { key: 'trip', confirm: true });
             // climate control + on-board electrics: costs range by the hour (off: the on-board draw only)
             const costKm = e.climate === null || e.climate === undefined ? e.auxKm : e.climateKm;
-            [['Used', kwh(tp.out)], ['Regen', kwh(tp.regen), GO],
-                [e.climate === false ? 'Climate off' : e.climate ? 'Climate on' + (d.ac ? ' (A/C)' : '') : 'Climate & on-board', used ? Math.round(clim / tp.out * 100) + ' %' : '--', e.climate !== false && e.auxKw >= 1.5 ? t.warn : null],
-                ['Climate costs', has && G.isNum(costKm) && costKm >= 0.5 ? '-' + Math.round(D(costKm)) + ' ' + U : G.fmt(e.auxKw, 1) + ' kW'],
-            ].forEach((f, i) => G.fact(cv, t, 524, y0 + 100 + i * step, 480, f[0], f[1], f[2]));
+            const cost = G.fmt(e.auxKw, 1) + ' kW' + (e.auxLearned ? '' : ' (' + translate('typical') + ')') + (has && G.isNum(costKm) && costKm >= 0.5 ? '  ·  -' + Math.round(D(costKm)) + ' ' + U : '')
+                + (has && G.isNum(e.comfortKm) && e.comfortKm >= 0.5 ? '  ·  ' + translate('Seats') + ' -' + Math.round(D(e.comfortKm)) + ' ' + U : '');
+            const row5 = (x, rows) => rows.forEach((f, i) => G.fact(cv, t, x, y0 + 92 + i * step, 480, f[0], f[1], f[2]));
+            row5(524, [['Used', kwh(tp.out)], ['Regen', kwh(tp.regen), GO], ['Total', kwh(tp.out - tp.regen)],
+                ['Driving / climate', used ? Math.round(100 - clim / tp.out * 100) + ' / ' + Math.round(clim / tp.out * 100) + ' %' : '--'],
+                [e.climate === false ? 'Climate off' : e.climate ? 'Climate on' + (d.ac ? ' (A/C)' : '') : 'Climate & on-board', cost, e.climate !== false && e.auxKw >= 1.5 ? t.warn : null]]);
 
             /* the battery: what is in it, the last charge, the 12 V battery (13.5-14.8 V while the DC/DC or alternator charges it) */
             const holds = holdsKwh(d), inNow = inBatteryKwh(d), c = d.charge, v = d.v12;
             G.panel(cv, t, 1048, y0, 528, 304, 'Battery');
-            [['In battery', (G.isNum(inNow) ? G.fmt(inNow, 1) : '--') + ' / ' + G.fmt(holds, 1) + ' kWh'],
+            row5(1072, [['In battery', (G.isNum(inNow) ? G.fmt(inNow, 1) : '--') + ' / ' + G.fmt(holds, 1) + ' kWh'],
                 ['Full', Math.round(D(e.full)) + ' ' + U],
-                [c && c.open ? 'Charging' : 'Last charge', c ? '+' + (c.to - c.from).toFixed(0) + ' %  ·  ' + (c.open ? 'now' : ago(Date.now() - c.toT)) : 'none yet', c ? GO : t.dim],
-                ['12 V', G.isNum(v) ? v.toFixed(2) + ' V' : '--', !G.isNum(v) ? null : v < 11.8 ? t.crit : v < 12.2 || v > 15.2 ? t.warn : null],
-            ].forEach((f, i) => G.fact(cv, t, 1072, y0 + 100 + i * step, 480, f[0], f[1], f[2]));
+                [c && c.open ? 'Charging' : 'Last charge', c ? '+' + (c.to - c.from).toFixed(0) + ' %  ·  +' + Math.round(D(kmOf(c.to - c.from))) + ' ' + U : 'none yet', c ? GO : t.dim],
+                ['Charge from - to', c ? Math.round(c.from) + ' - ' + Math.round(c.to) + ' %  ·  ' + (c.open ? 'now' : ago(Date.now() - c.toT)) : '--'],
+                ['12 V', G.isNum(v) ? v.toFixed(2) + ' V' : '--', !G.isNum(v) ? null : v < 11.8 ? t.crit : v < 12.2 || v > 15.2 ? t.warn : null]]);
         }
 
         /**
@@ -1200,7 +1202,7 @@ mgu.run({
             G.dial(cv, t, x + w / 2, y + 206 + ex / 3, 142, { value: soh, unit: '%', min: 0, max: 100, color: G.hue(t), zones: [{ from: 0, to: 70, color: 'crit' }, { from: 70, to: 80, color: 'warn' }],
                 sub: G.isNum(soh) ? 'of new' : diagHint('not read yet') });
             // (a cold or hot battery gives less range and charges slower)
-            [['Holds', kw(cap)], ['In the battery now', kw(now)], ['Temperature', G.isNum(bt) ? Math.round(T(bt)) + (F() ? '°F' : '°C') : '--', G.isNum(bt) && (bt < 5 || bt > 45) ? t.warn : null]]
+            [['Holds / new', G.isNum(cap) ? G.fmt(cap, 1) + ' / ' + kw(kwh) : kw(cap)], ['In the battery now', kw(now)], ['Temperature', G.isNum(bt) ? Math.round(T(bt)) + (F() ? '°F' : '°C') : '--', G.isNum(bt) && (bt < 5 || bt > 45) ? t.warn : null]]
                 .forEach((f, i) => G.fact(cv, t, x + 24, y + 352 + ex / 2 + i * (44 + ex / 8), w - 48, f[0], f[1], f[2]));
         }
 

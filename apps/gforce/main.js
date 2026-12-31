@@ -34,7 +34,7 @@ const MPH = 1.609344;
 const SECT = 48;
 const GO = '#2fd27a';
 const G0 = 9.80665;
-const PAGES = { live: 'G-force', records: 'Records', rec: 'Recordings' };
+const PAGES = { live: 'G-force', records: 'Records', last: 'Last minute', rec: 'Recordings', help: 'How it works' };
 const RATES = [0.25, 1, 4];
 
 /** The driving mode (FES actualValueModeDrivingExperience, a name or a wire number, as Redline reads it). */
@@ -166,8 +166,9 @@ mgu.run({
 
         /* ---------- drawing ---------- */
         let page = 'live';
-        // Recordings: only while the last minute is kept (Settings)
-        const pages = () => Object.keys(PAGES).filter((k) => k !== 'rec' || !!settings.get('bbRecord'));
+        // Last minute: while it is kept (Settings); Recordings: then, and as long as there are saved ones
+        const SHOWN = { last: () => !!settings.get('bbRecord'), rec: () => !!settings.get('bbRecord') || (!!bb.rec && bb.rec.list().length > 0), help: () => settings.get('helpPage') === true };
+        const pages = () => Object.keys(PAGES).filter((k) => !SHOWN[k] || SHOWN[k]());
         const mph = () => settings.get('speedUnit') === 'mph';
         const V = (k) => (mph() ? k / MPH : k);
 
@@ -220,12 +221,12 @@ mgu.run({
             [['Accelerating', has ? Math.max(0, hg) : null, S.peak.acc, R.acc], ['Braking', has ? Math.max(0, -hg) : null, S.peak.brk, R.brk],
                 ['Left', has ? Math.max(0, hl) : null, S.peak.left, R.left], ['Right', has ? Math.max(0, -hl) : null, S.peak.right, R.right]].forEach(([name, v, pk, best], i) => {
                 const now = pk > 0.05 && best && Math.abs(best.v - pk) < 1e-3;
-                G.meter(cv, t, 688, y0 + i * h, 888, h, { name, sub: now ? 'New record' : best ? K.fill('Record {n}', { n: best.v.toFixed(2) }) : '', subColor: now ? GO : null, value: v, unit: 'g', decimals: 2, min: 0, max, peak: pk > 0.02 ? pk : null, last: i === 3 && !more, barX: 960, barW: 440 });
+                G.meter(cv, t, 688, y0 + i * h, 888, h, { name, sub: K.fill('Most {n}', { n: pk.toFixed(2) }) + '  ' + (now ? K.pieces('New record') : best ? K.fill('Record {n}', { n: best.v.toFixed(2) }) : ''), subColor: now ? GO : null, value: v, unit: 'g', decimals: 2, min: 0, max, peak: pk > 0.02 ? pk : null, last: i === 3 && !more, barX: 960, barW: 440 });
             });
             if (more) {
                 const d = car.data(), mins = Math.floor((Date.now() - S.start) / 60000);
-                [['Speed', speedText(G.hold('speed', d.speed, gms) || 0)], ['Top', speedText(S.vmax)], ['Most revs', Math.round(S.rpmMax) + ' rpm'], ['Over 0.5 g', S.over05.toFixed(0) + ' s'], ['Time', mins + ' ' + translate('min')]].forEach(([n, v], i) => {
-                    const x = 712 + i * 172;
+                [['Speed', speedText(G.hold('speed', d.speed, gms) || 0)], ['Engine', G.fmt(d.rpm, 0) + ' rpm'], ['Top', speedText(S.vmax)], ['Most revs', Math.round(S.rpmMax) + ' rpm'], ['Over 0.5 g', S.over05.toFixed(0) + ' s'], ['Time', mins + ' ' + translate('min')]].forEach(([n, v], i) => {
+                    const x = 712 + i * 146;
                     K.text(cv, n, x, 478 + ex, 21, t.dim); cv.text(v, x, 506 + ex, 26, t.text, { font: 'bold' });
                 });
             }
@@ -286,6 +287,10 @@ mgu.run({
             if (cache.size > 6) cache.delete(cache.keys().next().value);
             return d;
         }
+        function liveRows(now) {
+            if (bbDemo()) { const out = []; for (let ms = now - 60000; ms <= now; ms += 200) out.push(demoAt(ms)); return out; }
+            return bb.rec.ring.map((r) => ({ t: r[0], rpm: r[1], speed: r[2], gLong: r[3], gLat: r[4], torque: r[5] }));
+        }
         /* Replay: the chosen recording played back, slower or faster. pos = seconds from the moment it was saved for. */
         const rp = { key: null, pos: 0, x0: 0, x1: 0, playing: false, rate: 0.25, last: 0 };
         // the time played so far is counted at the speed it played at, before a press changes anything
@@ -326,6 +331,12 @@ mgu.run({
             choose(l);
             BB.draw(cv, t, { list: l, sel, replay: replayState(l, now), mph: mph(), busy: bbDemo() ? null : bb.rec.busy(), settings, pick, save: mark });
         }
+        function drawLast(cv, t) {
+            const now = Date.now(), demo = bbDemo(), v = demo ? Object.assign(demoAt(now), { mode: 'comfort' }) : bb.v;
+            BB.live(cv, t, { v, rows: liveRows(now), mph: mph(), on: !!settings.get('bbRecord'), busy: demo ? null : bb.rec.busy(), settings, now,
+                kw: demo ? v.torque * v.rpm / 9549 : bbSt.kw, peakKw: demo ? 250 : bbSt.peakKw, powerStable: demo || !!bbSt.powerStable,
+                save: () => { page = 'rec'; actionLabel(); return mark(); } });
+        }
         /** Save last 60 s: a recording already being taken goes on and is the one that gets saved. */
         function mark() {
             if (bbDemo()) { demoList.unshift(demoEntry('mark', Date.now() - 15000)); pin = keyOf(demoList[0]); }
@@ -348,14 +359,14 @@ mgu.run({
         async function render() {
             const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
             if (pages().indexOf(page) < 0) page = 'live';
-            ({ live: drawLive, records: drawRecords, rec: drawRecordings })[page](cv, t);
+            ({ live: drawLive, records: drawRecords, rec: drawRecordings, last: drawLast, help: (c, th) => BB.help(c, th, { settings }) })[page](cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);
         }
 
         let clearArmed = null;
         // the bar's action button does each page's one job
-        const actionLabel = () => ui.text('BTN_ACTION', page === 'records' ? (clearArmed ? 'Yes, clear' : 'Delete all') : page === 'rec' ? 'Next recording' : 'Reset max');
+        const actionLabel = () => ui.text('BTN_ACTION', page === 'records' ? (clearArmed ? 'Yes, clear' : 'Delete all') : page === 'rec' ? 'Next recording' : page === 'last' ? 'Save last 60 s' : page === 'help' ? 'Back to G-force' : 'Reset max');
         const go = (i) => { const p = pages(); page = p[(i + p.length) % p.length]; if (page !== 'rec') rp.playing = false; actionLabel(); return render(); };
         const at = () => pages().indexOf(page);
         ui.onClick('BTN_PAGE', () => go(at() + 1));
@@ -364,6 +375,8 @@ mgu.run({
         // Reset max (G-force) / Delete all, pressed twice (Records) / Next recording: on the page, or the bar's button
         function act() {
             if (page === 'live') { newSession(); return render(); }
+            if (page === 'last') { go(pages().indexOf('rec')); return mark(); }
+            if (page === 'help') return go(0);
             if (page === 'rec') { const l = bbList(); choose(l); return pick(l.length ? (sel + 1) % l.length : 0); }
             if (!clearArmed) { clearArmed = setTimeout(() => { clearArmed = null; actionLabel(); }, 5000); return actionLabel(); }
             clearTimeout(clearArmed); clearArmed = null;
@@ -374,7 +387,7 @@ mgu.run({
         }
         ui.onClick('BTN_ACTION', act);
         ctx.hideButton('BTN_ACTION');
-        // 30 times a second with the GPU renderer; 10 fps in software (PNG frames)
+        // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         /** Settings > Results as QR: the all-time records and this session as plain text a phone camera reads (kit/qrlog.js). */
         function resultsText() {
             const qrDate = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
@@ -398,7 +411,7 @@ mgu.run({
                     help: ['Point the phone camera at the code:', 'it reads as plain text, no app needed.', 'Several pages: one photo each.'] }),
             });
         }
-        ctx.loop('MAIN', 10, render, { maxFps: 30 });
+        ctx.loop('MAIN', 10, render);
         render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },
 });

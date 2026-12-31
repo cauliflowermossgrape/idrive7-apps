@@ -244,7 +244,15 @@ const FULL = {
             LOOK.glow(cv, tx, ty, 46, c, 0.55);
             cv.circle(tx, ty, 8, LOOK.WHITE);
         }
+        if (isNum(s.peak) && (v === null || s.peak > v)) { const p = A(share(s, s.peak)); cv.arc(cx, cy, r - th - 5, r + 3, p - 0.9, p + 0.9, t.hang || LOOK.RED); }
         const div = s.sc.div || 1, d = s.sc.div ? 0 : s.sc.max - s.sc.min < 5 ? 1 : 0, e = (r - th / 2) * 0.7071;
+        // the scale's numbers round the dial, inside the arc
+        const st = G.niceStep(s.sc.max - s.sc.min, 8);
+        if (r > 110) for (let q = Math.ceil(s.sc.min / st - 1e-9) * st; q <= s.sc.max + 1e-9; q += st) {
+            const k = A(share(s, q)) * Math.PI / 180, sn = Math.sin(k), cs = -Math.cos(k);
+            cv.line(cx + sn * (r - th - 4), cy + cs * (r - th - 4), cx + sn * (r - th - 12), cy + cs * (r - th - 12), 2, LOOK.white(0.35));
+            if (q > s.sc.min + st * 0.3 && q < s.sc.max - st * 0.3) LOOK.text(cv, (q / div).toFixed(st / div % 1 ? 1 : 0), cx + sn * (r - th - 28), cy + cs * (r - th - 28) + 7, 19, LOOK.DIM, { lit: true, align: 'center' });
+        }
         LOOK.text(cv, (s.sc.min / div).toFixed(d), cx - e - 2, cy + e + 32, 22, LOOK.DIM, { lit: true, align: 'center' });
         LOOK.text(cv, (s.sc.max / div).toFixed(d), cx + e + 2, cy + e + 32, 22, LOOK.DIM, { lit: true, align: 'center' });
         figure(cv, isNum(s.n) ? Object.assign({}, s, { u: '' }) : s, cx, cy + r * 0.17, r * 1.4, r * 0.56, 'center');
@@ -264,6 +272,7 @@ const FULL = {
             LOOK.glow(cv, e, y + h / 2, 48, c, 0.55);
             cv.roundRect(e - 2, y - 5, 5, h + 10, 2, LOOK.WHITE);
         }
+        if (isNum(s.peak) && (v === null || s.peak > v)) cv.fillRect(x + share(s, s.peak) * w - 1.5, y - 4, 3, h + 8, t.hang || LOOK.RED);
         const step = G.niceStep(s.sc.max - s.sc.min, 8), div = s.sc.div || 1, d = s.sc.div ? 0 : step % 1 ? 1 : 0;
         for (let q = Math.ceil(s.sc.min / step - 1e-9) * step; q <= s.sc.max + 1e-9; q += step) {
             LOOK.text(cv, (q / div).toFixed(d), x + share(s, q) * w, y + h + 32, 22, LOOK.DIM, { lit: true, align: q <= s.sc.min ? 'left' : q >= s.sc.max - step * 0.2 ? 'right' : 'center' });
@@ -280,17 +289,18 @@ const FULL = {
     num(cv, t, G, s, b) {
         LOOK.tile(cv, b.x, b.y, b.w, b.h);
         const x = b.x + SIDE, w = b.w - 2 * SIDE, h = (s.hist || []).filter(isNum), trace = h.length > 2 && b.h > 150 && isNum(s.n), size = Math.min(104, b.h * 0.44);
-        name(cv, s, b, x, b.y + 42);
+        name(cv, s, b, x, b.y + 42, trace ? { max: w - 100 } : null);
         figure(cv, s, x, b.y + 58 + size * 0.86, w, size);
         if (!trace) return;
+        LOOK.text(cv, 'last 5 min', b.x + b.w - 12, b.y + 40, 18, LOOK.DIM, { align: 'right' });
         // the last 5 minutes as a line, their lowest and highest at its end
         const lo = Math.min.apply(null, h), hi = Math.max.apply(null, h), top = b.y + 58 + size + 14, room = b.y + b.h - 16 - top, th = Math.min(110, room);
         if (th < 18) return;
-        const y = top + (room - th) / 2, tw = w - 90, f = (v) => y + th - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * th;
+        const y = top + (room - th) / 2, tw = w - 110, f = (v) => y + th - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * th;
         cv.polyline(h.map((v, k) => [x + k / (h.length - 1) * tw, f(v)]), 2.5, LOOK.white(0.5));
         LOOK.glow(cv, x + tw, f(h[h.length - 1]), 18, LOOK.C.line, 0.6); cv.circle(x + tw, f(h[h.length - 1]), 4, LOOK.WHITE);
-        LOOK.text(cv, numText({ n: hi, d: s.d }), b.x + b.w - 12, y + 12, 20, LOOK.DIM, { lit: true, align: 'right' });
-        if (hi > lo && th > 34) LOOK.text(cv, numText({ n: lo, d: s.d }), b.x + b.w - 12, y + th + 2, 20, LOOK.DIM, { lit: true, align: 'right' });
+        LOOK.text(cv, LOOK.pieces('max') + ' ' + numText({ n: hi, d: s.d }), b.x + b.w - 12, y + 12, 20, LOOK.DIM, { lit: true, align: 'right' });
+        if (hi > lo && th > 34) LOOK.text(cv, LOOK.pieces('min') + ' ' + numText({ n: lo, d: s.d }), b.x + b.w - 12, y + th + 2, 20, LOOK.DIM, { lit: true, align: 'right' });
     },
 };
 

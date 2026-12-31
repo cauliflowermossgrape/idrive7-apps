@@ -716,11 +716,9 @@ mgu.run({
             now = Date.now(); const needBoost = boostFromDme(), needB2 = boost2Wanted();
             // oil temperature from the engine unit while the car's own signal has none (a 330e sends none)
             const needOil = (dme.oil || []).length > 0 && now - oilCarT > 15000;
-            // a value set to Hide is not asked for at all, nor are the Fuel & ignition page's without that page
-            const page = settings.get('fuelPage') === true;
-            const want = (k) => settings.get(SHOW[k]) !== 'off' && (page || k === 'iat' || k === 'egs') && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
+            // a value set to Hide is not asked for at all; the rest also behind another app, so the graphs have no gaps
+            const want = (k) => settings.get(SHOW[k]) !== 'off' && (k === 'misfire' ? !!dme.misfire : (dme[PAIR[k] ? PAIR[k][0] : k] || []).length > 0);
             const onFuelPage = now - fuelSeen < 1500, onThermal = now - thermalSeen < 1500;
-            const open = !ui.isVisible || ui.isVisible('MAIN');
             // transfer case: only on the Chassis page with the xDrive card shown, and only while the car's own split is missing
             const onChassis = now - chassisSeen < 1500 && xcfg.front.length > 0 && settings.get('xdrive') !== 'off'
                 && !(G.isNum(live.splitRear) && now - splitAt < SPLIT_STALE);
@@ -739,7 +737,7 @@ mgu.run({
             pollFuel.n = (pollFuel.n || 0) + 1;
             const misNow = want('misfire') && (fast ? (onFuelPage && pollFuel.n % 4 === 0) : slowRound);
             try {
-                if (link.available && open && (fast || engineRuns || carState >= 7)) {
+                if (link.available && (fast || engineRuns || carState >= 7)) {
                     const keys = (fast || (slowRound ? FUEL.filter(want).concat(engineKeys, needOil ? ['oil'] : [], want('egs') ? ['egs'] : []) : []))
                         .concat(misNow ? ['misfire'] : []);
                     if (tpmsStep) keys.push('tpms');
@@ -1005,7 +1003,7 @@ mgu.run({
             });
         }
 
-        /** A row per temperature: its scale with the parts to look out for tinted, how it stands and the highest of the last 5 minutes. */
+        /** A row per temperature: its scale with the parts to look out for tinted, how it stands, its last 5 minutes with their lowest and highest. */
         function drawThermal(cv, t, d) {
             thermalSeen = Date.now();
             kickFuel();
@@ -1015,7 +1013,7 @@ mgu.run({
                 ['coolant', 'Coolant', 30, 130, 60, 80, null, 112],
                 ['oil', 'Engine oil', 30, 150, 70, 80, null, oilWarn],
                 shown('gearbox') && ['gearbox', 'Gearbox oil', 20, 140, 50, 60, 120, null],
-                shown('egs') && (!shown('gearbox') || settings.get('showEgs') === 'on') && ['egs', 'Gearbox (EGS)', 20, 140, 50, 60, 120, null],
+                shown('egs') && ['egs', 'Gearbox (EGS)', 20, 140, 50, 60, 120, null],
                 shown('iat') && ['iat', 'Intake air', 0, 90, null, null, 50, 65],
                 ['ambient', 'Outside', -20, 50, 3, null, null, null],
             ].filter(Boolean);
@@ -1029,8 +1027,13 @@ mgu.run({
                 const st = !has ? null : crit !== null && v >= crit ? ['Too hot', 'crit'] : warn !== null && v >= warn ? ['Hot', 'warn']
                     : k === 'ambient' ? (v <= 3 ? ['Ice possible', 'cold'] : ['', 'dim']) : cold === null ? ['Normal', 'dim'] : v < cold ? ['Cold', 'cold'] : v < warm ? ['Warming up', 'dim'] : ['Warm', GO];
                 G.meter(cv, t, 24, G.TOP + i * h, 1552, h, { name, sub: st ? st[0] : usingDemo() ? 'no data' : k === 'iat' || (k === 'egs' && !G.isNum(live.egs)) ? fuelWhy(k) : why(k), subColor: st ? st[1] : 'dim',
-                    value: T(v), unit: tU(), min: T(lo), max: T(hi), zones, ramp: 'hot', limit: T(crit !== null ? crit : warn !== null ? warn : hi), peak: settings.get('peaks') && top > v ? T(top) : null, last: i === rows.length - 1 });
+                    value: T(v), unit: tU(), min: T(lo), max: T(hi), zones, ramp: 'hot', limit: T(crit !== null ? crit : warn !== null ? warn : hi), peak: settings.get('peaks') && top > v ? T(top) : null, last: i === rows.length - 1, barX: 420, barW: 560 });
+                const past = hist[k].map(T), seen = past.filter(G.isNum), y = G.TOP + i * h, gx = 1010, gw = 210;
+                if (seen.length < 2) return;
+                G.spark(cv, t, gx, y + 14, gw, h - 28, past, st && t[st[1]] && st[1] !== 'dim' ? t[st[1]] : G.hue(t));
+                [['max', Math.max.apply(null, seen)], ['min', Math.min.apply(null, seen)]].forEach(([n, x], j) => cv.text(n + ' ' + G.fmt(x, 0), gx + gw + 18, y + h / 2 - 6 + j * 26, 20, t.dim));
             });
+            cv.text('last 5 min', 1115, G.TOP + 6, 17, t.dim, { align: 'center' });
         }
 
         /** Misfires this driving cycle, or since Reset: the total big, each cylinder below (from OBD service 06). */

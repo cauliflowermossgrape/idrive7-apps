@@ -4219,3 +4219,124 @@ This gearbox is not on the checked list	此變速箱不在已驗證清單中
 Its control unit: {n}	控制單元：{n}
 To read it anyway: Settings, Other gearboxes, Try any	仍要讀取：設定，其他變速箱，嘗試任意
 Running	運轉中
+Car picture	車輛畫面
+Cabin	座艙
+Whole car, turned with a finger	整車，可用手指轉動
+{n} faulty	{n} 個故障
+One colour on all lights	所有燈光同一顏色
+Same as always: the Colour tab's colour	與平時相同：顏色頁的顏色
+Same theme in all apps	所有應用程式使用相同主題
+Flat road	平路
+Next view	下一檢視
+compared with {n}	與 {n} 比較
+nothing changed since {n}	自 {n} 以來無變化
+{n} info	{n} 筆資訊
+Together	合計
+Relearn	重新學習
+Readings	讀數
+{n} readings	{n} 筆讀數
+Every check passes	所有檢查均通過
+It never asks for a pull,	它從不要求全力加速，
+only says whether the engine is ready	只提示引擎是否就緒
+What your pulls say	加速紀錄說明
+Learning: {n} of {m} pulls with the checks kept	學習中：{n}/{m} 次加速已儲存檢查
+{n} of {m} pulls went wrong ({p}), otherwise {q}	{m} 次加速中 {n} 次異常（{p}），其他情況 {q}
+Before E{n}	之前 E{n}
+after E{n}	之後 E{n}
+In use	使用中
+Use	使用
+Read the engine unit through full-throttle pulls	全油門加速時讀取引擎控制單元
+Reading page (where the value comes from, finding it in bootmod3)	讀數頁（數值來源、在 bootmod3 中尋找）
+Close the app while flashing the DME	刷寫 DME 時請關閉本應用程式
+from Settings until learned	學習完成前使用設定值
+Pull Guard is off (Settings)	Pull Guard 已關閉（設定）
+GPS: a station you used before	GPS：以前用過的加油站
+GPS: a new place, pick the brand once	GPS：新地點，請選擇一次品牌
+No GPS fix at this fill-up: pick the station	本次加油無 GPS 定位：請選擇加油站
+No reading from before this fill-up	本次加油前無讀數
+Timing: ignition against your other pulls at a similar E%	點火角：與相近 E% 的其他加速對比
+Save the last minute (Last minute and Recordings pages)	儲存最近一分鐘（最近一分鐘頁和紀錄頁）
+How it works page	運作原理頁
+Last 60 seconds	最近 60 秒
+Saving now	正在儲存
+Saving	儲存中
+Calm stretches kept once a second	平穩路段每秒儲存一次
+Braking	煞車
+Sideways	橫向
+Length	時長
+Most {n}	最大 {n}
+With standing	含停車
+Upshift	升檔
+Changes here only affect	此處的變更僅影響
+{n} shifts under load (over {m} Nm or 0.08 g). Green: your best	{n} 次負載換檔（超過 {m} Nm 或 0.08 g）。綠色：你的最佳
+Last shifts ({n})	最近換檔（{n}）
+lowest {n} g	最低 {n} g
+{n} kickdowns, {m} held the gear	{n} 次強制降檔，{m} 次保持檔位
+Gearbox {n}	變速箱 {n}
+Revs up {n}	轉速上升 {n}
+Newest: {n}	最新：{n}
+In gear {n}	入檔 {n}
+Gearbox now {n}	目前變速箱 {n}
+Limiter {n}x	斷油 {n} 次
+Peak {n}	峰值 {n}
+Cold rev	冷車轉速
+One more limiter hit to learn it: {n}	再觸及一次斷油即可學會：{n}
+Drivetrain loss {n} %	傳動損耗 {n} %
+Engine off: waiting for the start	引擎關閉：等待啟動
+Engine off: reading	引擎關閉：讀取中
+Engine running: reading	引擎運轉：讀取中
+This start is saved	本次啟動已儲存
+On My items: Next item picks it, Reset service twice marks it done (the car's items are not reset).	在「我的項目」中：「下一項」進行選擇，按兩次「重設保養」標記為完成（車輛自身項目不會重設）。
+The odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. It only reads.	車輛本來就傳送的里程、油箱、車速和引擎訊號，以及開啟電池頁時透過 UDS 讀取的 12 V 電壓。僅讀取。
+{n} % used	已用 {n} %
+, at {n} km	，{n} km 時
+White line: what counts as normal	白線：視為正常的值
+Torque: owner's manual. Set the pressures for these tyres	扭矩：見車主手冊。請設定這些輪胎的胎壓
+Change below {n} mm	低於 {n} mm 時更換
+Tread depth	胎紋深度
+By engine hours	按引擎小時
+By fuel used	按耗油量
+Temperature trend page	溫度趨勢頁
+Temperature trend	溫度趨勢
+Moving	行駛佔比
+Average	平均
+{n} km in {m} drives	{m} 次行程共 {n} km
+{n} drives before, {m} after	之前 {n} 次行程，之後 {m} 次
+It is ready for harder driving	可以更激烈地駕駛
+Keep it gentle: no full throttle, no high revs	請溫和駕駛：不要全油門，不要高轉速
+{n} l in the tank	油箱內 {n} l
+Lowest: {n}	最低：{n}
+Outside {n}	車外 {n}
+Dashed: the forecast	虛線：預測
+The first readings come in a few seconds	幾秒後顯示讀數
+Gentle below {n} rpm	低於 {n} rpm 為溫和
+Cold: oil under {n}	冷車：機油低於 {n}
+Cool-down left	剩餘冷卻時間
+Past the safe rev limit	超過安全轉速
+Temperatures page (oil and electronics, this drive)	溫度頁（油溫和電子元件，本次行程）
+Shift table page (every shift in one table)	換檔表頁（所有換檔在一張表中）
+Every counter on the Clutches page	離合器頁顯示所有計數器
+Understanding the data page	資料說明頁
+{n} not read	{n} 個未讀取
+Locked	鎖止
+Lowest (mbar)	最低（mbar）
+Average (mbar)	平均（mbar）
+Highest (mbar)	最高（mbar）
+Chip 1	晶片 1
+Chip 2	晶片 2
+{n} min recorded	已記錄 {n} 分鐘
+Converter	變矩器
+Pressure learned	已學習壓力
+Cold correction	冷車修正
+Cold learned	冷車已學習
+At start	啟動時
+Chart	圖表
+Hours	小時
+Holds / new	現容量 / 新車
+Driving / climate	行駛 / 空調
+Climate & on-board	空調及車載用電
+Climate on	空調開啟
+Climate off	空調關閉
+Charge from - to	充電起止
+A trip runs from the engine start until the engine has been off for 10 minutes.	行程從引擎啟動開始，到熄火 10 分鐘後結束。
+Currency: Settings.	貨幣：設定。

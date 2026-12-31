@@ -106,8 +106,9 @@ mgu.run({
             if (typeof pct !== 'number' || !isFinite(pct)) return { ok: false, why: 'NO SLOPE' };
             return Math.abs(pct) > limit() ? { ok: false, why: 'SLOPE' } : { ok: true };
         };
-        // air: 'show' (with each run, where "More data with each run" is on), 'sae' (and every time corrected to standard air), 'off'
-        const airMode = () => { const a = settings.get('air'); return a === 'sae' || a === 'off' ? a : settings.get('runDetails') === true ? 'show' : 'off'; };
+        // air: 'show' (saved with each run, on the page where "More data with each run" is on), 'sae' (and every time corrected to standard air), 'off'
+        const airMode = () => { const a = settings.get('air'); return a === 'sae' || a === 'off' ? a : 'show'; };
+        const airShown = () => airMode() === 'sae' || (airMode() === 'show' && settings.get('runDetails') === true);
         const saeOn = () => airMode() === 'sae';
         const isDist = (k) => !!(D[k] || (standSplits().find((x) => x.key === k) || {}).dist);
         // times corrected to a flat road (setting): each with the slope it was timed on (slope.js flatTime)
@@ -437,7 +438,7 @@ mgu.run({
             G.dial(cv, t, 250, 250 + ex / 3, 176, Object.assign({ id: 'speed', value: v, min: 0, max: vTop, decimals: 0, color: !rolling && timer.state === 'ready' ? GO : null },
                 clock ? { label: 'Time', text: secs(el), unit: 's' } : { label: 'Speed', unit: vU() }));
             if (clock) cv.text(G.fmt(v, 0) + ' ' + vU(), 250, 416 + ex * 0.5, 34, t.text, { align: 'center', font: 'bold' });
-            cv.text('Peak ' + (pk > 0 ? pk.toFixed(2) : '-.--') + ' g', 250, 474 + ex * 0.7, 26, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+            cv.text('Peak ' + (pk > 0 ? pk.toFixed(2) : '-.--') + ' g' + (G.isNum(live.rpm) ? '  ·  ' + Math.round(live.rpm) + ' rpm' : ''), 250, 474 + ex * 0.7, 26, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
 
             // --- what to do now
             if (col !== t.text) K.glow(cv, 640, 84, 190, col, 0.16);
@@ -452,7 +453,7 @@ mgu.run({
                 const ws = !rolling && clock && !feedDemo ? spin.result() : null;
                 let x = 526;
                 if (vt) x += cv.text(vt[0], x, 138, 22, vt[1], { font: 'bold' }) + 24;
-                pieces(cv, t, [].concat(G.isNum(sn) ? [['Slope', pctS(sn)]] : [], ws ? [['Wheelspin', '~' + ws.peak + ' %' + (ws.secs ? ', ' + ws.secs.toFixed(1) + ' s' : '')]] : [], airMode() !== 'off' ? airPieces(recShown ? recShown.air : airNow()) : []), x, 138, 1552 - x, 21, 'left');
+                pieces(cv, t, [].concat(G.isNum(sn) ? [['Slope', pctS(sn)]] : [], ws ? [['Wheelspin', '~' + ws.peak + ' %' + (ws.secs ? ', ' + ws.secs.toFixed(1) + ' s' : '')]] : [], airShown() ? airPieces(recShown ? recShown.air : airNow()) : []), x, 138, 1552 - x, 21, 'left');
                 if (recShown) det = { top: recShown.top, height: recShown.height, shifts: recShown.shifts || [] };
                 else if (running && tStart !== null && tStart !== undefined) {
                     const key = (rolling ? 'r' : 's') + tStart + ':' + Math.floor(now / 250);
@@ -543,13 +544,19 @@ mgu.run({
         }
 
         /* History: a run a row, its splits in columns; with "More data" what goes with it under them. */
+        let more0 = null;        // where the HMI's bar has the buttons: to the list's next page, if there is one
+        let top0 = 0;            // the first run on the list
         function drawHistory(cv, t) {
             const ex = G.pageBottom(cv) - G.BOTTOM, full = more(), sae = saeOn(), y0 = 118, h = full ? 94 : 78;
             const names = {}, order = [];
             standSplits().concat(Object.keys(D).map((k) => D[k]), rollWindows()).forEach((s) => { if (!names[s.key]) { names[s.key] = s.label; order.push(s.key); } });
-            const runs = store.runs.filter((r) => (r.unit || 'kmh') === unit()).slice(0, Math.max(1, Math.floor((512 + ex - y0) / h)));
+            const all = store.runs.filter((r) => (r.unit || 'kmh') === unit()), per = Math.max(1, Math.floor((512 + ex - y0) / h));
+            top0 = G.clamp(top0, 0, Math.max(0, all.length - per));
+            const runs = all.slice(top0, top0 + per);
+            G.pager(cv, t, 1390, 56, top0, per, all.length, (n) => { top0 = n; return render(); });
+            more0 = !cv.own && top0 + per < all.length ? () => { top0 += per; return render(); } : null;
             K.text(cv, runs.length ? 'Recent runs' : 'No runs yet', 48, 90, 28, '#ffffff', { bold: true });
-            if (modeTag() && runs.length) cv.text('Splits' + modeTag(), 1380, 88, 21, t.dim, { align: 'right' });
+            if (modeTag() && runs.length) cv.text('Splits' + modeTag(), 1040, 88, 21, t.dim, { align: 'right' });
             if (runs.length) G.button(cv, t, 1406, 56, 150, 46, clearArmed ? 'Yes, clear' : 'Clear', act, { key: 'clear', color: clearArmed ? t.crit : null, primary: !!clearArmed });
             runs.forEach((r, i) => {
                 const y = y0 + i * h, sl = r.slope || {}, cf = r.air && G.isNum(r.air.cf) ? r.air.cf : null;
@@ -567,7 +574,9 @@ mgu.run({
                 keys.forEach((k, j) => {
                     const x = 370 + j * w, asIs = (sae && cf === null) || fl(k) === null;
                     cv.text(names[k], x, y + 30, fit(cv, names[k], w - 16, 20, {}), t.dim);
-                    cv.text(secs(tm(k)) + (asIs ? ' *' : ''), x, y + 62, 32, asIs ? t.dim : t.text, { font: 'num' });
+                    const tw = cv.text(secs(tm(k)) + (asIs ? ' *' : ''), x, y + 62, 32, asIs ? t.dim : t.text, { font: 'num' });
+                    // the trap speed of a distance
+                    if (r.trap && G.isNum(r.trap[k]) && isDist(k) && k !== 'ft60' && w > 150) cv.text(Math.round(V(sae && cf !== null ? Weather.correctTrap(r.trap[k], cf) : r.trap[k])) + ' ' + vU(), x + tw + 8, y + 61, 18, t.dim);
                 });
                 if (!full) return;
                 const pcts = keys.map((k) => sl[k]).filter(G.isNum), worst = G.isNum(r.slopeAll) ? r.slopeAll : pcts.length ? Math.min.apply(null, pcts) : null;
@@ -591,7 +600,7 @@ mgu.run({
         const onRun = () => page === 'stand' || page === 'roll';
         const actionLabel = () => ui.text('BTN_ACTION', onRun() ? 'Reset run' : clearArmed ? 'Yes, clear' : 'Reset best');
         const go = (p) => { const l = pages(); page = l[(p + l.length) % l.length]; actionLabel(); return render(); };
-        ui.onClick('BTN_PAGE', () => go(pages().indexOf(page) + 1));
+        ui.onClick('BTN_PAGE', () => { if (page === 'history' && more0) return more0(); top0 = 0; return go(pages().indexOf(page) + 1); });
         ui.onClick('BTN_PREV', () => go(pages().indexOf(page) - 1));
         ctx.onTab((i) => pages()[i] !== page && go(i));
         // Reset run (Standing / Rolling) / Reset best, pressed twice (Best times, History): on the page, or the bar's button

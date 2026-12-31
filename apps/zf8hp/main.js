@@ -11,9 +11,9 @@ const E = require('./egs');
 const Reader = require('./reader');
 const DEMO = require('./demo');
 
-// every page; the last three are shown when switched on in Settings
-const PAGES = { live: 'Gearbox', shifts: 'Shifts', clutches: 'Clutches', temps: 'Heat history', details: 'Details', gears: 'Gears' };
-const OPTION = { temps: 'tempPage', details: 'detailPage', gears: 'gearPage' };
+// every page; those in OPTION are shown when switched on in Settings
+const PAGES = { live: 'Gearbox', graph: 'Temperatures', shifts: 'Shifts', table: 'Shift table', clutches: 'Clutches', temps: 'Heat history', details: 'Details', gears: 'Gears', help: 'Understanding the data' };
+const OPTION = { graph: 'graphPage', table: 'tablePage', help: 'helpPage', temps: 'tempPage', details: 'detailPage', gears: 'gearPage' };
 const PACKS = ['A', 'B', 'C', 'D', 'E'];
 const CLUTCH_DIDS = ['413A', '4140', '4130', '4131', '418A', '4189', '418B', '418C'];
 const DETAIL_DIDS = ['41A0', '41A1', '41B3', '41B4', '412F', '415F', '41B0', '41B1', '6081', '6090', 'DB03', 'DB04'];
@@ -47,7 +47,7 @@ mgu.run({
         const tN = (c, digits) => n(T(c), digits);
         // "-40..-20" / ">160" (°C bands from the catalog) in the picked unit
         const tRange = (s) => String(s).split('..').map((part) => part.replace(/-?\d+/, (x) => tN(Number(x)))).join(' – ');
-        let page = 'live', shift = 0, thermal = 0, detailMode = 0;
+        let page = 'live', shift = 0, thermal = 0, thermalTable = false, detailMode = 0;
         const pages = () => Object.keys(PAGES).filter((k) => !OPTION[k] || settings.get(OPTION[k]) === true);
         // px below the page where the kit runs the screen with no bar (G.pageBottom), else 0
         let ex = 0;
@@ -77,25 +77,26 @@ mgu.run({
             if (!groupHas(f, settings.get('shiftGroup'))) settings.set('shiftGroup', 'up');
         }
 
-        /** What the EGS is asked for: only what the open page shows. */
+        const SESSION = ['6000', '6005', '601D'];
+        /** What the EGS is asked for: the temperatures, so the session's graph goes on, and what the open page shows. */
         function wanted() {
             const at = pages();
             if (at.indexOf(page) < 0) page = at[0];
-            let ds = ['6000'];
-            if (page === 'live') ds = ds.concat(['DA2E', 'DA2A', 'DA34', 'DA22']);
+            let ds = [];
+            if (page === 'live' || page === 'graph') ds = ds.concat(['DA2E', 'DA2A', 'DA34', 'DA22']);
             if (page === 'clutches') ds = CLUTCH_DIDS.slice();
-            if (page === 'shifts') {
+            if (page === 'shifts' || page === 'table') {
                 ds = maps().map((x) => x.did).concat(['4133', '4134', '4136', '4137', '41B9', '41BA']);
                 if (/cold/.test(family())) ds = ds.concat([family() === 'cold2' ? '41B7' : '41B6']);
             }
             if (page === 'temps') ds = [thermalDid()];
             if (page === 'details') {
-                if (detailMode === 0) ds = DETAIL_DIDS.concat(['6005', '601D']);
+                if (detailMode === 0) ds = DETAIL_DIDS.slice();
                 if (detailMode === 2) ds = recordIds || Object.keys(cat().records).sort().slice(0, 10);
             }
             if (page === 'gears') ds = ['DA2E'];
             reader.wantFaults = page === 'details' && detailMode === 1;
-            reader.setWanted(ds);
+            reader.setWanted(SESSION.concat(ds.filter((d) => SESSION.indexOf(d) < 0)));
         }
         const go = (k) => { if (k && k !== page) { page = k; wanted(); } };
 
@@ -111,13 +112,18 @@ mgu.run({
         // the current tab tapped again reads its page again, unless the tap closed Settings
         ctx.onTab((i, closedSheet) => { const k = pages()[i]; if (k !== page) go(k); else if (!closedSheet) reader.refresh(); });
         ui.onClick('BTN_SELECT', () => {
-            if (page === 'shifts') shift = (shift + 1) % Math.max(1, maps().length);
-            if (page === 'temps') thermal = (thermal + 1) % 2;
-            if (page === 'details') detailMode = (detailMode + 1) % 3;
+            if (page === 'shifts' || page === 'table') shift = (shift + 1) % Math.max(1, maps().length);
+            if (page === 'temps') { if (thermalTable) thermal = (thermal + 1) % 2; thermalTable = !thermalTable; }
+            if (page === 'details') {
+                // the records a page at a time first, then the next view
+                const s = scroll.records;
+                if (detailMode === 2 && s.y < s.max) s.y = Math.min(s.max, s.y + 380);
+                else { detailMode = (detailMode + 1) % 3; s.y = 0; }
+            }
             wanted();
         });
         ui.onClick('BTN_ACTION', () => {
-            if (page !== 'shifts') { reader.refresh(); return; }
+            if (page !== 'shifts' && page !== 'table') { reader.refresh(); return; }
             const f = families().map((x) => x[0]);
             setFamily(f[(f.indexOf(family()) + 1) % f.length]);
         });
@@ -133,9 +139,10 @@ mgu.run({
         function freshness(ids) {
             if (demo()) return '';
             const rs = ids.map(rec), missing = rs.filter((r) => !r || (!r.ok && !r.error)).length;
+            const errors = rs.filter((r) => r && r.error).length, bad = errors ? K.fill('{n} not read', { n: errors }) : '';
             if (missing) return translate('Reading') + ' ' + (ids.length - missing) + ' / ' + ids.length;
             const old = rs.filter((r) => r && r.at).sort((a, b) => a.at - b.at)[0];
-            return !old ? 'Waiting for the gearbox' : old.cached || Date.now() - old.at > 60000 ? age(old) : '';
+            return !old ? bad || 'Waiting for the gearbox' : [bad, old.cached || Date.now() - old.at > 60000 ? age(old) : ''].filter(Boolean).join(', ');
         }
         /** A learned correction: the bar runs from the middle, left when less is needed, right when more. */
         function correction(cv, t, x, y, w, h, v, max, color) {
@@ -177,7 +184,8 @@ mgu.run({
             row(2, 'To the wheels', null, out, 7000);
             const cy = y0 + 3 * rh, slip = E.finite(eng) && E.finite(tur) ? eng - tur : null;
             K.text(cv, 'Converter', 524, cy + 44, 25, '#ffffff', { bold: true });
-            K.text(cv, lock || '--', 790, cy + 45, 28, lock === 'Locked' ? t.ok : lock ? t.text : t.dim, { bold: true });
+            const lw = K.text(cv, lock || '--', 790, cy + 45, 28, lock === 'Locked' ? t.ok : lock ? t.text : t.dim, { bold: true }), exact = E.TCC[value('DA22')];
+            if (exact && exact !== lock) K.text(cv, exact, 790 + lw + 22, cy + 45, 23, t.dim, { max: 300 });
             if (slip !== null) K.text(cv, K.fill('{n} rpm slip', { n: Math.round(slip) }), 1552, cy + 45, 25, t.dim, { align: 'right' });
             // the oil over this session, where the page has the room for it
             const hist = demo() ? DEMO.history : reader.history, h = 512 + ex - (cy + 74);
@@ -230,16 +238,19 @@ mgu.run({
                 ['Times learned', n(counterFor(sel))]];
             facts.forEach((f, i) => {
                 K.text(cv, f[0], 616 + i * 240, 130, 20, t.dim, { max: 230 });
-                K.text(cv, f[1], 616 + i * 240, 162, 28, f[1] === '--' ? t.dim : t.text, { bold: true, max: 230 });
+                K.text(cv, f[1], 616 + i * 240, 160, 28, f[1] === '--' ? t.dim : t.text, { bold: true, max: 230 });
             });
-            const x0 = 616, gy = 182, gw = 940, gh = 496 + ex - gy;
+            const x0 = 640, gy = 200, gw = 916, gh = 500 + ex - gy;
             if (!m.values.length) {
                 K.text(cv, m.error ? 'This map could not be read' : 'Reading this map', x0 + gw / 2, gy + gh / 2, 26, t.dim, { align: 'center' });
+                if (m.error) K.text(cv, m.error, x0 + gw / 2, gy + gh / 2 + 34, 21, t.dim, { align: 'center', max: gw });
                 return;
             }
             // 8 rows of 8, or 4 of 6 (24-cell maps): blue where less pressure is needed, the theme's red where more
             const cols = m.values.length === 24 ? 6 : 8, rows = Math.ceil(m.values.length / cols), cw = gw / cols, ch = gh / rows;
             const big = Math.max(50, Math.abs(z.min), Math.abs(z.max));
+            for (let i = 0; i < cols; i++) cv.text(String(i + 1), x0 + (i + 0.5) * cw, gy - 6, 17, t.dim, { align: 'center' });
+            for (let i = 0; i < rows; i++) cv.text(String(i + 1), x0 - 8, gy + (i + 0.5) * ch + 6, 17, t.dim, { align: 'right' });
             m.values.forEach((v, i) => {
                 const cx = x0 + (i % cols) * cw, cy = gy + Math.floor(i / cols) * ch;
                 if (!E.finite(v)) { cv.roundRect(cx + 2, cy + 2, cw - 4, ch - 4, 4, withAlpha('#ffffff', 0.03)); return; }
@@ -249,24 +260,76 @@ mgu.run({
             });
         }
 
+        /** Every shift of the list in one table: how often it was learned, its corrections, how old they are. */
+        function table(cv, t) {
+            const xs = maps(), fam = families(), group = settings.get('shiftGroup');
+            const seg = [['up', 'Up'], ['down', 'Down'], ['skip', 'Skip']].filter((g) => groupHas(family(), g[0]) || g[0] === group);
+            G.segment(cv, t, 44, 56, 420, 44, seg.map((g) => ({ label: g[1], on: group === g[0], key: 'group' + g[0], run: () => { if (group !== g[0]) settings.set('shiftGroup', g[0]); } })));
+            const fw = fam.length * 120;
+            G.segment(cv, t, 1556 - fw, 56, fw, 44, fam.map((f) => ({ label: f[1], on: family() === f[0], key: 'family' + f[0], run: () => setFamily(f[0]) })));
+            const top = 146, rh = Math.min(60, (506 + ex - top) / Math.max(1, xs.length));
+            const cols = [{ label: 'Shift', w: 200, font: 'bold' }].concat([['Times learned', 200], ['Lowest (mbar)', 220], ['Average (mbar)', 220], ['Highest (mbar)', 220], ['Cells', 160], ['Read', 270]].map((c) => ({ label: c[0], w: c[1], align: 'right' })));
+            if (xs.length) K.blade(cv, 24, top + shift * rh + 1, 1552, rh - 2);
+            G.table(cv, t, 48, top - 34, 1504, cols, xs.map((s) => {
+                const m = E.mapValues(records(), s, family()), z = E.summary(m.values);
+                return [shiftName(s), n(counterFor(s)), z ? signed(z.min) : '--', z ? signed(z.mean, 1) : '--', z ? signed(z.max) : '--', z ? String(z.count) : m.error || 'not read', demo() ? '' : age(m.record)];
+            }), { rowH: rh, size: Math.min(27, rh - 8), headerSize: 20, middle: true });
+            // a row opens its map
+            if (cv.own) xs.forEach((s, i) => cv.target(24, top + i * rh + 1, 1552, rh - 2, () => { shift = i; page = 'shifts'; wanted(); }, 'row' + s.did, 0, 'line'));
+            if (!xs.length) K.text(cv, 'No maps in this list', 800, 290, 25, t.dim, { align: 'center' });
+        }
+
+        /** The oil's and both chips' temperatures over the session, and the speeds with them. */
+        function graph(cv, t) {
+            const hist = demo() ? DEMO.history : reader.history, now = hist.length ? hist[hist.length - 1].t : Date.now(), span = Math.max(1, hist.length ? (now - hist[0].t) / 60000 : 1);
+            let x = 48;
+            const lines = [['Oil', 'oil', '6000', G.hue(t)], ['Chip 1', 'chip1', '6005', t.warn], ['Chip 2', 'chip2', '601D', '#b98cff']];
+            lines.forEach(([name, , did, c]) => { cv.roundRect(x, 78, 26, 5, 2, c); x += 36 + K.text(cv, translate(name) + ' ' + tN(value(did)) + ' ' + tU(), x + 36, 88, 25, t.text, { bold: true }) + 40; });
+            K.text(cv, K.fill('{n} min recorded', { n: Math.round(hist.length > 1 ? span : 0) }), 1552, 88, 22, t.dim, { align: 'right' });
+            G.chart(cv, t, 24, 104, 1552, 322 + ex, { xMin: -span, xMax: 0, xStep: Math.max(1, Math.ceil(span / 6)), xFmt: (v) => (Math.abs(v) < 0.01 ? 'now' : Math.round(v) + ' min'), yMin: T(0), yMax: T(140), yStep: fahr() ? 36 : 20, padLeft: 64,
+                series: lines.map(([, k, , c]) => ({ pts: hist.filter((p) => E.finite(p[k])).map((p) => [(p.t - now) / 60000, T(p[k])]), color: c, width: k === 'oil' ? 4 : 3 })), empty: 'The first readings come in a few seconds' });
+            const win = values('DB03');
+            [['Engine', n(value('DA34')) + ' rpm'], ['Into the gearbox', n(value('DA2A')) + ' rpm'], ['To the wheels', n(value('DA2A', 1)) + ' rpm'], ['Converter', E.TCC[value('DA22')] || '--'],
+                ['Oil level check at', win.length ? win.map((v) => tN(v)).join(' – ') + ' ' + tU() : '--']].forEach((f, i) => {
+                K.text(cv, f[0], 48 + i * 306, 460 + ex, 21, t.dim, { max: 290 }); K.text(cv, f[1], 48 + i * 306, 496 + ex, 30, t.text, { bold: true, max: 290 });
+            });
+        }
+
+        /** What the numbers mean, and which control unit they come from. */
+        function help(cv, t) {
+            K.text(cv, 'Understanding the data', 48, 94, 36, t.text, { bold: true });
+            K.text(cv, translate('Controller') + ' ' + (demo() ? '0F25D0' : reader.sgbd || translate('not identified')), 1552, 94, 23, t.dim, { align: 'right' });
+            ['A / B: brakes. C / D / E: clutches.', 'Three elements transmit each forward ratio.',
+                'Fill pressure and time: learned corrections.', 'Positive / negative offsets are both possible.',
+                'KF1 / KF2 keep separate adaptation maps.', 'Cell indices do not reveal RPM/torque limits.',
+                'Temperature tables show accumulated time.', 'Data source: BMW/ZF GSZFBCE rev. 15.000.'].forEach((s, i) => {
+                const y = 122 + i * (384 + ex) / 8, h = (384 + ex) / 8;
+                if (i) K.hair(cv, 32, y, 1536, 0.17);
+                K.text(cv, s, 48, y + h / 2 + 9, 27, t.text);
+            });
+        }
+
         function clutches(cv, t) {
             const vs = PACKS.map((p, i) => value('413A', i)), top = scaleFor(vs, 150);
             const worst = vs.reduce((a, v, i) => (E.finite(v) && (a < 0 || Math.abs(v) > Math.abs(vs[a])) ? i : a), -1);
             K.text(cv, 'What the gearbox has learned', 48, 94, 40, t.text, { bold: true });
             const note = freshness(CLUTCH_DIDS);
-            K.text(cv, note || (worst < 0 ? '' : K.fill('Largest correction: {n}', { n: PACKS[worst] })), 48, 130, 23, t.dim);
-            const heads = [['Pressure (mbar)', 760, 'center'], ['Filling time', 1290, 'right'], ['Times learned', 1552, 'right']];
-            heads.forEach((c) => K.text(cv, c[0], c[1], 130, 21, t.dim, { align: c[2] }));
+            K.text(cv, note || (worst < 0 ? '' : K.fill('Largest correction: {n}', { n: PACKS[worst] })), 48, 130, 23, t.dim, { max: 330 });
+            // with More data each pack's other counters stand beside its correction and filling time
+            const all = settings.get('moreData') === true, bw = all ? 330 : 700, vx = all ? 720 : 1090;
+            const cols = all ? [['Filling time', '4140', 850], ['Times learned', '4130', 965], ['Pressure learned', '4131', 1085], ['Cold correction', '418A', 1205], ['Cold learned', '4189', 1320], ['Cold shifts', '418B', 1435], ['At start', '418C', 1552]]
+                : [['Filling time', '4140', 1290], ['Times learned', '4130', 1552]];
+            K.text(cv, 'Pressure (mbar)', 260 + bw / 2, 130, all ? 18 : 21, t.dim, { align: 'center' });
+            cols.forEach((c) => K.text(cv, c[0], c[2], 130, all ? 18 : 21, t.dim, { align: 'right', max: all ? 112 : 240 }));
             const y0 = 146, rh = (506 + ex - y0) / PACKS.length;
             PACKS.forEach((p, i) => {
                 const y = y0 + i * rh, mid = y + rh / 2;
                 if (i) K.hair(cv, 32, y, 1536, 0.17);
                 K.text(cv, p, 56, mid + 16, 44, t.text, { bold: true });
                 K.text(cv, i < 2 ? 'Brake' : 'Clutch', 116, mid + 9, 25, t.dim);
-                correction(cv, t, 260, Math.round(mid - 14), 700, 28, vs[i], top);
-                cv.text(signed(vs[i]), 1090, mid + 17, 46, E.finite(vs[i]) ? t.text : t.dim, { align: 'right', font: 'num' });
-                K.text(cv, E.finite(value('4140', i)) ? signed(value('4140', i)) + ' ms' : '--', 1290, mid + 10, 28, t.text, { align: 'right', bold: true });
-                K.text(cv, n(value('4130', i)), 1552, mid + 10, 28, t.text, { align: 'right', bold: true });
+                correction(cv, t, 260, Math.round(mid - 14), bw, 28, vs[i], top);
+                cv.text(signed(vs[i]), vx, mid + 17, all ? 40 : 46, E.finite(vs[i]) ? t.text : t.dim, { align: 'right', font: 'num' });
+                cols.forEach((c) => { const v = value(c[1], i); K.text(cv, c[1] === '4140' ? (E.finite(v) ? signed(v) + ' ms' : '--') : c[1] === '418A' ? signed(v) : n(v), c[2], mid + 10, all ? 26 : 28, t.text, { align: 'right', bold: true }); });
             });
         }
 
@@ -274,8 +337,22 @@ mgu.run({
             const d = thermalDid(), vs = values(d), total = vs.reduce((a, b) => a + (E.finite(b) ? b : 0), 0), max = Math.max.apply(null, [1].concat(vs.filter(E.finite)));
             const top = vs.reduce((a, v, i) => (E.finite(v) && v > (vs[a] || 0) ? i : a), 0);
             K.text(cv, vs.length ? K.fill('Mostly {n}', { n: tRange(cat().ranges[top] || '') + ' ' + tU() }) : 'Waiting for the gearbox', 48, 94, 40, t.text, { bold: true });
-            K.text(cv, vs.length ? K.fill('{n} h since new', { n: Math.round(total / 3600) }) : 'Is the ignition on?', 48, 130, 23, t.dim);
+            K.text(cv, vs.length ? K.fill('{n} h since new', { n: n(total / 3600, 1) }) : 'Is the ignition on?', 48, 130, 23, t.dim);
+            const read = age(rec(d)); if (vs.length && !demo()) K.text(cv, read, 330, 130, 20, t.dim);
             G.segment(cv, t, 1176, 56, 380, 44, ['Oil', 'Electronics'].map((l, i) => ({ label: l, on: thermal === i, key: 'thermal' + i, run: () => { thermal = i; wanted(); } })));
+            G.segment(cv, t, 850, 56, 300, 44, ['Chart', 'Hours'].map((l, i) => ({ label: l, on: thermalTable === !!i, key: 'thermalView' + i, run: () => { thermalTable = !!i; } })));
+            if (thermalTable) {
+                const per = Math.ceil(cat().ranges.length / 3), rh = (512 + ex - 150) / per;
+                cat().ranges.forEach((r, i) => {
+                    const x = 24 + Math.floor(i / per) * 524, y = 150 + (i % per) * rh, mid = y + rh / 2, v = vs[i], has = E.finite(v);
+                    if (i % per) K.hair(cv, x + 16, y, 472, 0.14);
+                    cv.text(tRange(r) + ' ' + tU(), x + 24, mid + 8, 23, t.text);
+                    if (has) { const w = 120 * v / max; cv.roundRect(x + 186, mid - 7, 120, 14, 3, withAlpha('#ffffff', 0.07)); if (w > 1) cv.roundRect(x + 186, mid - 7, w, 14, 3, G.hue(t)); }
+                    cv.text(has ? n(v / 3600, 2) + ' h' : '--', x + 410, mid + 8, 24, has ? t.text : t.dim, { align: 'right', font: 'bold' });
+                    cv.text(has && total ? n(v / total * 100, 1) + ' %' : '--', x + 492, mid + 8, 20, t.dim, { align: 'right' });
+                });
+                return;
+            }
             // a column per band, the hours over it
             const x0 = 48, w = 1508, y1 = 456 + ex, h = y1 - 200, cw = w / cat().ranges.length, base = G.hue(t);
             cv.fillRect(x0, y1, w, 2, withAlpha('#ffffff', 0.25));
@@ -295,6 +372,8 @@ mgu.run({
         function faultRow(cv, t, r, y) {
             cv.text(r.code, 56, y, 30, t.text, { font: 'num' });
             K.text(cv, r.status & 0x01 ? 'Active now' : 'Stored', 330, y, 25, r.status & 0x01 ? t.warn : t.dim);
+            K.text(cv, r.status & 0x08 ? 'Confirmed' : r.status & 0x04 ? 'Pending' : '', 640, y, 25, t.text);
+            K.text(cv, translate('Status') + ' 0x' + r.status.toString(16).toUpperCase(), 1552, y, 23, t.dim, { align: 'right' });
         }
         function recordRow(cv, t, d, y) {
             const r = rec(d), meta = cat().records[d];
@@ -347,6 +426,7 @@ mgu.run({
                     K.text(cv, c[0], x, 156, 28, t.text, { bold: true, max: 484 });
                     c[1].forEach((r, j) => G.fact(cv, t, x, 156 + 34 + (j + 0.5) * rh, 484, r[0], /^--( |$)/.test(r[1]) ? '--' : r[1]));
                 });
+                K.text(cv, translate('Controller') + ' ' + (demo() ? '0F25D0' : reader.sgbd || translate('not identified')), 1552, 500 + ex, 20, t.dim, { align: 'right' });
                 if (rpm.length) K.text(cv, K.fill('Oil level check: engine at {n} rpm', { n: rpm.join(' – ') }), 48, 500 + ex, 20, t.dim);
             } else if (detailMode === 1) {
                 // a read asked for or under way: Read again waits for it; when the list was last read, left of it
@@ -402,7 +482,7 @@ mgu.run({
             });
         }
 
-        const draw = { live, shifts, clutches, temps: temperatures, details, gears };
+        const draw = { live, graph, shifts, table, clutches, temps: temperatures, details, gears, help };
         ctx.loop('MAIN', 5, () => {
             const t = ctx.theme(), cv = G.page(ctx.canvas(1600, 520), t), list = pages();
             if (list.indexOf(page) < 0) wanted();
