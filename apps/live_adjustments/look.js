@@ -98,10 +98,8 @@ function drive(cv, view, front, rear) {
     cv.roundRect(gear[0] - 15 * k, gear[1] - 10 * k, 30 * k, 20 * k, 5, WHITE);
 }
 
-/** the tuner's logo at the head of a page */
-function logo(cv, who) {
-    const p = cv.picture && PICS.get('logo.' + who);
-    if (p) pic(cv, p.pic, 44, 74 - Math.round(p.size[1] / 2), p.size[0], p.size[1], 1);
-}
+/** the tuner's name at the head of a page (its name only: the logos are the makers' own) */
+const TUNERS = { bm3: 'bootmod3', mhd: 'MHD', mgf: 'MG Flasher' };
+function logo(cv, who) { if (TUNERS[who]) K.text(cv, TUNERS[who], 44, 85, 30, WHITE, { bold: true, lit: true, max: 260 }); }
 
 module.exports = Object.assign({}, K, { car, lamps, sweep, flames, valves, drive, point, logo });
