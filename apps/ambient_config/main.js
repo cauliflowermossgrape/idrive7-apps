@@ -36,7 +36,7 @@ const { Lamps, stealthWhy, playWhy } = require('./lamps');
 const Presets = require('./presets');
 const { drawSequencer, drawStealth } = require('./seqview');
 const { Lever, Beams, leverLog, pullsOf, holdOf, HOLDS } = require('./lever');
-const Parked = require('./kit/parked');
+const { SpeedWatch } = require('./speed_watch');
 const { t: translate } = require('./kit/i18n');
 const { drawCarView } = require('./carview');
 const { sample } = require('./lin');
@@ -220,14 +220,18 @@ async function background(bg) {
         VehicleCondition: onCondition('VehicleCondition'),
         vehicleConditionNoCrc: onCondition('vehicleConditionNoCrc'),
     }, log).catch((e) => log.warn('vehicle state: ' + (e && e.message || e)));
-    // the speed
-    signals.watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
-        statusCarSpeed2: (v) => {
-            const k = v && v.speedVehicleCentreOfGravity;
-            if (typeof k === 'number' && k !== 65535 && k * 0.015625 > 1 && k * 0.015625 < 400) active();
-        },
-    }, log).catch((e) => log.warn('speed: ' + (e && e.message || e)));
+    // the speed, only while something goes by it: the strobe, light show and Stealth (off until switched on), a car whose
+    // lights take no writes while driving or stopped answering this start (lights.js _silent), a car that has not said
+    // its state
+    let silent = false, settled = false;
+    const car = new SpeedWatch({ signals, log, onSpeed: (kmh) => { if (kmh > 1 && kmh < 400) active(); },
+        wanted: () => settings.get('strobe') === true || lights.quietDriving || silent || (settled && !stateSeen) });
+    lights.speed = () => car.speed();
+    lights.on('silent', () => { silent = true; car.look(); });
+    car.look();
     setInterval(() => {
+        settled = true;
+        car.look();
         if (stateSeen || control._away || Date.now() - activeT <= IDLE_MS) return;
         log.info('vehicle state: none from the car, not driven or used for ' + IDLE_MS / 60000 + ' min: parked');
         control.away(true);
@@ -267,12 +271,10 @@ async function background(bg) {
     others.on('change', besideComfort);
     besideComfort();
     // the high beam strobe and the light show (strobe.js): only for use on private property, behind its setting,
-    // with someone in the car; the light show also with the car standing still (kit/parked.js, checked again on every
+    // with someone in the car; the light show also with the car standing still (speed_watch.js, checked again on every
     // step: it stops when the car moves off); why not, or null
-    const parked = Parked.watch(bg, log);
-    lights.speed = () => parked.speed();
     const checks = () => gateChecks({ setting: settings.get('strobe') === true, stealth: settings.get('stealth') === true, away: control._away,
-        moving: parked.moving() });
+        moving: car.moving() });
     // Stop all (kit/panic.js) from any app: nothing new starts until it ends
     let panicked = false;
     const gate = (what) => (panicked ? 'Stopped by Stop all' : gateWhy(checks(), what));
@@ -334,7 +336,7 @@ async function background(bg) {
         if (on === false && from !== null) leverSays.pull(t - from, set ? lever.pulls : lever.count, lever.pulls);
         if (!set) return;
         // (while driving only with its setting, for private property)
-        const parkedOk = parked.moving() === false || settings.get('strobeLeverDriving') === true;
+        const parkedOk = car.moving() === false || settings.get('strobeLeverDriving') === true;
         if (settings.get('strobeLever') !== true) return;
         const why = !strobe.kind ? 'no lamp control found' : gate('strobe') || (parkedOk ? null : 'driving');
         if (why) { leverSays.refused(why); if (!strobe.kind) findStrobe(); return; }
@@ -360,6 +362,7 @@ async function background(bg) {
     };
     watchLever();
     settings.onChange((key) => {
+        if (key === 'strobe') car.look();
         if (key === 'strobe') { if (settings.get('strobe') === true) findStrobe(); else strobe.stop(); }
         if (key === 'stealth') { if (settings.get('stealth') === true) findStrobe(); else if (strobe.running === 'stealth') strobe.stop(); }
         if (key === 'strobeLever') watchLever();
