@@ -226,7 +226,7 @@ CLIMATE & ON-BOARD	КЛИМАТ И БОРТОВАЯ СЕТЬ
 CLIMATE OFF · ON-BOARD	КЛИМАТ ВЫКЛ. · БОРТОВАЯ СЕТЬ
 CLIMATE OFF  ·  ON-BOARD	КЛИМАТ ВЫКЛ. · БОРТОВАЯ СЕТЬ
 ENGINE ON  ·  battery	ДВИГАТЕЛЬ ВКЛ. · батарея
-CHARGING  (engine / DC-DC running)	ЗАРЯДКА (двигатель / DC-DC работает)
+Charging  (engine / DC-DC running)	ЗАРЯДКА (двигатель / DC-DC работает)
 KWH PER DAY, 14 DAYS	кВт·ч В ДЕНЬ, 14 ДНЕЙ
 Engine oil	Масло двигателя
 Engine speed	Обороты двигателя
@@ -470,9 +470,9 @@ your pace	ваш темп
 typical pace	типичный темп
 engine starts at	двигатель запускается при
 last hour  ·  healthy at rest: 12.4-12.8 V	последний час · норма в покое: 12,4–12,8 В
-GOOD  (about 75 %)	ХОРОШО (около 75%)
-HALF  (about 50 %) - drive or charge soon	ПОЛОВИНА (около 50%) — скоро нужна поездка или зарядка
-LOW - charge the battery	НИЗКИЙ — зарядите батарею
+Good  (about 75 %)	ХОРОШО (около 75%)
+Half  (about 50 %) - drive or charge soon	ПОЛОВИНА (около 50%) — скоро нужна поездка или зарядка
+Low - charge the battery	НИЗКИЙ — зарядите батарею
 Main page: demo data until the link answers	Главная: демоданные до ответа связи
 CAR SHOWS  (no power distribution from the car yet)	АВТОМОБИЛЬ ПОКАЗЫВАЕТ (распределения мощности пока нет)
 CAR SHOWS  drive	АВТОМОБИЛЬ ПОКАЗЫВАЕТ · движение
@@ -2776,3 +2776,504 @@ Active Sound Off	Активный звук выкл.
 Max Cooling On	Охлаждение вкл.
 Max Cooling Off	Охлаждение выкл.
 Max slip	Пробуксовка
+# Fault Scanner 2.16
+Send to phone	На телефон
+New	Новая
+Came back	Вернулась
+Ready to scan	Готово к сканированию
+Switch the ignition on first	Сначала включите зажигание
+{n} active	{n} активн.
+{n} came back	{n} вернулось
+{n} new	{n} новых
+{n} gone	{n} исчезло
+{n} control units checked	Проверено блоков: {n}
+{n} gone since the last scan	{n} исчезло с прошлого сканирования
+Clear this fault?	Стереть эту ошибку?
+Clear all {n} faults?	Стереть все ошибки ({n})?
+{n} active, can come back	{n} активн., могут вернуться
+Cancel	Отмена
+Raw data	Исходные данные
+{n} control units	Блоков: {n}
+{n} with faults	С ошибками: {n}
+Warning	Лампа
+Same	Без изменений
+Bus	Шина
+Plausibility	Проверки
+Warning light	Контрольная лампа
+Confirmed	Подтверждена
+Since last scan	С прошлого сканирования
+No text for this code in the database	В базе нет текста для этого кода
+BMW says this one can be ignored.	По данным BMW, эту ошибку можно не учитывать.
+BMW: can be ignored.	BMW: можно игнорировать.
+No faults to show	Нет ошибок для показа
+Clearing all control units...	Стирание во всех блоках...
+Faults as QR	Ошибки в QR-коде
+The last scan, for a phone camera	Последнее сканирование для камеры телефона
+Health report	Отчёт о состоянии
+The cause is still there. Clearing will not help until it is repaired.	Причина ещё есть. Стирание не поможет, пока её не устранят.
+The unit asks for a warning light. Have it checked.	Блок запрашивает контрольную лампу. Проверьте причину.
+Seen once, not confirmed yet. It can go away by itself.	Замечена один раз, ещё не подтверждена. Может исчезнуть сама.
+It happened before but is not there right now. Clear it and see if it comes back.	Была раньше, сейчас её нет. Сотрите и проверьте, вернётся ли она.
+An old entry. It is not there right now.	Старая запись. Сейчас ошибки нет.
+A note the unit kept, not a fault.	Заметка блока, а не ошибка.
+Check Control page	Страница Check Control
+More pages and data	Другие страницы и данные
+Battery, oil and service in the report	Батарея, масло и сервис в отчёте
+Raw data in fault details	Исходные данные в деталях ошибки
+Bus page	Страница «Шина»
+Read and clear the faults of every control unit: the most important first, new ones and those that came back marked	Чтение и стирание ошибок всех блоков: сначала самые важные, новые и вернувшиеся отмечены
+Log page	Страница записи
+Log	Запись
+Values	Значения
+Pull	Разгон
+Car signals page	Страница сигналов машины
+Control units page	Страница блоков управления
+Battery page (12 V, 48 V)	Страница батареи (12 В, 48 В)
+All engine values	Все значения двигателя
+The first trip starts with the engine	Первая поездка начнётся с запуском двигателя
+No fuel figure	Нет данных о топливе
+Fuel while standing	Топливо на стоянке
+Since	С
+Screen	Экран
+not answering	не отвечает
+No values chosen: make a screen on the Gauges tab first	Нет значений: сначала создайте экран на вкладке приборов
+Direct engine link (beta): quicker reads over the car's network	Прямая связь с двигателем (бета): быстрее по сети машины
+Overview	Обзор
+Most used	Популярное
+Oil and fuel	Масло и топливо
+Trip	Поездка
+Empty gauge	Пустой прибор
+Fuel pressure	Давление топлива
+Engine power	Мощность двигателя
+Choose a value	Выберите значение
+Everyday	Каждый день
+Lights that say something	Сигнальная подсветка
+Your car	Ваш автомобиль
+High beam strobe and light show	Стробоскоп дальнего света и световое шоу
+Strobe (private property only)	Стробоскоп (только на частной территории)
+Lever starts the strobe while driving too	Рычаг включает стробоскоп и на ходу
+Upper:	Верх:
+Lower:	Низ:
+Shade	Оттенок
+BMW's colour	Цвет BMW
+The car's lights did not answer. BMW's own colours:	Подсветка не ответила. Цвета BMW:
+A steady colour	Постоянный цвет
+Upper colour to lower and back	От верхнего цвета к нижнему и обратно
+Rolling from side to side	Переливается из стороны в сторону
+As Sport	Как Sport
+Same as always	Как всегда
+Own colour	Свой цвет
+Save the look on now	Сохранить текущий вид
+3D cabin	3D-салон
+Rendered for this app; lights added, colours changed	Рендер для этого приложения; добавлен свет, изменены цвета
+From {n}	С {n}
+As good as your best	Равно вашему лучшему
+Get above {n}	Разгонитесь выше {n}
+No slope read: as measured	Уклон не считан: как измерено
+Flat road (slope {n} %)	Ровная дорога (уклон {n} %)
+Behind your best	Хуже вашего лучшего
+Then brake hard to a stop	Затем резко затормозите до остановки
+To a full stop	До полной остановки
+Again	Ещё раз
+Brakes fading	Тормоза слабеют
+Brakes consistent	Тормоза стабильны
+Engine and temperatures	Двигатель и температуры
+Yellow rev zone while the engine is cold	Жёлтая зона оборотов на холодном двигателе
+Tyre sensor battery	Батарея датчиков шин
+Page: Fuel & ignition	Страница: топливо и зажигание
+Page: Fuel mix (E85 calculator)	Страница: смесь (калькулятор E85)
+Ice possible	Возможен лёд
+Slow (easiest to steer)	Медленно (легче управлять)
+Sharpness	Чёткость
+Full (sharpest)	Полная (самая чёткая)
+Low (least CPU)	Низкая (меньше всего ЦП)
+Runs	Заезды
+More data with each run (slope, trap speed, shifts)	Больше данных о заезде (уклон, скорость на финише, переключения)
+Best times page	Страница лучших результатов
+250-300 km/h window	Интервал 250-300 км/ч
+More data with each run (wheel power, gear, slope)	Больше данных о замере (мощность на колёсах, передача, уклон)
+at {n} rpm	при {n} об/мин
+Keep it pinned	Держите газ в пол
+Your baseline	Ваш эталон
+Ready for a pull	Готово к замеру
+Stop comparing	Не сравнивать
+Compare with this	Сравнить с этим
+Hold a steady speed for 3 seconds	Держите скорость 3 секунды
+It measures the slope of the road	Измеряется уклон дороги
+From about 2000 rpm, on a flat road	Примерно с 2000 об/мин, на ровной дороге
+Lift near the limiter	Отпустите у отсечки
+The power and torque curves appear here	Здесь появятся кривые мощности и момента
+Power ({n})	Мощность ({n})
+Torque ({n})	Момент ({n})
+Wheels {n}	Колёса {n}
+Gear {n}	Передача {n}
+Slope {n} %	Уклон {n} %
+Slope unknown	Уклон неизвестен
+Loss by ECU torque {n} %	Потери по моменту ЭБУ {n} %
+Tap a pull to see its curves	Нажмите на замер, чтобы увидеть кривые
+Newest	Последний
+Page: Diagnostics	Страница: диагностика
+Charge earlier	Заряд ранее
+Climate costs	Расход климата
+of new	от новой
+Pulls page (ready check, verdict after each pull)	Страница ускорений (готовность и вердикт)
+Stations page (what their fuel really holds)	Страница АЗС (что в их топливе)
+History page	Страница истории
+Reading page (where the value comes from)	Страница чтения (откуда значение)
+Sample data	Пример данных
+Looking for the sensor	Поиск датчика
+No ethanol reading	Нет данных об этаноле
+Reading not reliable	Показание ненадёжно
+The car says 0 %	Автомобиль сообщает 0 %
+{n} % above target	на {n} % выше цели
+{n} % below target	на {n} % ниже цели
+Target E{n}	Цель E{n}
+If your flex gauge shows more, the tune keeps the reading to itself	Если ваш датчик показывает больше, прошивка не передаёт значение
+Set it by hand once: the app then finds it by itself	Задайте вручную один раз: дальше приложение найдёт само
+Is the ignition on?	Зажигание включено?
+Check reading	Проверьте показание
+What your flex gauge shows	Что показывает ваш датчик
+of {n}	из {n}
+In the tank now	Сейчас в баке
+The tank is full	Бак полон
+Ends at E{n}	Получится E{n}
+More than the tank holds ({n})	Больше, чем вмещает бак ({n})
+E85 first	Сначала E85
+{n} in the tank	{n} в баке
+With E85 only: E{n}	Только E85: E{n}
+With pump fuel only: E{n}	Только обычный бензин: E{n}
+7 days	7 дней
+30 days	30 дней
+90 days	90 дней
+Where from	Откуда
+Find it	Найти
+All good	Всё хорошо
+No verdict	Нет вердикта
+Wait	Подождите
+Details show when the car stops	Подробности после остановки
+Earlier pulls	Прошлые ускорения
+No pulls yet	Пока нет
+Nothing past its limit	Всё в пределах нормы
+Keep this app open	Не закрывайте приложение
+Full throttle above 2000 rpm, in 3rd or 4th gear	Полный газ выше 2000 об/мин, на 3-й или 4-й
+Lift: the verdict shows here	Отпустите газ: вердикт появится здесь
+Target dashed	Цель пунктиром
+Open this app before you fill up	Откройте приложение до заправки
+After it, pick the station here	Потом выберите здесь АЗС
+Drive a few minutes with the app open	Проедьте несколько минут с открытым приложением
+Pick the station	Выберите АЗС
+What you really got	Что залили на самом деле
+Drive about {n} min more with the app open	Проедьте ещё около {n} мин с открытым приложением
+Waiting for the reading to settle	Ждём стабильного показания
+Stations you pick show here	Здесь появятся выбранные АЗС
+More data (top speed, revs, time over 0.5 g)	Больше данных (макс. скорость, обороты, время выше 0.5 g)
+Recordings page (save the last minute)	Страница записей (сохранить последнюю минуту)
+Speed ({n})	Скорость ({n})
+Sideways (g)	Боковое (g)
+Accelerating, braking (g)	Разгон, торможение (g)
+No recordings yet	Записей пока нет
+Brake hard, or press Save:	Резко затормозите или нажмите Сохранить:
+the last minute is kept here	здесь останется последняя минута
+Could not read it: {n}	Не удалось прочитать: {n}
+Most {n} g	Максимум {n} g
+New record	Новый рекорд
+Record {n}	Рекорд {n}
+Most revs	Макс. обороты
+Over 0.5 g	Выше 0.5 g
+Your best ever	Ваш лучший результат
+Engine tuning	Тюнинг двигателя
+xDrive and steering wheel	xDrive и руль
+Hold Cancel on the steering wheel	Удержание Cancel на руле
+How long to hold it	Сколько удерживать
+Widget shows	Виджет показывает
+Home screen	Главный экран
+Head-up display	Проекционный дисплей
+All HUD options here (else on the HUD page)	Все настройки HUD здесь (иначе на странице HUD)
+More data on the tach (intake air, peak revs)	Больше данных на тахометре (впуск, пик оборотов)
+Learned page (torque curve, shift points)	Страница обучения (кривая момента, точки переключения)
+Shift times page (how fast the gearbox shifts)	Страница времени переключений
+Pull page (how hard each gear pulls)	Страница тяги (как тянет каждая передача)
+Kickdown page	Страница кикдауна
+Cold vs hot page (shift time by oil temperature)	Страница холодное / горячее (время по температуре масла)
+Cold engine: shift by {n}	Двигатель холодный: переключайтесь до {n}
+Oil cold: go easy	Масло холодное: аккуратнее
+{n} shifts	Переключений: {n}
+Shift up by hand near the redline to be graded	Переключайтесь вручную у красной зоны, чтобы получить оценку
+Everyday shifts	Обычные переключения
+You shift on the point	Вы переключаетесь вовремя
+You shift a bit early	Вы переключаетесь рановато
+You shift a bit late	Вы переключаетесь поздновато
+{n} rpm from the shift point on average	В среднем {n} об/мин от точки переключения
+Last one at {n} rpm	Последнее при {n} об/мин
+Redline is not on the HUD yet	Redline ещё не на HUD
+Colours, gear font, labels and rpm	Цвета, шрифт передачи, подписи и обороты
+Lights and colours: also on the tach	Огни и цвета: также на тахометре
+Up to four show, in this order	До четырёх, в этом порядке
+After a shift, on knock, after a launch	После переключения, при детонации, после старта
+Turn signals, Auto Hold and blind spot	Поворотники, Auto Hold и слепая зона
+Shown big here	Здесь крупно
+The part you edit is outlined	Изменяемая часть обведена
+Your best shift points	Ваши лучшие точки переключения
+Still learning your engine	Ещё изучает ваш двигатель
+From your engine: {n}	От вашего двигателя: {n}
+Full-throttle pulls up to {n} rpm fill it in	Заполнится при полном газе до {n} об/мин
+No full-throttle pull yet	Полного газа ещё не было
+learning {n}	изучает {n}
+Learned from the limiter	Определено по отсечке
+One more limiter hit to learn it	Ещё одна отсечка до определения
+Until the limiter is hit twice	Пока отсечка не сработает дважды
+Learned from {n} shifts	Определено по переключениям: {n}
+No shifts measured yet	Переключения ещё не измерены
+Shifts in {n} ms	Переключает за {n} мс
+Average of {n} shifts under load. Green: your best	Среднее по {n} переключениям под нагрузкой. Зелёный: лучший
+No pull measured yet	Разгон ещё не измерен
+Pull through the gears under load	Разгонитесь под нагрузкой по передачам
+Strongest in gear {n}	Сильнее всего на {n}-й
+Higher line: the car pushes you harder	Чем выше линия, тем сильнее тяга
+Most g in each gear	Макс. g на каждой передаче
+No kickdown seen yet	Кикдауна ещё не было
+Floor it from part throttle above 15 km/h	Нажмите газ в пол с частичного выше 15 км/ч
+{n} drops a gear fastest	{n} быстрее всего понижает передачу
+Every kickdown kept its gear	Ни один кикдаун не понизил передачу
+From flooring it to the lower gear, estimated from the engine torque	От газа в пол до пониженной, оценка по моменту
+From flooring it to the lower gear. Green: your best	От газа в пол до пониженной. Зелёный: лучший
+Kept the gear {n}x	Передача сохранена {n}x
+Stayed in {n}	Осталась {n}
+Cool	Прохладное
+The car sends no gearbox oil temperature	Автомобиль не передаёт температуру масла КПП
+Shift time by oil temperature	Время переключения по температуре масла
+Cold oil: shifts take {n} % longer	На холодном масле дольше на {n} %
+Cold oil makes no difference	Холодное масло не влияет
+Upshifts and kickdowns at each gearbox temperature	Переключения и кикдауны по температуре КПП
+Your own intervals	Ваши интервалы
+Wheels page	Страница колёс
+12 V battery page	Страница батареи 12 В
+Garage page (refuels, parts)	Страница гаража (заправки, детали)
+How hard your driving is on it (estimate)	Насколько стиль езды изнашивает (оценка)
+Looking for the voltage	Поиск напряжения
+Above: last start	Выше: последний пуск
+refuels saved	заправок сохранено
+Pick the part or care in Settings, then Note it.	Выберите деталь или уход в Настройках и запишите.
+Read at	Считано в
+My items	Мои пункты
+wheels on at	колёса надеты на
+No odometer	Нет пробега
+Odometer now	Пробег сейчас
+Wear from driving	Износ от езды
+Reset service again: done today	Сброс ещё раз: сделано сегодня
+Reset service: mark it done	Сброс: отметить выполненным
+Too few drives	Слишком мало поездок
+Extra wear since each service: an estimate, not BMW data	Доп. износ с последнего ТО: оценка, не данные BMW
+Choose the set that is on the car	Выберите комплект на автомобиле
+Since the swap	С момента замены
+Torque: owner's manual	Момент затяжки: в руководстве
+This season	В этом сезоне
+In all	Всего
+Not measured: Settings	Не измерено: Настройки
+Put on	Надеть
+Again: on	Ещё раз: надеты
+months overdue	мес. просрочено
+Nothing due	Ничего не требуется
+% left	% осталось
+Driven on it	Пройдено на нём
+km left	км осталось
+Hot filter: keep driving	Фильтр горячий: продолжайте ехать
+Cold starts page	Страница холодных пусков
+Compare drives, before and after a change	Сравнение поездок до и после изменения
+Only the temperatures were recorded	Записаны только температуры
+Needs an earlier drive to compare with	Нужна прошлая поездка для сравнения
+Average of {n} drives before	Среднее по {n} прошлым поездкам
+After a service, new tyres or a new part: press Mark a change, then drive as usual.	После ТО, новых шин или детали: отметьте изменение и ездите как обычно.
+No drives before this mark	Нет поездок до этой отметки
+Drive a few times: the change shows here	Проедьте несколько раз: изменение появится здесь
+Nothing better or worse: normal variation	Ни лучше, ни хуже: обычный разброс
+Gearbox oil: ease off	Масло КПП: сбавьте
+Coolant: ease off	Охлаждающая жидкость: сбавьте
+Engine oil: ease off	Масло двигателя: сбавьте
+OK to switch off	Можно глушить
+All warm	Всё прогрето
+Low:	Мало:
+Then switch off	Затем глушите
+Warm at {n}	Прогрето при {n}
+warm start	тёплый пуск
+Low charge	Низкий заряд
+Fill up soon	Скоро заправка
+Running low	Заканчивается
+Other gearboxes	Другие КПП
+Heat history page (hours at each temperature)	Страница истории нагрева (часы при температуре)
+Details page (learning, faults, every record)	Страница подробностей (адаптация, ошибки, записи)
+Gears page (which clutch works in which gear)	Страница передач (какое сцепление на какой)
+Cold maps on the Shifts page	Холодные карты на странице переключений
+Heat history	История нагрева
+Slipping	Проскальзывает
+Closing	Замыкается
+Cold 1	Холодная 1
+Cold 2	Холодная 2
+Waiting for the gearbox	Ожидание КПП
+Drive gently and let it cool	Езжайте спокойно, дайте остыть
+Give it a short rest	Дайте передышку
+Shift gently until it is warm	Переключайтесь мягко до прогрева
+Warm and ready	Прогрета и готова
+The oil is at its working temperature	Масло при рабочей температуре
+Into the gearbox	На входе в КПП
+To the wheels	К колёсам
+{n} rpm slip	проскальзывание {n} об/мин
+Oil, this drive	Масло, эта поездка
+No maps in this list	В списке нет карт
+Shift {n}	Переключение {n}
+Times learned	Адаптаций
+This map could not be read	Не удалось прочитать карту
+Reading this map	Чтение карты
+What the gearbox has learned	Чему научилась КПП
+Largest correction: {n}	Наибольшая поправка: {n}
+Pressure (mbar)	Давление (мбар)
+Filling time	Время заполнения
+Mostly {n}	Чаще всего {n}
+{n} h since new	{n} ч с начала
+Hours at each temperature	Часы при каждой температуре
+Base point	Базовая точка
+Into gear (D1 / D2 / R)	Включение (D1 / D2 / R)
+Hours in use	Часы работы
+Oil level check at	Проверка уровня масла при
+Learned at standstill	Адаптация на месте
+Oil level check: engine at {n} rpm	Проверка уровня: двигатель {n} об/мин
+No gearbox faults	Ошибок КПП нет
+This gearbox is not on the checked list	Этой КПП нет в проверенном списке
+Its control unit: {n}	Её блок управления: {n}
+To read it anyway: Settings, Other gearboxes, Try any	Всё равно читать: Настройки, Другие КПП, Пробовать любую
+Running	Работает
+Car picture	Вид автомобиля
+Cabin	Салон
+Whole car, turned with a finger	Вся машина, поворот пальцем
+{n} faulty	{n} неисправно
+One colour on all lights	Один цвет на всех лампах
+Same as always: the Colour tab's colour	Как всегда: цвет со вкладки «Цвет»
+Same theme in all apps	Одна тема во всех приложениях
+Flat road	Ровная дорога
+Next view	Следующий вид
+compared with {n}	сравнение с {n}
+nothing changed since {n}	без изменений с {n}
+{n} info	инфо: {n}
+Together	Всего
+Relearn	Обучить заново
+Readings	Измерения
+{n} readings	измерений: {n}
+Every check passes	Все проверки пройдены
+It never asks for a pull,	Оно никогда не просит разгона,
+only says whether the engine is ready	а лишь говорит, готов ли двигатель
+What your pulls say	Что говорят ваши разгоны
+Learning: {n} of {m} pulls with the checks kept	Обучение: {n} из {m} разгонов с сохранёнными проверками
+{n} of {m} pulls went wrong ({p}), otherwise {q}	{n} из {m} разгонов с проблемой ({p}), иначе {q}
+Before E{n}	До E{n}
+after E{n}	после E{n}
+In use	Используется
+Use	Выбрать
+Read the engine unit through full-throttle pulls	Опрашивать ЭБУ двигателя при полном разгоне
+Reading page (where the value comes from, finding it in bootmod3)	Страница «Показание» (источник значения, поиск в bootmod3)
+Close the app while flashing the DME	Закройте приложение при прошивке DME
+from Settings until learned	из настроек, пока не изучено
+Pull Guard is off (Settings)	Pull Guard выключен (Настройки)
+GPS: a station you used before	GPS: знакомая заправка
+GPS: a new place, pick the brand once	GPS: новое место, выберите марку один раз
+No GPS fix at this fill-up: pick the station	Нет GPS при этой заправке: выберите станцию
+No reading from before this fill-up	Нет измерения до этой заправки
+Timing: ignition against your other pulls at a similar E%	Зажигание в сравнении с другими разгонами при близком E%
+Save the last minute (Last minute and Recordings pages)	Сохранять последнюю минуту (страницы «Последняя минута» и «Записи»)
+How it works page	Страница «Как это работает»
+Last 60 seconds	Последние 60 секунд
+Saving now	Идёт сохранение
+Saving	Сохранение
+Calm stretches kept once a second	Спокойные участки сохраняются раз в секунду
+Braking	Торможение
+Sideways	Вбок
+Accelerating	Разгон
+Length	Длина
+Most {n}	Макс. {n}
+Compare	Сравнить
+With standing	Со стоянкой
+Upshift	Вверх
+Changes here only affect	Изменения здесь влияют только на
+{n} shifts under load (over {m} Nm or 0.08 g). Green: your best	{n} переключений под нагрузкой (свыше {m} Нм или 0,08 g). Зелёный: лучшее
+Last shifts ({n})	Последние переключения ({n})
+lowest {n} g	минимум {n} g
+{n} kickdowns, {m} held the gear	Кикдаунов: {n}, без смены передачи: {m}
+Gearbox {n}	Коробка {n}
+Revs up {n}	Рост оборотов {n}
+Newest: {n}	Последнее: {n}
+In gear {n}	На передаче {n}
+Gearbox now {n}	Коробка сейчас {n}
+Limiter {n}x	Отсечка {n}x
+Peak {n}	Пик {n}
+Cold rev	Холодные обороты
+rpm per km/h	об/мин на км/ч
+One more limiter hit to learn it: {n}	Ещё одно касание отсечки для обучения: {n}
+Drivetrain loss {n} %	Потери трансмиссии {n} %
+Engine off: waiting for the start	Двигатель выключен: ожидание запуска
+Engine off: reading	Двигатель выключен: чтение
+Engine running: reading	Двигатель работает: чтение
+This start is saved	Этот запуск сохранён
+On My items: Next item picks it, Reset service twice marks it done (the car's items are not reset).	В «Моих пунктах»: «Следующий пункт» выбирает, «Сброс сервиса» дважды отмечает выполненным (пункты автомобиля не сбрасываются).
+The odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. It only reads.	Сигналы одометра, бака, скорости и двигателя, которые автомобиль и так передаёт, и напряжение 12 В по UDS при открытой странице «Батарея». Только чтение.
+{n} % used	использовано {n} %
+, at {n} km	, при {n} км
+Between services	Между сервисами
+White line: what counts as normal	Белая линия: что считается нормой
+Torque: owner's manual. Set the pressures for these tyres	Момент: руководство владельца. Задайте давление для этих шин
+Change below {n} mm	Менять ниже {n} мм
+Tread depth	Глубина протектора
+By engine hours	По моточасам
+By fuel used	По расходу топлива
+Temperature trend page	Страница «Ход температуры»
+Temperature trend	Ход температуры
+Moving	В движении
+Average	Среднее
+{n} km in {m} drives	{n} км, поездок: {m}
+{n} drives before, {m} after	Поездок до: {n}, после: {m}
+It is ready for harder driving	Готов к активной езде
+Keep it gentle: no full throttle, no high revs	Спокойно: без полного газа и высоких оборотов
+{n} l in the tank	{n} л в баке
+Lowest: {n}	Минимум: {n}
+Outside {n}	Снаружи {n}
+Dashed: the forecast	Пунктир: прогноз
+The first readings come in a few seconds	Первые данные появятся через несколько секунд
+Hard above {n} rpm	Активно выше {n} об/мин
+Gentle below {n} rpm	Спокойно ниже {n} об/мин
+Cold: oil under {n}	Холодный: масло ниже {n}
+Cool-down left	Остывать ещё
+Past the safe rev limit	Выше безопасных оборотов
+Temperatures page (oil and electronics, this drive)	Страница «Температуры» (масло и электроника, эта поездка)
+Shift table page (every shift in one table)	Страница «Таблица переключений» (всё в одной таблице)
+Every counter on the Clutches page	Все счётчики на странице «Муфты»
+Understanding the data page	Страница «Что значат данные»
+{n} not read	не прочитано: {n}
+Locked	Заблокирован
+Lowest (mbar)	Минимум (мбар)
+Average (mbar)	Среднее (мбар)
+Highest (mbar)	Максимум (мбар)
+Chip 1	Чип 1
+Chip 2	Чип 2
+{n} min recorded	записано {n} мин
+Converter	Гидротрансформатор
+Pressure learned	Изученное давление
+Cold correction	Холодная коррекция
+Cold learned	Изучено на холодную
+At start	При запуске
+Chart	График
+Hours	Часы
+Holds / new	Сейчас / новая
+Driving / climate	Езда / климат
+Climate & on-board	Климат и бортсеть
+Climate on	Климат включён
+Climate off	Климат выключен
+Charge from - to	Зарядка от - до
+Voltage, last 2 min	Напряжение, 2 мин
+A trip runs from the engine start until the engine has been off for 10 minutes.	Поездка длится от запуска до 10 минут с выключенным двигателем.
+Currency: Settings.	Валюта: Настройки.
+Recordings	Записи
+How it works	Как это работает
+How the recordings work	Как работают записи
+Garage	Гараж
+Wheels	Колёса
+Drives	Поездки
+Next	Далее
+Hardest braking	Самое сильное торможение

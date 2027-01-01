@@ -492,7 +492,7 @@ async function vitalsMisfires(units, files, opts) {
         require(MAIN);
         const S = {};
         SPEC.settings.forEach((s) => { S[s.key] = s.default; });
-        S.demo = 'off';
+        S.demo = 'off'; S.fuelPage = true;      // (the misfires are on the Fuel & ignition page, an option)
         Object.assign(S, opts.settings || {});
         const themes = require(path.join(KIT, 'themes'));
         const { Recorder } = require(path.join(KIT, 'record'));
@@ -658,7 +658,7 @@ test('Live Data Useful: V8-only and single-unit-only entries, bank 2\'s names, a
  * Live Data started with a stand-in read-only link; returns { texts of each Engine page, link, logs, stop }.
  * units: { 0x12: answer, 0x13: answer } as fakeLink's; files: data/ files to start with.
  */
-async function liveData(units, files) {
+async function liveData(units, files, set) {
     const MAIN = path.join(ROOT, 'apps', 'live_data', 'main.js');
     const SPEC = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'live_data', 'app.json'), 'utf8'));
     const l = fakeLink(units);
@@ -695,7 +695,8 @@ async function liveData(units, files) {
         require(MAIN);
         const S = {};
         SPEC.settings.forEach((s) => { S[s.key] = s.default; });
-        S.demo = 'off';
+        S.demo = 'off'; S.allValues = true;
+        Object.assign(S, set);
         const themes = require(path.join(KIT, 'themes'));
         const { Recorder } = require(path.join(KIT, 'record'));
         let texts = [], frame = null;
@@ -717,14 +718,15 @@ async function liveData(units, files) {
         /** every page of the Engine tab, each given a while to read what is in sight: their texts, one string */
         const engineTab = async () => {
             await draw();
-            for (const ti of [3, 4]) {           // Gauges, (Trips), Signals, Energy, Engine, Units
+            for (const ti of [2]) {              // Gauges, Trips, Engine
+                // (twice seen: round once; the engine unit's type arriving meanwhile starts the pages again)
                 const pages = [];
-                for (let i = 0; i < 16; i++) {
+                let again = 0;
+                for (let i = 0; i < 90 && again < 3; i++) {
                     tab(ti);
-                    await sleep(300);
+                    await sleep(250);
                     const t = (await draw()).join('\n');
-                    if (pages.indexOf(t) >= 0) break;
-                    pages.push(t);
+                    if (pages.indexOf(t) >= 0) again++; else pages.push(t);
                 }
                 const all = pages.join('\n');
                 if (/Ignition angle, cylinder 1/.test(all)) return all;      // (values the stand-in has no answer for are left out)
@@ -750,6 +752,8 @@ function ldUnit(index, values) {
 const masterVals = { '4A49': [0x20], '4A4A': [0x21], '4A4C': [0x22], '4A4D': [0x23], '4A4E': [0x24], '4A4F': [0x25], '4B23': 1, '4B33': 7, '4B34': 8, '4A43': 3, '4A44': 4, '554C': [4], '5656': 1000 };
 const slaveVals = { '4A49': [0x30], '4A4A': [0x31], '4A4C': [0x32], '4A4D': [0x33], '554C': [12], '5656': 1100 };
 
+// the numbers a gauge screen shows: the text after each gauge's name
+const numbersOf = (texts, names) => names.map((n) => texts[texts.findIndex((x) => x.slice(0, 30) === n.slice(0, 30)) + 1]);
 const errorsOf = (app) => app.logs.filter((m) => /^E |^W (read|tab|engine units|car signals)/.test(m));
 
 test('Live Data: a V8 (kept from an earlier start): bank 2 on the Engine page, from 0x13', async () => {
@@ -758,7 +762,7 @@ test('Live Data: a V8 (kept from an earlier start): bank 2 on the Engine page, f
         const all = await app.engineTab();
         assert.ok(all, 'the Engine tab');
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
-        assert.ok(/BANK 2: IGNITION AND KNOCK/i.test(all), 'bank 2 header: ' + all.slice(0, 1500));
+        assert.ok(/Bank 2: Knock control retard/i.test(all), 'bank 2 in the group: ' + all.slice(0, 1500));
         ['Ignition angle, cylinder 5', 'Ignition angle, cylinder 8', 'Misfires, cylinder 8', 'Rough running, cylinder 7', 'Bank 1: Knock control retard (mean)']
             .forEach((n) => assert.ok(all.indexOf(n) >= 0, n));
         assert.ok(!/cylinder 9/.test(all), 'a V8: no cylinders 9 to 12');
@@ -775,7 +779,7 @@ test('Live Data: a V8 found at run time (the master SGBD index), and remembered'
         assert.ok(!fs.existsSync(path.join(app.dir, 'twin_dme.json')), 'nothing known at the start');
         await sleep(5300);                      // the question goes out every 5 s until answered
         const all = await app.engineTab();
-        assert.ok(/BANK 2: IGNITION AND KNOCK/i.test(all), 'bank 2 after the answer');
+        assert.ok(/Bank 2: Knock control retard/i.test(all), 'bank 2 after the answer');
         assert.ok(app.logs.some((m) => /engine units: SGBD index 0F242C -> two/.test(m)), app.logs.join(' | '));
         const kept = JSON.parse(fs.readFileSync(path.join(app.dir, 'twin_dme.json'), 'utf8'));
         assert.ok(typeof kept.at === 'number', 'its time kept');
@@ -815,7 +819,7 @@ test('Live Data: a head unit moved from a V8 to a B58 (a fresh V8 answer kept): 
 });
 
 test('Live Data: an index with a unit at 0x13 that isn\'t a V8 pair: as before the V8 work, its second unit found by a scan or not', async () => {
-    const app = await liveData({ 0x12: ldUnit(OTHER, masterVals), 0x13: ldUnit(OTHER, slaveVals) });
+    const app = await liveData({ 0x12: ldUnit(OTHER, masterVals), 0x13: ldUnit(OTHER, slaveVals) }, null, { unitsPage: true });
     try {
         await sleep(5300);
         const all = await app.engineTab();
@@ -845,8 +849,7 @@ test('Live Data: this drive\'s misfires and knocks, added up from the readings o
             for (let i = 0; i < 100 && !(read('4B30') && read('4A36')); i++) await sleep(50);
             texts = await app.draw();
         }
-        // the gauges' numbers in the screen's order (their names are drawn in capitals, fitted)
-        assert.deepStrictEqual(texts.slice(0, 4), ['4', '5', '2', '5'],
+        assert.deepStrictEqual(numbersOf(texts, names), ['4', '5', '2', '5'],
             'the counter itself 4; this drive 2 -> 3, then 0 -> 4: 5; knock set twice: 2; all cylinders this drive 5: ' + texts.join(' | '));
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
@@ -869,7 +872,7 @@ test('Live Data: knocks this drive also from knock control\'s retard; the superk
             for (let i = 0; i < 100 && !read(); i++) await sleep(50);
             texts = await app.draw();
         }
-        assert.deepStrictEqual(texts.slice(0, 3), ['2', '3', '2'], 'two knocks from the retard, the superknock total 3, a range\'s cuts 2: ' + texts.join(' | '));
+        assert.deepStrictEqual(numbersOf(texts, names.slice(0, 3)), ['2', '3', '2'], 'two knocks from the retard, the superknock total 3, a range\'s cuts 2: ' + texts.join(' | '));
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
     // engine units of other types, read with DME8FF_R's catalog as the closest: the same identifiers may mean other things
@@ -895,16 +898,18 @@ test('Live Data: an S63TU: superknock injection cuts from both engine units, its
     const app = await liveData({ 0x12: ldUnit(S63TU, m), 0x13: ldUnit(S63TU, s) }, { 'twin_dme.json': { twin: true, index: S63TU } });
     try {
         const all = await app.engineTab();
-        assert.ok(/Superknock injection cuts, rpm range 2, load range 2\n2\b/i.test(all), 'bank 1: ' + (all || '').slice(0, 300));
-        assert.ok(/Bank 2: Superknock \(pre-ignition\)\nSuperknock injection cuts, rpm range 2, load range 2\n5\b/i.test(all), 'bank 2 from 0x13: ' + JSON.stringify(((all || '').match(/Bank 2: Superknock[^]{0,200}/i) || [''])[0]));
+        assert.ok(/\n2\nBank 1: Superknock injection cuts, rpm range 2, load range 2\n/i.test(all), 'bank 1: ' + (all || '').slice(0, 300));
+        assert.ok(/\n5\nBank 2: Superknock injection cuts, rpm range 2, load range 2\n/i.test(all), 'bank 2 from 0x13: ' + JSON.stringify(((all || '').match(/Bank 2: Superknock[^]{0,200}/i) || [''])[0]));
         assert.ok(!/SUPERKNOCKS, ALL DRIVES|KNOCK SENSOR SIGNAL/i.test(all), 'not the DME8FF-only entries');
         assert.deepStrictEqual(errorsOf(app), [], 'no errors');
     } finally { app.stop(); rmTree(app.dir); }
 });
 
+// (words given: only the checks whose names have them)
+const only = process.argv.slice(2).join(' ');
 (async () => {
     let failed = 0;
-    for (const [name, fn] of cases) {
+    for (const [name, fn] of cases.filter((c) => c[0].indexOf(only) >= 0)) {
         try { await fn(); console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }
     }
     console.log('twin engine units: ' + cases.length + ' checks, ' + failed + ' failed');

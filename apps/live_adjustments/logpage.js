@@ -7,7 +7,7 @@
 const L = require('./look');
 const { t: translate } = require('./kit/i18n');
 
-const { W, RED, DIM, SOFT, GREEN, ORANGE, WHITE, white, text, tile } = L;
+const { W, DIM, SOFT, GREEN, ORANGE, WHITE, white, text, tile } = L;
 const X0 = 40;
 
 const two = (n) => (n < 10 ? '0' : '') + n;
@@ -28,7 +28,7 @@ function live(cv, G, v, o, run) {
     if (o.note) L.says(cv, X0 + 800, 82, v.fx.s, L.pieces(o.note), 'warn', 720);
     tile(cv, X0, 108, 330, 392);
     cv.circle(cx, 226, 70, white(0.09));
-    if (o.rec) { cv.roundRect(cx - 24, 202, 48, 48, 8, RED); cv.arc(cx, 226, 66, 70, 0, Math.max(1, 360 * (o.t % 10000) / 10000), RED); } else cv.circle(cx, 226, 34, RED);
+    if (o.rec) { cv.roundRect(cx - 24, 202, 48, 48, 8, L.C.accent); cv.arc(cx, 226, 66, 70, 0, Math.max(1, 360 * (o.t % 10000) / 10000), L.C.accent); } else cv.circle(cx, 226, 34, L.C.accent);
     if (run('go')) cv.target(cx - 90, 146, 180, 160, run('go'), 'la_logGo', 0, 'line');
     text(cv, clock(o.t), cx, 366, 60, WHITE, { align: 'center', bold: true, lit: true, max: 310 });
     text(cv, o.rec ? 'Recording' : 'Press to start', cx, 404, 24, DIM, { align: 'center', max: 310 });
@@ -46,7 +46,7 @@ function live(cv, G, v, o, run) {
         }
         const gy = y + h - 20, gh = 58, gw = w - 48, p = q.g.map(([a, b]) => [x + 24 + gw * a, gy - 3 - gh * L.cl(b)]);
         cv.fillRect(x + 24, gy, gw, 1, white(0.14));
-        if (p.length > 1) { if (cv.fillUnder) cv.fillUnder(p, gy, '#f02b3029'); cv.polyline(p, 3, '#ff4a50'); }
+        if (p.length > 1) { if (cv.fillUnder) cv.fillUnder(p, gy, L.C.under); cv.polyline(p, 3, L.C.line); }
     });
 }
 
@@ -98,7 +98,7 @@ function saved(cv, G, v, o, run) {
     if (o.usb === 2) L.tick(cv, X + 268, 460, 11, GREEN, 4.5);
 }
 function step(cv, x, y, n, s, max) {
-    text(cv, n, x + 8, y + 10, 30, '#ff5a5e', { align: 'center', bold: true, lit: true });
+    text(cv, n, x + 8, y + 10, 30, L.C.line, { align: 'center', bold: true, lit: true });
     text(cv, s, x + 34, y + 9, 25, WHITE, { max: max - 34 });
 }
 
@@ -126,7 +126,7 @@ function values(cv, G, o, act, run) {
     o.all.forEach((q, i) => {
         const x = X0 + Math.floor(i / 5) * (cw + 10), y = 114 + (i % 5) * rh, full = !q.on && o.n >= o.most;
         if (i % 5) L.hair(cv, x + 22, y, cw - 60, 0.17);
-        if (q.on) { L.ramp(cv, x, y + 4, cw, rh - 8, L.R.blade, 0.8); cv.roundRect(x - 1, y + 4, 6, rh - 8, 3, '#ff6466'); }
+        if (q.on) { L.ramp(cv, x, y + 4, cw, rh - 8, L.R.blade, 0.8); cv.roundRect(x - 1, y + 4, 6, rh - 8, 3, L.hex(L.C.bar)); }
         text(cv, q.name, x + 30, y + rh / 2 + 11, 31, white(q.missing || full ? 0.4 : q.on ? 1 : 0.7), { bold: true, max: 330 });
         if (q.missing) text(cv, 'not in this car', x + cw - 24, y + rh / 2 + 8, 20, DIM, { align: 'right', max: 130 });
         else if (q.on) L.tick(cv, x + cw - 60, y + rh / 2, 11, WHITE);

@@ -140,14 +140,14 @@ const PAGE = {
         // 1..12, a bar for each: touched, or the controller turned to it and pressed; the half steps with - and +
         const n = 12, gx = X0 + 30, cw = 700 / n, by = 384;
         for (let i = 0; i < n; i++) {
-            const h = 22 + i * 10, f = cl(level - i), x = Math.round(gx + i * cw + 4), w = Math.round(cw - 8), col = [255, L.lerp(150, 34, i / 11), L.lerp(50, 40, i / 11)], y = by - h;
+            const h = 22 + i * 10, f = cl(level - i), x = Math.round(gx + i * cw + 4), w = Math.round(cw - 8), col = L.C.burb[0].map((q, j) => L.lerp(q, L.C.burb[1][j], i / 11)), y = by - h;
             cv.gradientRect(x, y, w, h, [[0, L.hex([195, 210, 234], 0.15)], [1, L.hex([195, 210, 234], 0.05)]]);
             if (f > 0) {
                 cv.gradientRect(x, y, Math.max(3, w * f), h, [[0, L.hex(col, 0.78)], [0.5, L.hex(col, 0.32)], [1, L.hex(col, 0.16)]]);
                 cv.roundRect(x, y - 2, Math.max(4, w * f), 4, 2, L.hex(col.map((q) => L.lerp(q, 255, 0.35))));
             } else cv.fillRect(x, y, w, 2, white(0.28));
             const top = Math.ceil(level) === i + 1;
-            if (top) L.glow(cv, x + w / 2, y, 60, '#ff5a30', 0.5);
+            if (top) L.glow(cv, x + w / 2, y, 60, L.hex(L.C.burb[1]), 0.5);
             text(cv, i + 1, x + w / 2, by + 34, top ? 32 : 24, top ? WHITE : DIM, { align: 'center', bold: top, lit: true });
         }
         const y = 440, busy = !!m.busy;
@@ -203,7 +203,7 @@ const PAGE = {
         const on = onness(v, act) || 0, cx = 780 + 490 * 0.86;
         for (let i = 0; i < 48; i++) {
             const u = (i - 23.5) / 24, q = (Math.sin(i * 0.7) + Math.sin(i * 1.9) + Math.sin(i * 0.33) + 3) / 6, h = 3 + on * Math.pow(1 - u * u, 0.8) * (24 + 130 * q);
-            cv.roundRect(cx + u * 380 - 4, 236 - h, 8, h * 2, 4, L.hex([240, 43, 48], 0.1 + 0.42 * on * (1 - Math.abs(u) * 0.6)));
+            cv.roundRect(cx + u * 380 - 4, 236 - h, 8, h * 2, 4, L.hex(L.C.rgb, 0.1 + 0.42 * on * (1 - Math.abs(u) * 0.6)));
         }
         L.car(cv, 'snd', v.colour); L.logo(cv, v.tune.tuner);
         pick(cv, v, act, X0, 104, 700, 190);
@@ -294,7 +294,7 @@ function drawPin(cv, v, act) {
     text(cv, p.title, cx, 322, 42, WHITE, { align: 'center', bold: true, max: 660 });
     for (let i = 0; i < p.len; i++) {
         const x = cx + (i - (p.len - 1) / 2) * 58;
-        if (i < p.digits) { L.glow(cv, x, 370, 30, '#ff383a', 0.5); cv.circle(x, 370, 12, '#ff5a5e'); } else cv.arc(x, 370, 9.5, 12, 0, 360, white(0.45));
+        if (i < p.digits) { L.glow(cv, x, 370, 30, L.C.glow, 0.5); cv.circle(x, 370, 12, L.C.line); } else cv.arc(x, 370, 9.5, 12, 0, 360, white(0.45));
     }
     if (p.msg) text(cv, p.msg, cx, 434, 25, p.warn ? ORANGE : SOFT, { align: 'center', max: 760 });
     if (!cv.own) { text(cv, 'Enter the PIN on the touchscreen', cx, 474, 21, DIM, { align: 'center', max: 760 }); return; }

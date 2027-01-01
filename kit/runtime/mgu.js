@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { OnlineApp, logging } = require('oap-sdk');
 const themes = require('./themes');
+const { ThemeShare, withSwitch } = require('./theme_share');
 const { Display } = require('./display');
 const { HmiText } = require('./hmi-text');
 const { getLanguage, followsHmi } = require('./i18n');
@@ -765,7 +766,10 @@ async function runInner(impl) {
     safeBoot = new SafeBoot(DATA_DIR);
     const boot = safeBoot.begin();
     if (boot.safe) log.warn('safe mode: ' + boot.fails + ' failed starts in a row, the last ' + (boot.last && boot.last.step) + ': ' + (boot.last && boot.last.error));
+    SPEC.settings = withSwitch(SPEC.settings);
     const settings = new Settings(SPEC.settings, { memoryOnly: boot.safe });
+    // one colour theme for every app, where switched on (theme_share.js): the one picked last, in any of them
+    const shared = boot.safe ? null : new ThemeShare(SPEC.id, settings, { ids: themes.ids(), log }).start();
     // Stop all (panic.js): every app's work on the car stopped and given back, from any app's settings
     const panic = new Panic(SPEC.id), panicFns = [];
     const onPanic = (fn) => {
@@ -958,6 +962,7 @@ async function runInner(impl) {
         // the GPU overlay meanwhile, so the popup is never covered
         if (st && st.on) st.on('focus', (ev) => ui._setFocus(s.name, !(ev && ev.focus === false)));
     });
+    if (shared) ui.onVisible((name, on) => { if (on) shared.look(); });
     ui.rhmi.on('applicationStackChanged', (stack) => {
         const shown = stack && Object.keys(stack).length > 0 && ('ROOT_APP' in stack);
         Promise.resolve().then(() => (shown ? app.registerHmiVisible() : app.unregisterHmiVisible()))

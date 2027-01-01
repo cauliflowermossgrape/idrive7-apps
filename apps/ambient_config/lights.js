@@ -109,6 +109,8 @@ class Lights extends EventEmitter {
         if (this._probes >= PROBES || this._blocked || (this._probeT !== null && this.now() - this._probeT < PROBE_MS)) return;
         this._probes++; this._probeT = this.now();
         const said = [], from = this.speed(); let reads = false;
+        // (the speed read only since the silence began: main.js)
+        if (this._quiet && this._quiet.speed === null) this._quiet.speed = from;
         for (const [name, at] of [['body module', this.bdc], ['gateway', 0x10], ['engine unit', 0x12]]) {
             if (this._stopped || this._blocked || this._holds.size) break;
             if (at === this.bdc && said.length) continue;
@@ -676,7 +678,7 @@ class Lights extends EventEmitter {
                     // within its hold), so a body module that has gone to sleep is not asked again and again
                     if (w.off && (w.r.tries || 0) + 1 < RELEASE_TRIES) this._release.push(Object.assign({}, w.r, { tries: (w.r.tries || 0) + 1 }));
                     this.error = reply ? 'the body module refused (' + (reply[2] || 0).toString(16) + ')' : this.error || 'no answer from the body module';
-                    if (!reply && !this._quiet) this._quiet = { at: sent, speed: this.speed(), told: false };
+                    if (!reply && !this._quiet) { this._quiet = { at: sent, speed: this.speed(), told: false }; this.emit('silent'); }
                     if (++this._fails >= FAILS) {
                         this.log.warn('lights: ' + this.error + ', pausing');
                         this._fails = 0; this._pauseTill = this.now() + PAUSE_MS;

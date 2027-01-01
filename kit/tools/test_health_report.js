@@ -1,5 +1,5 @@
 'use strict';
-// Fault Scanner > Settings > Health report as QR: faults, Check Control, 12 V charge, oil and coolant, service items and
+// Fault Scanner > Settings > Faults as QR with "Battery, oil and service in the report" on: faults, Check Control, 12 V charge, oil and coolant, service items and
 // then the fault list, as plain text for a phone camera. The car's values come from the watches (stubbed here). No SDK
 // or car needed:
 //   node kit/tools/test_health_report.js
@@ -33,7 +33,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 20));
 (async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'health-'));
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.autoScan = false; S.demo = 'off';
+    const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.autoScan = false; S.demo = 'off'; S.checkControl = true;
     const noop = () => {}, rows = [], clicks = {}, vis = [], handlers = {}, watchers = {};
     await impl.start({
         log: { info: noop, warn: noop, error: noop }, dataDir: dir, spec,
@@ -50,8 +50,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 20));
         hideButton: noop, onLayout: noop, onTab: noop, onScroll: noop, loop: () => ({ kick: noop }),
         settingsRow: (r) => rows.push(r),
     });
-    const row = rows.find((r) => r.label === 'Health report as QR');
-    ok(!!row, 'a Health report as QR row in Settings');
+    const row = rows.find((r) => r.label === 'Faults as QR');
+    ok(!!row && !/Health|battery/.test(row.open().contents().join()), 'off by default: the row has the faults alone');
+    S.health = true;
     const text = () => row.open().contents().map((b) => b.toString()).join('\n');
     let t = text();
     ok(/Faults: no scan yet/.test(t) && /12 V battery: not sent yet/.test(t) && /Service: not sent yet/.test(t), 'before anything: says what is missing');

@@ -37,6 +37,7 @@
 const { mix, ramp, withAlpha } = require('./canvas');
 const { makeLayer, dropLayer } = require('./record');
 const { getLanguage, t: localizeLabel } = require('./i18n');
+const K = require('./look');
 /** Tabs, buttons, choices and picks show their labels as written, a size up from the capitals they replace. */
 const labelText = (value) => localizeLabel(String(value));
 const LABEL = { font: 'bold', spacing: 0.3 };
@@ -155,7 +156,9 @@ function zoneColor(t, g, v, base) {
 const col = (t, c, dflt) => (c ? t[c] || c : dflt);
 
 /* ---------------- panel ---------------- */
-/** Widget chrome in the OEM (G20 / MGU7) style; cached as a layer. Returns the rect drawn: { x, y, w, h }. */
+/** Starts a page on cv: the dark room in the theme's light (look.js). Returns cv. */
+function page(cv, t) { K.stage(cv, t); return cv; }
+/** A part of the page: a corner of light with its title; cached as a layer. Returns the rect drawn: { x, y, w, h }. */
 function panel(cv, t, x, y, w, h, title) { return box(cv, t, x, y, w, stretch(cv, y, h), title); }
 /**
  * Height of a panel at y: one down to the page's bottom goes on down to the screen's where there is room
@@ -181,17 +184,9 @@ const MARGIN = 22;
  */
 function toMargin(room, m) { return room + m - MARGIN; }
 function drawPanel(cv, t, x, y, w, h, title) {
-    // flat light grey overlay; top: a short bold bar in the theme's stripe colours (M tricolour:
-    // light blue, dark blue, red; the last part with an angled end), then a thin white line;
-    // large white title in normal case
-    cv.fillRect(x, y, w, h, withAlpha('#b4bccc', 0.07));
-    const st = t.stripes || [t.accent], BW = 78, gap = 3, sw = (BW - gap * (st.length - 1)) / st.length;
-    st.forEach((c, i) => {
-        const sx = x + i * (sw + gap), last = i === st.length - 1;
-        if (last) cv.quad([[sx, y], [sx + sw, y], [sx + sw - 8, y + 5], [sx, y + 5]], c);
-        else cv.fillRect(sx, y, sw, 5, c);
-    });
-    cv.fillRect(x + BW + 2, y + 2, w - BW - 2, 1.5, withAlpha('#ffffff', 0.9));
+    // a corner of light (look.js tile) and the title: no box, no stripes
+    K.use(t.id);
+    K.tile(cv, x, y, w, h);
     if (title) cv.text(String(title), x + 18, y + 42, 26, t.text, { font: 'bold' });
 }
 
@@ -305,36 +300,150 @@ function ring(cv, t, cx, cy, r, g) {
 }
 
 /* ---------------- bars ---------------- */
+/** Where a bar's or a slider's fill ends: a white line in the light of its colour. y, h: the bar's. */
+function edge(cv, x, y, h, c) {
+    K.glow(cv, x, y + h / 2, Math.max(34, h * 0.95), c, 0.55);
+    cv.roundRect(x - 2.5, y - 4, 5, h + 8, 2.5, '#ffffff');
+}
+/**
+ * The page's main gauge: an arc open at the bottom, its value large in the middle. g = { label, value, unit,
+ * decimals, min, max, zones, color, ramp: 'hot' (to red at g.limit), limit, peak, sub (a line under the unit),
+ * subColor, text (instead of the value), ends: false (without the scale's two ends), ready (a mark on the scale) }.
+ */
+const D0 = -128, DS = 256;
+function dial(cv, t, cx, cy, r, g) {
+    const min = g.min || 0, max = g.max == null ? 100 : g.max, v = g.value, sv = sm(g, 'dial|' + cx + '|' + cy, v);
+    const th = Math.max(10, Math.round(r * 0.13)), at = (a) => D0 + clamp((a - min) / (max - min), 0, 1) * DS, S = Math.ceil(r + 14);
+    const lim = g.limit == null ? max : g.limit, stops = g.ramp === 'hot' ? t.hotRamp || t.ramp : null;
+    const key = ['dial', r, min, max, lim, JSON.stringify(g.zones || []), g.ready, g.ends, stops ? 1 : 0, g.scaleDecimals, t.id].join('|');
+    cv.blit(layer(key, 2 * S, 2 * S + 14, (c) => {
+        c.arc(S, S, r - th, r, D0, D0 + DS, withAlpha('#ffffff', 0.08));
+        // what to look out for: a hair's line outside the arc
+        for (const z of g.zones || []) if (z.color === 'warn' || z.color === 'crit') c.arc(S, S, r + 6, r + 9, at(z.from), at(z.to), withAlpha(t[z.color], 0.9));
+        if (stops && lim < max) c.arc(S, S, r + 6, r + 9, at(lim), D0 + DS, withAlpha(t.crit, 0.9));
+        for (let i = 0; i <= 32; i++) {
+            const a = (D0 + i / 32 * DS) * Math.PI / 180, big = i % 8 === 0, ro = r - th - 9, ri = ro - (big ? 9 : 4);
+            c.line(S + Math.sin(a) * ri, S - Math.cos(a) * ri, S + Math.sin(a) * ro, S - Math.cos(a) * ro, 2, withAlpha('#ffffff', big ? 0.42 : 0.16));
+        }
+        if (isNum(g.ready)) { const a = at(g.ready) * Math.PI / 180; c.line(S + Math.sin(a) * (r + 3), S - Math.cos(a) * (r + 3), S + Math.sin(a) * (r + 12), S - Math.cos(a) * (r + 12), 4, K.GREEN); }
+        if (g.ends !== false && r > 80) {
+            const a = D0 * Math.PI / 180, d = g.scaleDecimals || 0, ex = Math.sin(a) * (r - th / 2), ey = S - Math.cos(a) * (r - th / 2) + 30;
+            c.text(fmt(min, d), S + ex, ey, 19, t.dim, { align: 'center' }); c.text(fmt(max, d), S - ex, ey, 19, t.dim, { align: 'center' });
+        }
+    }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
+    const base = g.color ? t[g.color] || g.color : hue(t);
+    let c = zoneColor(t, g, sv, base);
+    if (isNum(sv)) {
+        const ae = at(sv), hot = stops && c === base, a = ae * Math.PI / 180, rm = r - th / 2;
+        if (hot) c = ramp(stops, clamp((sv - min) / (lim - min), 0, 1));
+        if (ae - D0 > 1) cv.arc(cx, cy, r - th, r, D0, ae, c, { ramp: hot ? stops : fade(c), rampFrom: D0, rampTo: hot ? at(lim) : ae });
+        K.glow(cv, cx + Math.sin(a) * rm, cy - Math.cos(a) * rm, th * 1.9, c, 0.6);
+        cv.line(cx + Math.sin(a) * (r - th - 3), cy - Math.cos(a) * (r - th - 3), cx + Math.sin(a) * (r + 3), cy - Math.cos(a) * (r + 3), 5, '#ffffff');
+    }
+    if (isNum(g.peak) && (!isNum(sv) || g.peak > sv)) cv.arc(cx, cy, r - th - 3, r + 3, at(g.peak) - 0.8, at(g.peak) + 0.8, t.hang || t.accent2);
+    const s = g.text != null ? g.text : fmt(v, g.decimals), big = Math.min(r * 0.72, r * 0.72 * (r * 1.35) / Math.max(1, cv.textWidth(s, r * 0.72, { font: 'num' })));
+    if (g.label) cv.text(labelName(g.label), cx, cy - r * 0.36, Math.max(20, r * 0.15), t.dim, Object.assign({ align: 'center' }, LABEL));
+    cv.text(s, cx, cy + big * 0.36, big, isNum(v) || g.text != null ? (c !== base && !stops ? c : t.text) : t.dim, { align: 'center', font: 'num' });
+    if (g.unit) cv.text(g.unit, cx, cy + r * 0.52, Math.max(20, r * 0.155), t.dim, { align: 'center' });
+    if (g.sub) cv.text(g.sub, cx, cy + r * 0.8, Math.max(20, r * 0.14), g.subColor ? t[g.subColor] || g.subColor : t.dim, { align: 'center', font: 'bold' });
+}
+/** The theme's colour for bars and charts with no colour of their own. */
+function hue(t) { return t.hotRamp ? t.hotRamp[2] : t.ramp ? t.ramp[1] : t.accent; }
+const fades = new Map();
+/** a colour coming out of the dark (kept: the renderer knows a ramp by its stops) */
+function fade(c) {
+    let f = fades.get(c);
+    if (!f) { if (fades.size > 40) fades.clear(); fades.set(c, f = [withAlpha(c, 0.22), withAlpha(c, 0.7), c]); }
+    return f;
+}
+/**
+ * A slider: a thick track filled to its white edge, the value at its right end; a finger drags it anywhere on the
+ * track, - and + at its ends step it (for the controller). g = { label, text, value 0..1, color or ramp (the track's
+ * own colours), set(0..1), less, more, key }.
+ */
+function slider(cv, t, x, y, w, g) {
+    const c = g.color ? t[g.color] || g.color : hue(t), f = clamp(g.value || 0, 0, 1), side = g.less ? 62 : 0;
+    if (g.label) cv.text(labelName(g.label), x, y + 18, 22, t.dim, LABEL);
+    if (g.text != null) cv.text(g.text, x + w, y + 20, 30, t.text, { align: 'right', font: 'num' });
+    const h = 34, ty = y + 34, tx = x + side, tw = w - 2 * side, kx = tx + f * tw;
+    if (g.ramp) cv.rampRect(tx, ty, tw, h, 5, g.ramp);
+    else {
+        cv.roundRect(tx, ty, tw, h, 5, withAlpha('#ffffff', 0.08));
+        if (kx - tx > 1) { if (cv.rampRect) cv.rampRect(tx, ty, kx - tx, h, Math.min(5, (kx - tx) / 2), fade(c)); else cv.roundRect(tx, ty, kx - tx, h, 5, c); }
+    }
+    edge(cv, clamp(kx, tx + 3, tx + tw - 3), ty, h, c);
+    if (g.less) {
+        button(cv, t, x, ty - 5, 50, 44, '-', g.less, { key: g.key + '-' });
+        button(cv, t, x + w - 50, ty - 5, 50, 44, '+', g.more, { key: g.key + '+' });
+    }
+    if (g.set && cv.slide) cv.slide(tx - 8, ty - 14, tw + 16, h + 28, (px, phase) => g.set(clamp((px - tx) / tw, 0, 1), phase));
+}
+/** A small trace without axes: the last point a dot in its light. pts: numbers (or null), oldest first. */
+function spark(cv, t, x, y, w, h, vals, c, lo, hi) {
+    const v = vals.filter(isNum);
+    if (v.length < 2) return;
+    if (lo == null) { lo = Math.min.apply(null, v); hi = Math.max.apply(null, v); const m = Math.max((hi - lo) * 0.1, 0.5); lo -= m; hi += m; }
+    const pts = vals.map((p, i) => (isNum(p) ? [x + i / (vals.length - 1) * w, y + h - clamp((p - lo) / (hi - lo), 0, 1) * h] : null)).filter(Boolean), e = pts[pts.length - 1];
+    cv.fillUnder(pts, y + h, withAlpha(c, 0.1));
+    cv.polyline(pts, 2.5, c);
+    K.glow(cv, e[0], e[1], 22, c, 0.6); cv.circle(e[0], e[1], 5, '#ffffff');
+}
+/**
+ * A row of a list: its name (sub: a word under it), a thick bar of how much of it is left, on the right its value and
+ * under that a second one. g = { name, sub, subColor, frac 0..1 (null: no bar), color, value, more, valueColor, on (chosen:
+ * the blade), run, key, size, barX, barW, last (no line under it) }.
+ */
+function item(cv, t, x, y, w, h, g) {
+    const c = g.color ? t[g.color] || g.color : hue(t), z = g.size || (h > 66 ? 28 : 25), mid = y + h / 2;
+    if (g.on) K.blade(cv, x, y + 3, w, h - 6); else if (!g.last) K.hair(cv, x + 16, y + h, w - 32, 0.17);
+    const bx = g.barX || x + Math.round(w * 0.42), bw = g.barW || Math.round(w * 0.32), bar1 = isNum(g.frac);
+    const nameW = (bar1 ? bx - x : w * 0.55) - 44, base = mid + z * 0.35;
+    K.text(cv, g.name, x + 24, g.sub ? base - 12 : base, z, '#ffffff', { bold: true, max: nameW, lit: g.lit });
+    if (g.sub) K.text(cv, g.sub, x + 24, base + 16, 20, g.subColor ? t[g.subColor] || g.subColor : t.dim, { max: nameW });
+    if (bar1) {
+        const bh = Math.min(20, Math.round(h * 0.3)), by = Math.round(mid - bh / 2), f = clamp(g.frac, 0, 1), fw = Math.max(6, f * bw);
+        cv.roundRect(bx, by, bw, bh, 4, withAlpha('#ffffff', 0.08));
+        if (cv.rampRect) cv.rampRect(bx, by, fw, bh, Math.min(4, fw / 2), fade(c)); else cv.roundRect(bx, by, fw, bh, 4, c);
+        edge(cv, bx + fw, by, bh, c);
+    }
+    const vw = bar1 ? x + w - bx - bw - 44 : w * 0.42;
+    if (g.value) K.text(cv, g.value, x + w - 24, g.more ? base - 12 : base, z, g.valueColor ? t[g.valueColor] || g.valueColor : t.text, { align: 'right', bold: true, max: vw });
+    if (g.more) K.text(cv, g.more, x + w - 24, base + 16, 20, t.dim, { align: 'right', max: vw });
+    if (g.run && cv.own) cv.target(x, y + 2, w, h - 4, g.run, g.key, 0, 'line');
+}
+/**
+ * A reading as a row: its name (sub: a word under it), a thick bar with the parts to look out for tinted, its value large on
+ * the right. g = { name, sub, subColor, value, unit, decimals, min, max, zones, color, ramp, limit, peak, last, barX, barW, id }.
+ */
+function meter(cv, t, x, y, w, h, g) {
+    const mid = y + h / 2, z = h > 74 ? 28 : 25, bx = g.barX || x + Math.round(w * 0.27), bw = g.barW || Math.round(w * 0.53), bh = clamp(Math.round(h * 0.36), 20, 40);
+    if (!g.last) K.hair(cv, x + 8, y + h, w - 16, 0.17);
+    K.text(cv, g.name, x + 24, g.sub ? mid - 4 : mid + z * 0.35, z, '#ffffff', { bold: true, max: bx - x - 44 });
+    if (g.sub) K.text(cv, g.sub, x + 24, mid + 25, 21, g.subColor ? t[g.subColor] || g.subColor : t.dim, { max: bx - x - 44, lit: g.lit });
+    const min = g.min || 0;
+    segBar(cv, t, bx, Math.round(mid - bh / 2 - 3), bw, bh, { panel: false, value: g.value, min, max: g.max, step: (g.max - min) / 10, zones: g.zones, color: g.color || hue(t), ramp: g.ramp, limit: g.limit, peak: g.peak, marks: g.marks, id: g.id });
+    const uw = g.unit ? cv.text(' ' + g.unit, x + w - 24, mid + 17, 26, t.dim, { align: 'right' }) : 0;
+    cv.text(fmt(g.value, g.decimals), x + w - 24 - uw, mid + 17, Math.min(54, h * 0.62), isNum(g.value) ? zoneColor(t, g, g.value, t.text) : t.dim, { align: 'right', font: 'num' });
+}
+/** A name on the left, its value on the right, a fine line under them. */
+function fact(cv, t, x, y, w, name, value, c) {
+    K.text(cv, name, x, y, 23, t.dim, { max: w * 0.62 });
+    K.text(cv, value, x + w, y, 27, c ? t[c] || c : value === '--' ? t.dim : t.text, { align: 'right', bold: true, max: w * 0.6 });
+    K.hair(cv, x, y + 16, w, 0.17);
+}
 /** Nice scale step (1, 2, 2.5, 5 x 10^n) for about n divisions of max. */
 function niceStep(max, n) {
     const raw = max / n, e = Math.pow(10, Math.floor(Math.log10(raw)));
     return [1, 2, 2.5, 5, 10].map((m) => m * e).find((v) => v >= raw * 0.999) || raw;
 }
-/** Slanted slab (OEM bar shape): x0..x1 measured on the bottom edge, top edge shifted right by sl. */
-function slab(cv, x0, x1, y, h, sl, c) {
-    if (x1 - x0 <= 0) return;
-    cv.quad([[x0 + sl, y], [x1 + sl, y], [x1, y + h], [x0, y + h]], c);
-}
-
-/** Slanted slab filled with a colour ramp along x (ramp spans spanX..spanX+spanW). */
-function rampSlab(cv, x0, x1, y, h, sl, stops, spanX, spanW) {
-    if (x1 - x0 <= 0 || h <= 0) return;
-    const at = (x) => ramp(stops, clamp((x - spanX) / spanW, 0, 1));
-    if (x1 - x0 <= sl) { slab(cv, x0, x1, y, h, sl, at((x0 + x1) / 2 + sl / 2)); return; }
-    cv.rampRect(x0 + sl, y, x1 - x0 - sl, h, 0, stops, spanX, spanW);       // the upright middle
-    cv.quad([[x0 + sl, y], [x0 + sl, y], [x0 + sl, y + h], [x0, y + h]], at(x0 + sl / 2));   // left end
-    cv.quad([[x1, y], [x1 + sl, y], [x1, y + h], [x1, y + h]], at(x1 + sl / 2));             // right end
-}
-
 /**
- * Bar gauge in the OEM (G20 sport display) style: label / value header, a slanted grey track,
- * the fill in the theme's bar colour (lighter upper part) ending in a white stripe, a white
- * scale line under it with numbers, and the peak ("hang") along the top edge.
+ * Bar gauge: label / value header, a slim track, the fill brightening towards the value, which is a white mark
+ * with a soft light; ticks and numbers under it, the peak ("hang") as a mark of its own.
  * g.niceMax: extend the scale to the next round number; g.ramp = 'hot': tach colours along
  * the scale; g.color: fill colour (theme key or #hex).
  * g.origin: the fill runs from this value to the value, both ways (regen / use), with a white mark
  * on it; below it in g.negColor. g.head: false leaves out the label / value row (the bar at y).
- * g.track: the empty track's colour. g.ticks: the values marked on the scale line; g.labels:
+ * g.thick: the bar's height. g.track: the empty track's colour. g.ticks: the values marked on the scale line; g.labels:
  * [{ value, text, color, align }] in place of its numbers. g.text / g.valueColor: the value row's text and colour
  * in place of the formatted value. g.peakText: the peak as a number too ("Peak 312"), small, after the label
  * (left out where the label and the value leave no room for it).
@@ -357,38 +466,25 @@ function bar(cv, t, x, y, w, h, g) {
             if (px + cv.textWidth(ps, 20, po) <= x + w - uw - cv.textWidth(vs, 44, { font: 'num' }) - 18) cv.text(ps, px, y + 26, 20, t.hang || t.accent2 || t.dim, po);
         }
     }
-    const bh = 22, by = y + (head ? 44 : 0), SL = 18, bw = w - SL;
+    const bh = g.thick || (head || h >= 44 ? 20 : 14), by = y + (head ? 42 : 4), bw = w;
     const X = (val) => x + clamp((val - min) / (max - min), 0, 1) * bw;
-    slab(cv, x, x + bw, by, bh, SL, g.track ? t[g.track] || g.track : withAlpha('#d4d8de', 0.34));
-    const base = g.color ? t[g.color] || g.color : t.bar || t.accent, c = zoneColor(t, g, sv, base);
+    cv.roundRect(x, by, bw, bh, 5, g.track ? withAlpha(t[g.track] || g.track, 0.5) : withAlpha('#ffffff', 0.1));
+    const base = g.color ? t[g.color] || g.color : t.sel || t.accent, c = zoneColor(t, g, sv, base);
     const stops = g.ramp === 'hot' && c === base ? t.hotRamp || t.ramp : null;
     const o = g.origin == null ? min : clamp(g.origin, min, max), xo = X(o);
-    const cap = 7, top = Math.round(bh * 0.42), oT = SL * (bh - top) / bh;
-    if (isNum(sv) && sv > o && X(sv) > xo) {
-        const xe = X(sv), span = x + bw + SL - xo;
-        if (stops) {
-            // colour of its position on the scale; the upper part lighter
-            const lite = stops.map((s) => mix(s, '#ffffff', 0.28));
-            rampSlab(cv, xo, xe, by + top, bh - top, oT, stops, xo, span);
-            rampSlab(cv, xo + oT, xe + oT, by, top, SL - oT, lite, xo, span);
-        } else {
-            slab(cv, xo, xe, by, bh, SL, c);
-            cv.quad([[xo + SL, by], [xe + SL, by], [xe + oT, by + top], [xo + oT, by + top]], mix(c, '#ffffff', 0.28));
+    if (isNum(sv) && (g.origin == null || X(sv) !== xo)) {
+        // from its start to the value, both ways from an origin; brighter towards the value, which is a round head
+        const xe = X(sv), up = xe >= xo, fc = up ? c : g.negColor ? t[g.negColor] || g.negColor : c, l = Math.min(xo, xe), fw = Math.abs(xe - xo);
+        const hc = stops ? ramp(stops, clamp((xe - xo) / Math.max(1, x + bw - xo), 0, 1)) : fc;
+        if (fw > 1) {
+            if (stops && cv.rampRect) cv.rampRect(l, by, fw, bh, Math.min(4, fw / 2), stops, xo, x + bw - xo);
+            else if (cv.rampRect) cv.rampRect(l, by, fw, bh, Math.min(4, fw / 2), up ? [withAlpha(fc, 0.3), fc] : [fc, withAlpha(fc, 0.3)]);
+            else cv.roundRect(l, by, fw, bh, Math.min(4, fw / 2), fc);
         }
-        if (xe - xo > cap + 4) { slab(cv, xe - cap - 3, xe - cap, by, bh, SL, t.bg); slab(cv, xe - cap, xe, by, bh, SL, '#ffffff'); }
-    } else if (isNum(sv) && sv < o && X(sv) < xo) {
-        // below the origin: the fill runs left, its white stripe at the left end
-        const xe = X(sv), nc = g.negColor ? t[g.negColor] || g.negColor : c;
-        slab(cv, xe, xo, by, bh, SL, nc);
-        cv.quad([[xe + SL, by], [xo + SL, by], [xo + oT, by + top], [xe + oT, by + top]], mix(nc, '#ffffff', 0.28));
-        if (xo - xe > cap + 4) { slab(cv, xe + cap, xe + cap + 3, by, bh, SL, t.bg); slab(cv, xe, xe + cap, by, bh, SL, '#ffffff'); }
+        edge(cv, clamp(xe, x + 3, x + bw - 3), by, bh, hc);
     }
-    if (g.origin != null) cv.line(xo + SL + 5, by - 6, xo - 5, by + bh + 6, 3, t.text);
-    if (isNum(g.peak) && (g.peak - min) / (max - min) > 0.02) {
-        const px = X(g.peak), hc = t.hang || (stops ? ramp(stops, (px - x) / bw) : c);
-        cv.fillRect(x + SL, by - 2, px - x, 5, hc);
-        if (!isNum(sv) || g.peak > sv) cv.line(px + SL, by, px, by + bh, 4, hc);
-    }
+    if (g.origin != null) cv.fillRect(xo - 1, by - 7, 2, bh + 14, withAlpha(t.text, 0.7));
+    if (isNum(g.peak) && (g.peak - min) / (max - min) > 0.02 && (!isNum(sv) || g.peak > sv)) cv.fillRect(X(g.peak) - 1.5, by - 4, 3, bh + 8, t.hang || (stops ? ramp(stops, (X(g.peak) - x) / bw) : c));
     const dec = g.scaleDecimals != null ? g.scaleDecimals : step % 1 ? 1 : 0;
     let marks = g.ticks;
     if (!marks) {
@@ -396,24 +492,23 @@ function bar(cv, t, x, y, w, h, g) {
         for (let a = min; a <= max + 1e-9; a += step) marks.push(a);
         if (max - marks[marks.length - 1] > step * 0.45) marks.push(max);
     }
-    cv.fillRect(x, by + bh + 2, bw, 2, withAlpha('#ffffff', 0.85));
-    marks.forEach((a) => { if (a > min + 1e-9 && a < max - 1e-9) cv.fillRect(X(a) - 2, by + bh + 2, 4, 2, t.bg); });
+    marks.forEach((a) => { if (a > min + 1e-9 && a < max - 1e-9) cv.fillRect(X(a) - 1, by + bh + 4, 2, 5, withAlpha('#ffffff', 0.35)); });
     if (h >= (head ? 80 : 50)) {
         (g.labels || marks.map((a) => ({ value: a, text: fmt(a, dec) }))).forEach((l) =>
-            cv.text(l.text, X(l.value), by + bh + 26, 20, l.color ? t[l.color] || l.color : withAlpha(t.text, 0.85), { align: l.align || 'center', font: 'bold' }));
+            cv.text(l.text, X(l.value), by + bh + 29, 20, l.color ? t[l.color] || l.color : t.dim, { align: l.align || (l.value <= min ? 'left' : l.value >= max ? 'right' : 'center'), font: 'label' }));
     }
 }
 
 /**
- * Tach bar widget (the Redline rev bar as a widget): digital value top right, a slanted bar
- * filling left to right in segments, scale below. g = { label, value, unit, decimals, min, max,
+ * Tach bar widget (the Redline rev bar as a widget): digital value top right, a thick bar
+ * filling left to right, scale below. g = { label, value, unit, decimals, min, max,
  * step (segment size), scale: { every, div, decimals }, peak, marks: [{ value, color }],
  * ramp: 'hot' (theme hot ramp to red at g.limit, solid red above) or zones / g.color per segment }.
  * g.panel = false: no panel / title (just the bar in x, y, w, h).
  */
 function segBar(cv, t, x, y, w, h, g) {
     if (g.panel !== false) { h = stretch(cv, y, h); box(cv, t, x, y, w, h, g.label); }   // (the bar grows with its panel)
-    const min = g.min || 0, max = g.max, v = g.value, sv = sm(g, 'seg|' + x + '|' + y, v), step = g.step || (max - min) / 16, SL = 18;
+    const min = g.min || 0, max = g.max, v = g.value, sv = sm(g, 'seg|' + x + '|' + y, v), step = g.step || (max - min) / 16;
     const hot = g.ramp === 'hot', lim = g.limit == null ? max : g.limit, over = hot && isNum(v) && v >= lim;
     const base = g.color ? t[g.color] || g.color : t.accent;
     const segCol = (mid) => (over ? '#ff2a2a' : hot ? ramp(t.hotRamp || t.ramp, clamp((mid - min) / (lim - min), 0, 1)) : zoneColor(t, g, mid, base));
@@ -422,38 +517,35 @@ function segBar(cv, t, x, y, w, h, g) {
         cv.text(fmt(v, g.decimals), x + w - 24 - uw, y + 60, 64, !isNum(v) ? t.dim : over ? '#ff4a4a' : t.text, { align: 'right', font: 'num' });
         if (g.unit) cv.text(' ' + g.unit, x + w - 24, y + 60, 26, t.dim, { align: 'right' });
     }
-    const bx = x + (g.panel !== false ? 24 : 0), bw = w - (g.panel !== false ? 48 : 0) - SL;
+    const bx = x + (g.panel !== false ? 24 : 0), bw = w - (g.panel !== false ? 48 : 0);
     // (in a panel: the scale's labels end ~20 px over its bottom, as other panels' last lines do)
     const y0 = g.panel !== false ? y + 80 : y, y1 = g.panel !== false ? y + Math.max(130, h - 64) : y + h;
     const X = (val) => bx + clamp((val - min) / (max - min), 0, 1) * bw;
-    const band = (a, b, c, pad) => {
-        pad = pad || 0; const xa = X(a), xb = X(b);
-        if (xb - xa <= 0) return;
-        cv.quad([[xa + SL - pad, y0 - pad], [xb + SL + pad, y0 - pad], [xb + pad, y1 + pad], [xa - pad, y1 + pad]], c);
-    };
-    const gapAt = (val, c) => { const xx = X(val); cv.quad([[xx + SL - 1.5, y0], [xx + SL + 1.5, y0], [xx + 1.5, y1], [xx - 1.5, y1]], c); };
-    band(min, max, t.track);
-    if (hot && lim < max) band(lim, max, withAlpha(t.crit, 0.3));
-    for (const z of g.zones || []) if (!z.tintOnly && (z.color === 'warn' || z.color === 'crit')) band(Math.max(min, z.from), Math.min(max, z.to), withAlpha(t[z.color], 0.25));
+    const bh = y1 - y0;
+    cv.roundRect(bx, y0, bw, bh, 5, withAlpha('#ffffff', 0.07));
+    // the parts to look out for: tinted on the track, a line over it
+    const part = (a, b, c) => { const xa = X(a), xb = X(b); if (xb - xa > 0) { cv.fillRect(xa, y0, xb - xa, bh, withAlpha(c, 0.13)); cv.fillRect(xa, y1 + 2, xb - xa, 3, withAlpha(c, 0.9)); } };
+    for (const z of g.zones || []) if (!z.tintOnly && (z.color === 'warn' || z.color === 'crit')) part(Math.max(min, z.from), Math.min(max, z.to), t[z.color]);
+    if (hot && lim < max) part(lim, max, t.crit);
     if (isNum(sv) && sv > min) {
-        const vv = Math.min(sv, max);
-        band(min, vv, withAlpha(segCol(vv), 0.14), 6);
-        for (let a = min; a < vv; a += step) band(a, Math.min(vv, a + step), segCol(a + step / 2));
-        const xe = X(vv);
-        cv.line(xe, y1 + 4, xe + SL, y0 - 4, 6, '#ffffff');
+        const vv = Math.min(sv, max), xe = X(vv), fw = xe - bx, c = segCol(vv);
+        if (fw > 1) {
+            if (over) cv.roundRect(bx, y0, fw, bh, Math.min(4, fw / 2), c);
+            else if (hot) cv.rampRect(bx, y0, fw, bh, Math.min(4, fw / 2), t.hotRamp || t.ramp, bx, Math.max(1, X(lim) - bx));
+            else cv.rampRect(bx, y0, fw, bh, Math.min(4, fw / 2), fade(c));
+        }
+        edge(cv, clamp(xe, bx + 3, bx + bw - 3), y0, bh, c);
     }
-    for (let a = min + step; a < max - 1e-9; a += step) gapAt(a, t.bg);
     if (isNum(g.peak) && (g.peak - min) / (max - min) > 0.02) {
         const pk = Math.min(g.peak, max), pc = t.hang || (hot && pk >= lim ? '#ff2a2a' : hot ? ramp(t.hotRamp || t.ramp, clamp((pk - min) / (lim - min), 0, 1)) : zoneColor(t, g, pk, base));
-        if (g.hangTop !== false) cv.fillRect(bx + SL, y0 - 2, X(pk) - bx, 5, pc);
-        if (!isNum(sv) || g.peak > sv) cv.line(X(pk) + SL, y0, X(pk), y1, g.hangTop === false ? 3 : 4, pc);
+        if (!isNum(sv) || g.peak > sv) cv.fillRect(X(pk) - 1.5, y0 - 3, 3, bh + 6, pc);
     }
-    for (const m of g.marks || []) { const xx = X(m.value) + SL; cv.fillRect(xx - 2, y0 - 14, 4, 12, t[m.color] || m.color); }
+    for (const m of g.marks || []) { const xx = X(m.value); cv.fillRect(xx - 1.5, y0 - 13, 3, 10, t[m.color] || m.color); }
     const sc = g.scale || {};
     for (let a = min; a <= max + 1e-9; a += step) {
         const xx = X(a), lab = sc.every && Math.abs((a - min) / sc.every - Math.round((a - min) / sc.every)) < 1e-6;
-        cv.fillRect(xx - (lab ? 1.5 : 1), y1 + 8, lab ? 3 : 2, lab ? (sc.tick || 12) : 7, lab ? (hot && a >= lim ? t.crit : t.text) : t.tick);
-        if (lab) cv.text(fmt(a / (sc.div || 1), sc.decimals || 0), xx, y1 + (sc.labelY || 42), sc.size || 24, hot && a >= lim ? t.crit : sc.labelColor ? t[sc.labelColor] || sc.labelColor : t.dim, { align: 'center', font: 'bold' });
+        cv.fillRect(xx - 1, y1 + 8, 2, lab ? 8 : 5, withAlpha('#ffffff', lab ? 0.45 : 0.18));
+        if (lab) cv.text(fmt(a / (sc.div || 1), sc.decimals || 0), xx, y1 + (sc.labelY || 42), sc.size || 24, hot && a >= lim ? t.crit : sc.labelColor ? t[sc.labelColor] || sc.labelColor : t.dim, { align: 'center', font: 'label' });
     }
 }
 
@@ -469,11 +561,7 @@ function stat(cv, t, x, y, w, h, g) {
     if (hist.length > 2 && h > 150) {
         // (the trace stays under the value: at most up to 8 px under its baseline)
         const hx = x + 18, hw = w - 36, hy = y + hb - (g.sub ? MARGIN + 28 : MARGIN), hh = Math.min(60, h * 0.25, hy - vy - 8);
-        let lo = Math.min.apply(null, hist), hi = Math.max.apply(null, hist);
-        if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
-        const pts = g.history.map((p, i) => [hx + (i / Math.max(1, g.history.length - 1)) * hw, isNum(p) ? hy - ((p - lo) / (hi - lo)) * hh : hy]);
-        cv.fillUnder(pts, hy, withAlpha(c, 0.16));
-        cv.polyline(pts, 2.5, withAlpha(c, 0.85));
+        spark(cv, t, hx, hy - hh, hw - 6, hh, g.history, c);
     }
     const vs = fmt(v, g.decimals);
     const vw = cv.textWidth(vs, size, { font: 'num' });
@@ -553,30 +641,39 @@ function chart(cv, t, x, y, w, h, g) {
     const X = (v) => px + (v - x0) / (x1 - x0) * pw, Y = (v) => py + ph - (v - y0) / (y1 - y0) * ph;
     const ys = g.yStep || niceStep(y1 - y0, 4), xs = g.xStep || niceStep(x1 - x0, 5);
     const yf = g.yFmt || ((v) => fmt(v, ys % 1 ? 1 : 0)), xf = g.xFmt || ((v) => fmt(v, xs % 1 ? 1 : 0));
+    // the areas first, sinking into the dark towards the floor; then the grid, the lines, and the newest point
+    const lines = (g.series || []).map((s) => ({ s, c: col(t, s.color, t.accent), pts: (s.pts || []).filter((p) => isNum(p[0]) && isNum(p[1]))
+        .map((p) => [X(p[0]), Y(clamp(p[1], y0 - (y1 - y0) * 0.02, y1 + (y1 - y0) * 0.02))]) })).filter((q) => q.pts.length > 1);
+    const areas = lines.filter((q) => q.s.fill);
+    if (areas.length) {
+        cv.clip(px, py - 4, pw, ph + 8);
+        areas.forEach((q) => cv.fillUnder(q.pts, Y(y0), withAlpha(q.c, (typeof q.s.fill === 'number' ? q.s.fill : 0.16) * 1.5)));
+        cv.gradientRect(px, py, pw, ph, [[0, '#0b0e1400'], [0.25, '#0b0e1420'], [1, '#0b0e14d8']]);
+        cv.noclip();
+    }
     for (let v = y0; v <= y1 + 1e-9; v += ys) {
-        cv.fillRect(px, Math.round(Y(v)), pw, 1, withAlpha(t.tick, v === y0 ? 0.6 : 0.25));
-        cv.text(yf(v), px - 8, Y(v) + 6, 16, t.dim, { align: 'right' });
+        cv.fillRect(px, Math.round(Y(v)), pw, 1, withAlpha('#ffffff', v === y0 ? 0.24 : 0.06));
+        cv.text(yf(v), px - 10, Y(v) + 6, 18, t.dim, { align: 'right' });
     }
-    for (let v = x0; v <= x1 + 1e-9; v += xs) cv.text(xf(v) + (g.xUnit && v + xs > x1 + 1e-9 ? ' ' + g.xUnit : ''), X(v), py + ph + 20, 16, t.dim, { align: 'center' });
-    if (g.yUnit) cv.text(g.yUnit, px - 8, py - 2, 14, t.dim, { align: 'right', font: 'bold' });
+    for (let v = x0; v <= x1 + 1e-9; v += xs) cv.text(xf(v) + (g.xUnit && v + xs > x1 + 1e-9 ? ' ' + g.xUnit : ''), X(v), py + ph + 22, 18, t.dim, { align: 'center' });
+    if (g.yUnit) cv.text(g.yUnit, px - 10, py - 4, 16, t.dim, { align: 'right', font: 'bold' });
     for (const m of g.marks || []) {
-        cv.fillRect(px, Math.round(Y(m.y)), pw, 1, withAlpha(col(t, m.color, t.warn), 0.6));
-        if (m.label) cv.text(m.label, px + pw - 4, Y(m.y) - 5, 14, col(t, m.color, t.warn), { align: 'right' });
+        const c = col(t, m.color, t.warn), my = Math.round(Y(m.y));
+        for (let a = px; a < px + pw; a += 14) cv.fillRect(a, my, Math.min(8, px + pw - a), 2, withAlpha(c, 0.6));
+        if (m.label) cv.text(m.label, px + pw - 4, my - 7, 17, c, { align: 'right' });
     }
-    let any = false;
+    const any = lines.length > 0;
     cv.clip(px, py - 4, pw, ph + 8);
-    for (const s of g.series || []) {
-        const pts = (s.pts || []).filter((p) => isNum(p[0]) && isNum(p[1])).map((p) => [X(p[0]), Y(clamp(p[1], y0 - (y1 - y0) * 0.02, y1 + (y1 - y0) * 0.02))]);
-        if (pts.length < 2) continue;
-        any = true;
-        const c = col(t, s.color, t.accent);
-        if (s.fill) cv.fillUnder(pts, Y(y0), withAlpha(c, typeof s.fill === 'number' ? s.fill : 0.16));
+    for (const q of lines) {
+        const s = q.s, pts = q.pts, c = q.c;
         if (s.dash) {
             for (let i = 1; i < pts.length; i++) {
                 const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
                 cv.line(ax, ay, ax + (bx - ax) * 0.5, ay + (by - ay) * 0.5, s.width || 2, c);
             }
-        } else cv.polyline(pts, s.width || 2.5, c);
+        } else cv.polyline(pts, s.width || 3, c);
+        const e = pts[pts.length - 1];
+        if (!s.dash && s.end !== false && e[0] < px + pw - 5) { K.glow(cv, e[0], e[1], 24, c, 0.6); cv.circle(e[0], e[1], 5, '#ffffff'); }
     }
     cv.noclip();
     if (!any && g.empty) cv.text(g.empty, px + pw / 2, py + ph / 2, 22, t.dim, { align: 'center' });
@@ -591,6 +688,7 @@ function chart(cv, t, x, y, w, h, g) {
  */
 function table(cv, t, x, y, w, cols, rows, g) {
     g = g || {};
+    K.use(t.id);
     const rh = g.rowH || 40, hs = g.headerSize || 16, sz = g.size || 24;
     let cx = x;
     const xs = cols.map((c) => { const at = cx; cx += c.w; return at; });
@@ -602,7 +700,7 @@ function table(cv, t, x, y, w, cols, rows, g) {
     if (!rows.length && g.empty) { cv.text(g.empty, x, top + rh * 0.8, 24, t.dim); return; }
     rows.forEach((r, k) => {
         const ry = top + k * rh;
-        if (g.stripe !== false && k % 2 === 1) cv.fillRect(x - 8, ry, w + 16, rh, withAlpha('#ffffff', 0.03));
+        if (g.stripe !== false) K.hair(cv, x, ry + rh - 1, w, 0.16);
         cols.forEach((c, i) => {
             const cell = r[i];
             if (cell == null) return;
@@ -613,12 +711,13 @@ function table(cv, t, x, y, w, cols, rows, g) {
     });
 }
 
-/** Rounded status label: g = { color, filled (alpha), size, spacing }. Returns its width. */
+/** Status label over a line in its colour: g = { color, filled (alpha), size, spacing }. Returns its width. */
 function pill(cv, t, x, y, w, h, text, g) {
     g = g || {};
-    const c = col(t, g.color, t.accent);
-    cv.roundRect(x, y, w, h, Math.min(6, h / 2), withAlpha(c, g.filled == null ? 0.22 : g.filled));
-    cv.text(nameCase(text), x + w / 2, y + h / 2 + (g.size || 20) * 0.36, g.size || 20, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 0.3 : g.spacing });
+    const c = col(t, g.color, t.accent), z = g.size || 20, lh = Math.max(2, Math.round(h * 0.06));
+    cv.fillRect(x, y, w, h, withAlpha(c, g.filled == null ? 0.07 : g.filled * 0.35));
+    cv.fillRect(x, y + h - lh, w, lh, withAlpha(c, 0.75));
+    cv.text(nameCase(text), x + w / 2, y + h / 2 + z * 0.36, z, g.textColor ? col(t, g.textColor, t.text) : c, { align: 'center', font: 'bold', spacing: g.spacing == null ? 0.3 : g.spacing });
     return w;
 }
 
@@ -670,11 +769,11 @@ function gmeter(cv, t, cx, cy, r, g) {
         const x = S, y = S;
         for (let ring_ = 0.5; ring_ <= max + 1e-6; ring_ += 0.5) {
             const rr = (ring_ / max) * r;
-            c.arc(x, y, rr - 1.5, rr + 1.5, 0, 360, ring_ % 1 === 0 ? t.tick : withAlpha(t.tick, 0.5));
+            c.arc(x, y, rr - 1, rr + 1, 0, 360, withAlpha('#ffffff', ring_ % 1 === 0 ? 0.3 : 0.14));
             c.text(ring_.toFixed(1), x + rr * 0.7071 + 6, y - rr * 0.7071 - 4, 22, t.dim);
         }
-        c.line(x - r, y, x + r, y, 2, withAlpha(t.tick, 0.6));
-        c.line(x, y - r, x, y + r, 2, withAlpha(t.tick, 0.6));
+        c.line(x - r, y, x + r, y, 1, withAlpha('#ffffff', 0.16));
+        c.line(x, y - r, x, y + r, 1, withAlpha('#ffffff', 0.16));
         c.text(flip ? 'Accel' : 'Brake', x, y + r - 14, 22, t.dim, Object.assign({ align: 'center' }, LABEL));
         c.text(flip ? 'Brake' : 'Accel', x, y - r + 32, 22, t.dim, Object.assign({ align: 'center' }, LABEL));
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
@@ -683,14 +782,13 @@ function gmeter(cv, t, cx, cy, r, g) {
     tr.forEach((p, i) => {
         if (!isNum(p[0]) || !isNum(p[1])) return;
         const [x, y] = P(p[0], p[1]);
-        cv.circle(x, y, 4, withAlpha(t.accent, 0.08 + 0.5 * (i / tr.length)));
+        cv.circle(x, y, 4, withAlpha(t.sel || t.accent, 0.06 + 0.5 * (i / tr.length)));
     });
     const lat = sm(g, 'gm-lat|' + cx + '|' + cy, g.lat), lon = sm(g, 'gm-lon|' + cx + '|' + cy, g.long);
     if (isNum(lat) && isNum(lon)) {
         const [x, y] = P(lat, lon);
-        cv.circle(x, y, 16, withAlpha(t.accent, 0.25));
-        cv.circle(x, y, 10, t.accent);
-        cv.circle(x, y, 4, t.text);
+        if (cv.picture) K.glow(cv, x, y, 60, t.sel || t.accent, 0.7); else cv.circle(x, y, 16, withAlpha(t.sel || t.accent, 0.3));
+        cv.circle(x, y, 9, '#ffffff');
         const tot = Math.sqrt(g.lat * g.lat + g.long * g.long);
         cv.text(tot.toFixed(2) + ' g', cx, cy + r + 44, 40, t.text, { align: 'center', font: 'num' });
     } else {
@@ -875,7 +973,6 @@ function onColour(c) {
     const l = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
     return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] > 0.35 ? '#000000' : '#ffffff';
 }
-const BTN_FILL = '#ffffff17', BTN_EDGE = '#ffffff33';
 const SIGNS = { '-': 'minus', '+': 'plus', '<': 'left', '>': 'right', '^': 'up', v: 'down' };
 /** A pressed button, chip or choice lights up this long (pressed: key -> when). */
 const PRESS_MS = 180, pressed = new Map();
@@ -902,25 +999,36 @@ function button(cv, t, x, y, w, h, label, run, opts) {
     }
     // a one-character label of a sign or an arrow is drawn as its glyph
     if (!o.glyph && SIGNS[label]) o = Object.assign({}, o, { glyph: SIGNS[label] });
-    const S = t.sel || t.accent, c = o.color || S, r = o.round ? h / 2 : Math.min(6, h / 2);
-    const text = labelText(label), opt = Object.assign({ align: 'center' }, LABEL), size = h * 0.42;
+    K.use(t.id);
+    const text = labelText(label), opt = Object.assign({ align: 'center' }, LABEL), press = lit(o.key || label);
+    let size = Math.min(25, h * 0.46);
     if (!w) w = Math.max(h * 2.4, cv.textWidth(text, size, opt) + h * 0.9);
-    // primary: lit from below in its colour, with a glow and an edge
-    if (o.primary) {
-        if (!o.busy) halo(cv, x, y, w, h, r, c, 0.35, 12);
-        cv.roundRect(x, y, w, h, r, t.bg);
-        litUp(cv, x, y, w, h, r, c, o.busy ? 0.08 : 0.2, o.busy ? 0.25 : 0.6);
-        cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(c, o.busy ? 0.4 : 0.9));
-    } else {
-        cv.roundRect(x, y, w, h, r, BTN_FILL);
-        cv.strokeRoundRect(x, y, w, h, r, 1, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
+    while (size > 14 && cv.textWidth(text, size, opt) > w - 10) size -= 0.5;
+    // a word over a line of light; primary: in the theme's colour (or o.color), glowing
+    const main = o.primary && !o.busy, own = o.color && o.color !== (t.sel || t.accent);
+    if (main && own) { cv.fillRect(x, y, w, h, withAlpha(o.color, 0.12)); cv.fillRect(x, y + h - 3, w, 3, withAlpha(o.color, 0.9)); }
+    else {
+        K.ramp(cv, x, y, w, h, main ? K.R.red : K.R.pale, main ? 0.34 : press ? 0.3 : 0.09);
+        K.ramp(cv, x, y + h - 3, w, 3, main ? K.R.redLine : K.R.pale, main ? 0.95 : o.busy ? 0.16 : 0.42);
     }
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.22));
-    const fg = o.primary ? (o.busy ? withAlpha(t.text, 0.6) : t.text) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
-    if (o.glyph) glyph(cv, o.glyph, x + w / 2, y + h / 2, h * 0.2, fg);
-    else cv.text(text, x + w / 2, y + h / 2 + size * 0.36, size, fg, opt);
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
+    if (main) K.glow(cv, x + w / 2, y + h, w * 0.42, own ? o.color : K.C.glow, 0.2);
+    if (press && main) K.ramp(cv, x, y, w, h, K.R.pale, 0.25);
+    const fg = o.busy ? withAlpha(t.dim, 0.6) : main ? '#ffffff' : o.color || '#d5dde8';
+    if (o.glyph) glyph(cv, o.glyph, x + w / 2, y + h / 2, Math.min(13, h * 0.2), fg);
+    else cv.text(text, x + w / 2, y + h / 2 + size * 0.34, size, fg, opt);
+    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, 0, 'line');
     return w;
+}
+/**
+ * The arrows of a list longer than its page, right end at xr: "6-10 / 40", up, down, a page a press. top: the first row shown,
+ * per: the rows that fit, set(top) moves it. Nothing where all rows fit. Returns the width taken.
+ */
+function pager(cv, t, xr, y, top, per, total, set) {
+    if (total <= per) return 0;
+    const last = Math.max(0, total - per), move = (d) => () => set(clamp(top + d * per, 0, last)), own = cv.own;
+    if (own) { button(cv, t, xr - 52, y, 52, 46, '', move(1), { key: 'list-down', glyph: 'down', busy: top >= last }); button(cv, t, xr - 110, y, 52, 46, '', move(-1), { key: 'list-up', glyph: 'up', busy: top <= 0 }); }
+    const w = cv.text((top + 1) + '-' + Math.min(total, top + per) + ' / ' + total, xr - (own ? 126 : 0), y + 32, 22, t.dim, { align: 'right' });
+    return w + (own ? 126 : 0);
 }
 /** A button's glyph, centred at cx, cy, s px from the centre to its tips. */
 function glyph(cv, g, cx, cy, s, c) {
@@ -943,23 +1051,18 @@ function glyph(cv, g, cx, cy, s, c) {
  */
 function segment(cv, t, x, y, w, h, items) {
     if (!cv.own) return 0;
-    const S = t.sel || t.accent, p = 4, iw = (w - 2 * p) / Math.max(1, items.length);
-    cv.roundRect(x, y, w, h, 6, '#00000073');
-    cv.strokeRoundRect(x, y, w, h, 6, 1, '#ffffff2e');
-    const opt = Object.assign({ align: 'center' }, LABEL), size = Math.min(20, Math.max(17, h * 0.46));
+    K.use(t.id);
+    const iw = w / Math.max(1, items.length), opt = Object.assign({ align: 'center' }, LABEL), size = Math.min(23, Math.max(18, h * 0.5));
     items.forEach((it, i) => {
-        const ix = x + p + i * iw, iy = y + p, ih = h - 2 * p;
-        // the chosen one lit from below, a glowing line under it
+        const ix = x + i * iw, a = it.busy ? 0.45 : 1, press = lit(it.key || it.label);
         if (it.on) {
-            litUp(cv, ix, iy, iw, ih, 4, S, 0.04, it.busy ? 0.2 : 0.42);
-            if (!it.busy) halo(cv, ix + 8, iy + ih - 3, iw - 16, 2, 1, S, 0.5, 8);
-            cv.fillRect(ix + 8, iy + ih - 3, iw - 16, 2, it.busy ? withAlpha(S, 0.5) : S);
+            K.ramp(cv, ix, y, iw, h, K.R.red, 0.34 * a); K.ramp(cv, ix, y + h - 3, iw, 3, K.R.redLine, 0.95 * a);
+            if (!it.busy) K.glow(cv, ix + iw / 2, y + h, iw * 0.3, K.C.glow, 0.2);
+        } else {
+            K.ramp(cv, ix, y + h - 2, iw, 2, K.R.pale, press ? 0.6 : 0.2);
         }
-        if (i && !it.on && !items[i - 1].on) cv.fillRect(ix, iy + 6, 1, ih - 12, withAlpha('#ffffff', 0.12));
-        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 4, withAlpha('#ffffff', 0.18));
-        cv.text(fit(cv, labelText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
-            it.on ? (it.busy ? withAlpha(t.text, 0.6) : t.text) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
-        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 4);
+        cv.text(fit(cv, labelText(it.label), size, iw - 12, opt), ix + iw / 2, y + h / 2 + size * 0.36, size, K.white((it.on ? 1 : press ? 0.9 : 0.62) * a), opt);
+        if (!it.busy && it.run) cv.target(ix, y, iw, h, pressing(it.key || it.label, it.run), it.key || it.label, 0, 'line');
     });
     return w;
 }
@@ -972,31 +1075,24 @@ function segment(cv, t, x, y, w, h, items) {
 function chip(cv, t, x, y, w, h, label, n, run, opts) {
     const o = opts || {};
     if (!cv.own) return 0;
-    const S = t.sel || t.accent, on = !!n, a = o.busy ? 0.45 : 1, r = Math.min(8, h / 2);
-    cv.roundRect(x, y, w, h, r, '#ffffff0d');
-    if (on) picked(cv, t, x, y, w, h, r, o.busy);
-    else cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha('#ffffff', 0.12 * a));
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.18));
-    const opt = LABEL, cr = h * 0.22, cx = x + w - cr - 14, cy = y + h / 2, room = w - 2 * cr - 52, txt = labelText(label);
+    K.use(t.id);
+    const on = !!n, a = o.busy ? 0.45 : 1, cy = y + h / 2, opt = LABEL, room = w - 62, txt = labelText(label);
+    if (on) picked(cv, t, x, y, w, h, 0, o.busy);
+    else K.hair(cv, x + 10, y + h - 1, w - 16, 0.2 * a);
+    if (lit(o.key || label)) K.ramp(cv, x, y, w, h, K.R.pale, 0.2);
     // a long name a little smaller before it is cut
-    let size = Math.min(o.maxSize || 19, h * 0.4);
+    let size = Math.min(o.maxSize || 21, h * 0.46);
     while (size > 14 && cv.textWidth(txt, size, opt) > room) size -= 0.5;
-    cv.text(fit(cv, txt, size, room, opt), x + 24, cy + size * 0.36, size, withAlpha(t.text, on ? a : 0.85 * a), opt);
-    if (on) {
-        if (!o.busy) for (let i = 3; i >= 1; i--) cv.circle(cx, cy, cr + i * 2.5, withAlpha(S, 0.08 * (4 - i)));
-        cv.circle(cx, cy, cr, withAlpha(S, a));
-        if (n !== true) cv.text(String(n), cx, cy + cr * 0.45, cr * 1.15, onColour(S), { align: 'center', font: 'bold' });
-    } else cv.arc(cx, cy, cr - 1.5, cr, 0, 360, withAlpha('#ffffff', 0.3 * a));
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
+    cv.text(fit(cv, txt, size, room, opt), x + 18, cy + size * 0.36, size, K.white((on ? 1 : 0.74) * a), opt);
+    if (on && n === true) K.tick(cv, x + w - 24, cy, 8, K.white(a));
+    else if (on) cv.text(String(n), x + w - 24, cy + size * 0.36, size, K.white(a), { align: 'center', font: 'bold' });
+    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, 0, 'line');
     return w;
 }
 /** A picked row of a list: a sweep of the theme's colour from the left, an edge, a glowing mark at its left (dimmed: busy). */
 function picked(cv, t, x, y, w, h, r, busy) {
-    const S = t.sel || t.accent, a = busy ? 0.45 : 1, mh = Math.max(8, h - 20);
-    cv.rampRect(x, y, w, h, r, [withAlpha(S, 0.34 * a), withAlpha(S, 0.02)]);
-    cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha(S, 0.45 * a));
-    if (!busy) halo(cv, x + 8, y + (h - mh) / 2, 4, mh, 2, S, 0.6, 10);
-    cv.roundRect(x + 8, y + (h - mh) / 2, 4, mh, 2, withAlpha(S, a));
+    K.use(t.id);
+    K.blade(cv, x, y + 1, w, h - 2, busy ? 0.4 : 1, 0);
 }
 /** s cut to w px at size (with an ellipsis). */
 function fit(cv, s, size, w, opt) {
@@ -1014,7 +1110,7 @@ function stripes(cv, t, x, y, w) {
 }
 
 module.exports = {
-    BAR_H, TOP, BOTTOM, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, stat, readout,
-    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
+    BAR_H, TOP, BOTTOM, page, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, dial, item, meter, fact, edge, fade, hue, slider, spark, stat, readout,
+    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, pager, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

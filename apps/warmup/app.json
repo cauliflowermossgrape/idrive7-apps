@@ -8,7 +8,7 @@
       "description": "根据机油和冷却液温度估算剩余暖机时间，提示何时可提高负荷，并提供安全转速上限、涡轮冷却倒计时和冷启动计数。支持汇总并比较每次行程，以及对比调整前后的数据。"
     }
   },
-  "version": "1.12.15",
+  "version": "1.13.1",
   "vendor": "custom",
   "loggingId": "OA9A",
   "iconGlyph": "temp",
@@ -112,192 +112,25 @@
     }
   ],
   "settings": [
-    {
-      "key": "warmOil",
-      "label": "Oil is warm at",
-      "type": "number",
-      "unit": "°C",
-      "unitBy": "tempUnit",
-      "units": { "f": { "unit": "°F", "mul": 1.8, "add": 32 } },
-      "default": 80,
-      "steps": [
-        60,
-        70,
-        75,
-        80,
-        85,
-        90,
-        100
-      ]
-    },
-    {
-      "key": "warmCoolant",
-      "label": "Coolant is warm at",
-      "type": "number",
-      "unit": "°C",
-      "unitBy": "tempUnit",
-      "units": { "f": { "unit": "°F", "mul": 1.8, "add": 32 } },
-      "default": 80,
-      "steps": [
-        60,
-        70,
-        75,
-        80,
-        85,
-        90
-      ]
-    },
-    {
-      "key": "warmGearbox",
-      "label": "Gearbox oil is warm at",
-      "type": "number",
-      "unit": "°C",
-      "unitBy": "tempUnit",
-      "units": { "f": { "unit": "°F", "mul": 1.8, "add": 32 } },
-      "default": 60,
-      "steps": [40, 50, 60, 70, 80]
-    },
-    {
-      "key": "engine",
-      "label": "Engine",
-      "type": "choice",
-      "default": "auto",
-      "options": [
-        ["auto", "Auto (from the car)"],
-        ["diesel", "Diesel"],
-        ["petrol", "Petrol"]
-      ]
-    },
-    {
-      "key": "coldLimit",
-      "label": "Rev limit when cold",
-      "type": "number",
-      "unit": "rpm",
-      "default": 0,
-      "labels": {"0": "Auto"},
-      "reset": 1,
-      "steps": [
-        0,
-        2000,
-        2500,
-        3000,
-        3500,
-        4000,
-        4500,
-        5000,
-        5500
-      ]
-    },
-    {
-      "key": "redline",
-      "label": "Redline",
-      "type": "number",
-      "unit": "rpm",
-      "default": 0,
-      "labels": {"0": "Auto"},
-      "reset": 1,
-      "steps": [
-        0,
-        4000,
-        4500,
-        5000,
-        5500,
-        5800,
-        6000,
-        6200,
-        6500,
-        6800,
-        7000,
-        7200,
-        7500,
-        7800,
-        8000,
-        8500,
-        9000
-      ]
-    },
-    {
-      "key": "cooldown",
-      "label": "Turbo cool-down after hard driving",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "driveCsv",
-      "label": "Record a CSV of each drive",
-      "type": "bool",
-      "default": false
-    },
-    {"key": "compareWith", "label": "Compare a drive with", "type": "choice", "default": "prev",
-     "options": [["prev", "The drive before"], ["avg10", "The average of the 10 before it"]]},
-    {"key": "markLabel", "label": "Change to mark", "type": "choice", "default": "Service",
-     "options": [["Service", "Service"], ["New part", "New part"], ["Tyres", "Tyres"], ["Setting change", "Setting change"], ["Fuel brand", "Fuel brand"], ["Other", "Other"]]},
-    {"key": "compareKind", "label": "Before / After compares", "type": "choice", "default": "all",
-     "options": [["all", "All drives"], ["length", "Drives of a similar length"], ["speed", "Drives of a similar average speed"]]},
-    {"key": "widgetFit", "label": "Home-screen widget: picture", "type": "choice", "default": "large", "options": [["small", "Small, clear of the edges"], ["medium", "Medium"], ["large", "Fill the widget"]]},
-    {
-      "key": "tempUnit",
-      "label": "Temperature unit",
-      "type": "choice",
-      "default": "c",
-      "options": [
-        [
-          "c",
-          "Celsius"
-        ],
-        [
-          "f",
-          "Fahrenheit"
-        ]
-      ]
-    },
-    {
-      "key": "theme",
-      "label": "Colour theme",
-      "type": "choice",
-      "default": "m_tricolour",
-      "options": [
-        [
-          "m_red",
-          "M Red"
-        ],
-        [
-          "m_tricolour",
-          "M Tricolour"
-        ],
-        [
-          "ice",
-          "Ice White"
-        ],
-        [
-          "amber",
-          "Night Amber"
-        ]
-      ]
-    },
-    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full",
-     "options": [["full", "Full screen"], ["standard", "Standard"]]},
-    {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto",
-     "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]]},
-    {
-      "key": "demo",
-      "label": "Demo data",
-      "type": "choice",
-      "default": "auto",
-      "options": [
-        [
-          "auto",
-          "Auto"
-        ],
-        [
-          "on",
-          "Always"
-        ],
-        [
-          "off",
-          "Never"
-        ]
-      ]
-    }
+    {"key": "warmOil", "label": "Oil is warm at", "type": "number", "unit": "°C", "unitBy": "tempUnit", "units": {"f": {"unit": "°F", "mul": 1.8, "add": 32}}, "default": 80, "steps": [60, 70, 75, 80, 85, 90, 100], "group": "Your car"},
+    {"key": "warmCoolant", "label": "Coolant is warm at", "type": "number", "unit": "°C", "unitBy": "tempUnit", "units": {"f": {"unit": "°F", "mul": 1.8, "add": 32}}, "default": 80, "steps": [60, 70, 75, 80, 85, 90], "group": "Your car"},
+    {"key": "warmGearbox", "label": "Gearbox oil is warm at", "type": "number", "unit": "°C", "unitBy": "tempUnit", "units": {"f": {"unit": "°F", "mul": 1.8, "add": 32}}, "default": 60, "steps": [40, 50, 60, 70, 80], "group": "Your car"},
+    {"key": "cooldown", "label": "Turbo cool-down after hard driving", "type": "bool", "default": true, "group": "Your car"},
+    {"key": "tempUnit", "label": "Temperature unit", "type": "choice", "default": "c", "options": [["c", "Celsius"], ["f", "Fahrenheit"]], "group": "Your car"},
+    {"key": "trendPage", "label": "Temperature trend page", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "coldPage", "label": "Cold starts page", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "compareViews", "label": "Compare drives, before and after a change", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "compareWith", "label": "Compare a drive with", "type": "choice", "default": "prev", "options": [["prev", "The drive before"], ["avg10", "The average of the 10 before it"]], "when": {"compareViews": true}, "group": "More pages and data"},
+    {"key": "compareKind", "label": "Before / After compares", "type": "choice", "default": "all", "options": [["all", "All drives"], ["length", "Drives of a similar length"], ["speed", "Drives of a similar average speed"]], "when": {"compareViews": true}, "group": "More pages and data"},
+    {"key": "markLabel", "label": "Change to mark", "type": "choice", "default": "Service", "options": [["Service", "Service"], ["New part", "New part"], ["Tyres", "Tyres"], ["Setting change", "Setting change"], ["Fuel brand", "Fuel brand"], ["Other", "Other"]], "when": {"compareViews": true}, "group": "More pages and data"},
+    {"key": "driveCsv", "label": "Record a CSV of each drive", "type": "bool", "default": false, "group": "More pages and data"},
+    {"key": "engine", "label": "Engine", "type": "choice", "default": "auto", "options": [["auto", "Auto (from the car)"], ["diesel", "Diesel"], ["petrol", "Petrol"]], "group": "Engine"},
+    {"key": "coldLimit", "label": "Rev limit when cold", "type": "number", "unit": "rpm", "default": 0, "labels": {"0": "Auto"}, "reset": 1, "steps": [0, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500], "group": "Engine"},
+    {"key": "redline", "label": "Redline", "type": "number", "unit": "rpm", "default": 0, "labels": {"0": "Auto"}, "reset": 1, "steps": [0, 4000, 4500, 5000, 5500, 5800, 6000, 6200, 6500, 6800, 7000, 7200, 7500, 7800, 8000, 8500, 9000], "group": "Engine"},
+    {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
+    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"},
+    {"key": "widgetFit", "label": "Home-screen widget: picture", "type": "choice", "default": "large", "options": [["small", "Small, clear of the edges"], ["medium", "Medium"], ["large", "Fill the widget"]], "group": "Look"},
+    {"key": "renderer", "label": "Renderer", "type": "choice", "default": "auto", "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]], "group": "Look"},
+    {"key": "demo", "label": "Demo data", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]], "group": "Look"}
   ]
 }

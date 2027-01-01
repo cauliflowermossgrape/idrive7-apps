@@ -134,7 +134,7 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     const run = async (opts) => {
         delete require.cache[path.join(APP, 'main.js')];
         require(path.join(APP, 'main.js'));
-        const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.demo = opts.demo || 'off';
+        const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.demo = opts.demo || 'off'; Object.assign(S, opts.set || { wheelsPage: true, batteryPage: true, garagePage: true, wear: true });
         const noop = () => {}, clicks = {}, h = {}, vis = [];
         let visible = opts.visible !== false;
         let frame = null, tab = null, layout = null, texts = [], last = null;
@@ -156,46 +156,44 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
         const show = async (on) => { visible = on; vis.forEach((f) => f('MAIN', on)); await draw(); };
         return { S, clicks, h, bg: ctx.background, draw, show, bgLinks, page: async (i) => { tab(i); return draw(); }, targets: () => last.targets, dir: opts.dir };
     };
-    const P = { Service: 0, Intervals: 2, Wheels: 3, Battery: 4, Garage: 5, Help: 6 };
+    const P = { Service: 0, Items: 2, Wheels: 3, Battery: 4, Garage: 5 };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'service-more-'));
     let a = await run({ dir });
     ok(a.bgLinks === 0, 'the background makes no diagnostic link');
     let x = await a.page(P.Service);
     ok(!/YOUR OWN/i.test(x), 'Service page: no own rows until one is marked');
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 50000, fluidLevelFuelTank: 30, range: 400 });
-    x = await a.page(P.Intervals);
-    ok(/50 000 km/.test(x) && /not marked yet/.test(x) && !/DEMO/i.test(x), 'Intervals: the odometer from the background, nothing marked yet');
+    x = await a.page(P.Items);
+    ok(/50 000 km/.test(x) && /Not marked/.test(x) && !/DEMO/i.test(x), 'My items: the odometer from the background, nothing marked yet');
     a.clicks.BTN_RESET();
     x = await a.draw();
-    ok(!fs.existsSync(path.join(dir, 'own.json')) && /Press again to mark Engine oil done today/.test(x), 'Intervals: Reset service once only asks');
+    ok(!fs.existsSync(path.join(dir, 'own.json')) && /Press again to mark Engine oil done today/.test(x), 'My items: Reset service once only asks');
     a.clicks.BTN_RESET();
     x = await a.draw();
-    ok(/LEFT \| 10 000 \|/i.test(x) && /1 FINE/i.test(x), 'Intervals: twice marks engine oil, 10 000 km left');
+    ok(/\| 10 000 \| km left/.test(x), 'My items: twice marks engine oil, 10 000 km left');
     x = await a.page(P.Service);
-    ok(/Engine oil \(own\)/.test(x) && /10 000 km left/.test(x) && /YOUR OWN, OK/i.test(x), 'Service page: your own engine oil next to the car\'s items, named "(own)": ' + x);
+    ok(/Engine oil \(own\)/.test(x) && /10 000 km left/.test(x) && /Your own \|/.test(x), 'Service page: your own engine oil next to the car\'s items, named "(own)": ' + x);
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 59500 });
-    x = await a.page(P.Intervals);
-    ok(/LEFT \| 500 \|/i.test(x) && /1 SOON/i.test(x), 'Intervals: after 9 500 km, 500 km left, soon');
+    x = await a.page(P.Items);
+    ok(/\| 500 \| km left/.test(x) && /Due soon/.test(x), 'My items: after 9 500 km, 500 km left, soon');
     runs.forEach((b) => b.stop());
     a = await run({ dir });
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 60200 });
-    x = await a.page(P.Intervals);
-    ok(/OVERDUE \| 200 \|/i.test(x) && /1 DUE/i.test(x), 'kept over a restart: 200 km overdue');
+    x = await a.page(P.Items);
+    ok(/\| 200 \| km overdue/.test(x) && /Due now/.test(x), 'kept over a restart: 200 km overdue');
     x = await a.page(P.Service);
-    ok(/\| 0 \| items \| 0 \| items \|/.test(x) && /YOUR OWN, DUE/i.test(x), 'Service page: the car\'s tiles count the car\'s items only; the own row says due: ' + x);
+    ok(!/1 due now/.test(x) && /Your own, due/.test(x), 'Service page: the count is the car\'s items only; the own row says due: ' + x);
     // (the car has no items here: the own row is the selected one)
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     x = await a.draw();
     ok(/your own item, not the car's/.test(x) && JSON.parse(fs.readFileSync(path.join(dir, 'own.json'), 'utf8')).oil.km === 50000,
         'Service page: Reset service on an own row does not mark it (Reset there is only the car\'s): ' + x);
-    x = await a.page(P.Intervals);
+    x = await a.page(P.Items);
     a.clicks.BTN_RESET(); a.clicks.BTN_RESET();
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 61000 });
     x = await a.draw();
-    ok(/LEFT \| 9 200 \|/i.test(x), 'Intervals: Reset service twice marks it done there');
-    a.clicks.BTN_DETAILS();
-    x = await a.draw();
-    ok(/your interval 10 000 km/.test(x) && /10 200/.test(x) && /HISTORY 2\/3/i.test(x), 'Intervals > History (Details: next view): the km between services against the interval');
+    ok(/\| 9 200 \| km left/.test(x), 'My items: Reset service twice marks it done there');
+    ok(/Between services/.test(x) && /10\.2k/.test(x), 'My items: the way between its services');
     const own = JSON.parse(fs.readFileSync(path.join(dir, 'own.json'), 'utf8'));
     ok(own.oil.history.length === 2 && own.oil.km === 60200, 'own.json keeps the last service and its history');
 
@@ -277,16 +275,13 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     a.clicks.BTN_DETAILS();
     x = await a.draw();
     ok(/NEXT MILESTONE/i.test(x) && /MILESTONES 3\/3/i.test(x), 'Garage > Milestones');
-    ok(!/\bFuel \|/.test(x.split('Service |').pop()) && /\| Garage \| How it works/.test(x), 'tabs: Fuel is a view of Garage, not a tab of its own');
-    x = await a.page(P.Help);
-    ok(/Your own intervals, next to BMW's/.test(x) && /Nothing is written to the car/.test(x), 'How it works: in plain words');
     runs.forEach((b) => b.stop());
 
     // where the kit runs the screen: tap a card, Done now, Confirm; the view switch on the page
     const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'service-more-'));
     a = await run({ dir: d2, own: true });
     a.h[KOMBI].statusRangeTankStatus({ mileageKilometre: 30000 });
-    x = await a.page(P.Intervals);
+    x = await a.page(P.Items);
     let tg = a.targets().find((q) => q.key === 'own-card-plugs');
     tg.run(); x = await a.draw();
     const done = () => a.targets().find((q) => q.key === 'own-done-plugs');
@@ -295,17 +290,17 @@ const KOMBI = 'de.bmw.infotainment.KombiIF', CDS = 'de.bmw.infotainment.vehicle.
     ok(/CONFIRM/i.test(x) && !fs.existsSync(path.join(d2, 'own.json')), 'own screen: Done now asks Confirm first');
     done().run(); x = await a.draw();
     ok(JSON.parse(fs.readFileSync(path.join(d2, 'own.json'), 'utf8')).plugs.km === 30000, 'own screen: Confirm marks the spark plugs');
-    a.targets().find((q) => q.key === 'view-Intervals2').run();
+    a.targets().find((q) => q.key === 'view-2').run();
     x = await a.draw();
-    ok(/Bar: extra wear/.test(x), 'own screen: the view switch shows Driving');
+    ok(/Extra wear since each service/.test(x), 'own screen: the view switch shows Driving');
     runs.forEach((b) => b.stop());
 
     // the demo: every page filled, never saved; no parking timer anywhere
     const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'service-more-'));
     a = await run({ dir: d3, demo: 'on' });
     let all = '';
-    for (const p of [P.Intervals, P.Wheels, P.Battery, P.Garage, P.Help]) { x = await a.page(p); all += x; ok(/DEMO/i.test(x), 'demo: badge on tab ' + p); }
-    ok(/REFUEL SEEN/i.test(all) && /\+46/.test(all) && /WINTER WHEELS/i.test(all) && /Engine running/.test(all), 'demo: refuel, wheels and the 12 V battery filled');
+    for (const p of [P.Items, P.Wheels, P.Battery, P.Garage]) { x = await a.page(p); all += x; ok(/DEMO/i.test(x), 'demo: badge on tab ' + p); }
+    ok(/REFUEL SEEN/i.test(all) && /\+46/.test(all) && /Winter wheels/.test(all) && /Engine start/.test(all), 'demo: refuel, wheels and the 12 V battery filled: ' + all);
     ok(!/Parking|PARKING/.test(all) && !/Ready\?/.test(all), 'no parking timer, no Ready? page');
     ok(!fs.existsSync(path.join(d3, 'own.json')) && !fs.existsSync(path.join(d3, 'garage.json')), 'demo: nothing saved');
     runs.forEach((b) => b.stop());

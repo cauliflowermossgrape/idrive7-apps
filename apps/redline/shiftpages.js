@@ -1,234 +1,185 @@
 'use strict';
 /**
- * shiftpages.js - Redline's shift timing pages (from Shift Lab, #253), next to Tach / Shift log / Learned / HUD looks:
+ * shiftpages.js - Redline's shift timing pages (from Shift Lab, #253), each shown when switched on in Settings
+ * ("More pages and data"); shifts and kickdowns are timed either way (main.js, feedLab):
  *
- *   Shift times    how long each gear change under load takes (average and best), how far the rpm drops, the last ones
- *   Pull           how hard the car pushes in each gear across the revs (g), one line per gear, and each gear's best
- *   Kickdown       how fast the gearbox drops a gear when you floor it, per driving mode; when it held the gear
- *                  instead; the newest one as a timeline; the last ones as a table
- *   Cold vs hot    upshift times against the gearbox oil temperature, and per temperature band with the kickdowns
+ *   Shift times    how long each gear change under load takes (average, the best marked), how far the rpm drops, the last ones
+ *   Pull           how hard the car pushes in each gear across the revs (g), one line per gear, each gear's best and its ratio
+ *   Kickdown       how fast the gearbox drops a gear when you floor it, per driving mode, how often it held the gear; the
+ *                  newest one as a timeline; the last ones
+ *   Cold vs hot    every upshift against the gearbox oil temperature, and per temperature band with the kickdowns
  *
  *   draw(cv, t, which, s)   which = 'times' | 'pull' | 'kick' | 'cold';
- *                           s = { shifts, ratios, curves, perGear, minTorque, kicks, pedal, gb, armed }
- * Drawn on the kit's Recorder like the Learned page (record.js: quad, no convex). Times are shown to 10 ms (the car's
- * signals come 10 to 50 times a second); 'best' is the 10th percentile (shiftlab.js), not one lucky reading.
+ *                           s = { shifts, ratios, curves, perGear, minTorque, kicks, gb, clear }
+ * Times are shown to 10 ms (the car's signals come 10 to 50 times a second); 'best' is the 10th percentile
+ * (shiftlab.js), not one lucky reading.
  */
 const G = require('./kit/gauges');
+const K = require('./kit/look');
 const { withAlpha } = require('./kit/canvas');
 const { byMode, byBand, BANDS } = require('./kickdown');
 
 const GEAR_COL = ['#ff5a5a', '#ffa23a', '#ffd84a', '#2fd27a', '#3ac8ff', '#7d8bff', '#c06bff', '#ff6fb5', '#ffffff', '#aaaaaa'];
 const gc = (g) => GEAR_COL[(g - 1) % GEAR_COL.length];
 const isNum = G.isNum;
+const GO_COL = '#2fd27a';
 const two = (n) => (n < 10 ? '0' : '') + n;
 const when = (ms) => { const d = new Date(ms); return d.getDate() + '.' + two(d.getMonth() + 1) + '. ' + two(d.getHours()) + ':' + two(d.getMinutes()); };
 const sp = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 /** A time in ms as shown: to the nearest 10 ms. */
 const ms10 = (v) => String(Math.round(v / 10) * 10);
-const gears = (ratios) => Object.keys(ratios || {}).map(Number).filter((g) => g >= 1 && isNum(ratios[g])).sort((a, b) => a - b);
+const hundred = (vs, least) => Math.max(least, Math.ceil(Math.max.apply(null, vs.filter(isNum).concat([0])) * 1.1 / 100) * 100);
+const room = (cv) => G.pageBottom(cv) - G.BOTTOM;
 
-const GO_COL = '#2fd27a';
-
-/* ---------- Shifts ---------- */
-function shiftsPage(cv, t, s) {
-    const pg = s.perGear;
-    G.panel(cv, t, 24, 44, 760, 468, 'How long each gear change takes');
-    if (!pg.length) cv.text('No shifts measured yet: pull through the gears.', 48, 140, 21, t.dim);
-    else {
-        const n = pg.length, ymax = Math.max(300, Math.ceil(Math.max.apply(null, pg.map((p) => p.avgMs)) / 100) * 100 + 100);
-        const c = G.chart(cv, t, 40, 100, 728, 218, { padTop: 26, xMin: 0, xMax: n, xStep: n, xFmt: () => '', yMin: 0, yMax: ymax, series: [] });
-        cv.text('ms', c.px - 8, c.py - 16, 14, t.dim, { align: 'right', font: 'bold' });
-        const slot = c.pw / n, bw = Math.min(46, slot * 0.32);
-        pg.forEach((p, i) => {
-            const cx = c.px + slot * (i + 0.5);
-            [[p.avgMs, t.accent, -1], [p.bestMs, GO_COL, 1]].forEach(([v, col, side]) => {
-                const x0 = cx + (side < 0 ? -bw - 3 : 3), y0 = c.Y(v);
-                cv.roundRect(x0, y0, bw, c.py + c.ph - y0, 4, col);
-                cv.text(ms10(v), x0 + bw / 2, y0 - 6, 16, t.text, { align: 'center', font: 'num' });
-            });
-            cv.text(p.from + ' > ' + p.to, cx, c.py + c.ph + 22, 18, t.text, { align: 'center', font: 'bold' });
-        });
-        cv.roundRect(500, 76, 14, 14, 3, t.accent); cv.text('average', 520, 89, 16, t.dim);
-        cv.roundRect(600, 76, 14, 14, 3, GO_COL); cv.text('best (fastest 10 %)', 620, 89, 16, t.dim);
-        // the rpm drop per change
-        cv.text('RPM drop at each change', 48, 372, 14, t.dim, { font: 'bold', spacing: 0.3 });
-        const dmax = Math.max.apply(null, pg.map((p) => p.avgDrop)) || 1;
-        pg.forEach((p, i) => {
-            const y = 386 + i * Math.min(22, 100 / n), w = 520 * p.avgDrop / dmax;
-            cv.text(p.from + ' > ' + p.to, 48, y + 14, 15, t.dim);
-            cv.roundRect(110, y + 2, Math.max(4, w), 14, 4, withAlpha(gc(p.to), 0.85));
-            cv.text(sp(p.avgDrop) + ' rpm, ' + p.n + 'x', 120 + w, y + 14, 15, t.text);
-        });
-    }
-    G.panel(cv, t, 800, 44, 776, 468, 'Last shifts (' + s.shifts.length + ')');
-    const rows = s.shifts.slice(0, 8).map((x) => [when(x.at), { text: x.from + ' > ' + x.to, color: gc(x.to) }, ms10(x.ms) + ' ms',
-        sp(x.rpmBefore) + ' > ' + sp(x.rpmAfter), Math.round(x.kmh || 0) + ' km/h', isNum(x.gDip) ? x.gDip.toFixed(2) + ' g' : '--']);
-    G.table(cv, t, 820, 104, 740, [{ label: 'When', w: 150 }, { label: 'Change', w: 90, font: 'bold' }, { label: 'Took', w: 100, align: 'right' },
-        { label: 'rpm', w: 190, align: 'right' }, { label: 'Speed', w: 110, align: 'right' }, { label: 'Lowest g', w: 100, align: 'right' }], rows,
-    { rowH: 40, size: 19, empty: 'None yet' });
-    // counted: gear changes up while the engine pulls (more than the setting's Nm, or 0.08 g)
-    cv.text('Counted: upshifts under load (over ' + s.minTorque + ' Nm or 0.08 g). Times from the car\'s signals: a guide.', 820, 496, 15, t.dim);
-    // Clear (pressed twice) where the page has its own buttons (GPU renderer); the ratios stay
-    if (s.clear) G.button(cv, t, 1396, 54, 164, 34, 'Clear', s.clear, { confirm: true, key: 'redline-lab-clear' });
+/** The page's title and what it says, on the left. */
+function head(cv, t, title, sub, color) {
+    K.text(cv, title, 48, 96, 40, color || t.text, { bold: true, max: 740 });
+    if (sub) K.text(cv, sub, 48, 132, 23, t.dim, { max: 940 });
+}
+/** Nothing measured yet: what to do, in the middle. */
+function empty(cv, t, title, sub) {
+    const y = 260 + room(cv) / 2;
+    K.text(cv, title, 800, y, 42, t.text, { align: 'center', bold: true });
+    K.text(cv, sub, 800, y + 48, 26, t.dim, { align: 'center' });
+}
+const LX = 1016, BAR_X = 220, BAR_W = 540;       // the last ones' tile starts here; the bars left of it
+/** The last ones, in the tile on the right. A row: [name, when, middle, under it, value, under it, value's colour, middle's colour]. */
+function lastOnes(cv, t, title, rows) {
+    const ex = room(cv), y0 = 100, rh = (508 + ex - y0) / 8;
+    K.tile(cv, LX, 44, 1576 - LX, 468 + ex);
+    K.text(cv, title, LX + 24, 86, 26, t.text, { bold: true });
+    rows.slice(0, 8).forEach((r, i) => {
+        const y = y0 + i * rh, mid = y + rh / 2;
+        if (i) K.hair(cv, LX + 16, y, 1560 - LX - 16, 0.14);
+        K.text(cv, r[0], LX + 24, mid - 2, 23, '#ffffff', { bold: true });
+        K.text(cv, r[1], LX + 24, mid + 19, 18, t.dim);
+        K.text(cv, r[2], LX + 400, mid - 2, 21, r[7] || t.text, { align: 'right' });
+        K.text(cv, r[3], LX + 400, mid + 19, 18, t.dim, { align: 'right' });
+        K.text(cv, r[4], 1552, mid - 2, 24, r[6] || t.text, { align: 'right', bold: true });
+        K.text(cv, r[5], 1552, mid + 19, 18, t.dim, { align: 'right' });
+    });
+}
+/** One thick bar per row: g = { name, sub, value, best, max, note, color }. */
+function bars(cv, t, rows, y0, most, y1) {
+    const rh = Math.min(most || 84, ((y1 || 506 + room(cv)) - y0) / rows.length);
+    rows.forEach((g, i) => {
+        G.meter(cv, t, 24, y0 + i * rh, LX - 40, rh, { name: g.name, sub: g.sub, value: g.value, unit: 'ms', min: 0, max: g.max, last: i === rows.length - 1,
+            color: g.color, barX: BAR_X, barW: BAR_W });
+        // the best: a green mark over the bar
+        if (isNum(g.best)) cv.fillRect(BAR_X + BAR_W * Math.min(1, g.best / g.max) - 2, y0 + i * rh + rh / 2 - Math.min(26, rh * 0.36) - 3, 4, Math.min(44, rh * 0.62), GO_COL);
+        if (isNum(g.best)) K.text(cv, ms10(g.best), BAR_X + BAR_W + 16, y0 + i * rh + rh / 2 + 8, 21, GO_COL);
+    });
+    return y0 + rows.length * rh;
 }
 
-/* ---------- Pull ---------- */
-/**
- * The gear colours between the title's end (x0) and the panel's right edge (x1), right-aligned: 'gear 1' ...,
- * or only the numbers when that doesn't fit (an 8- or 9-speed gearbox: #300), smaller still if need be.
- */
-function pullLegend(cv, t, gl, x0, x1) {
-    if (!gl.length) return;
-    const fit = (name, size) => {
-        const ws = gl.map((g) => 22 + cv.textWidth(name(g), size) + 16);
-        return { ws, total: ws.reduce((a, b) => a + b, 0) - 16 };
-    };
-    let name = (g) => 'gear ' + g, size = 16, f = fit(name, size);
-    if (f.total > x1 - x0) { name = (g) => String(g); f = fit(name, size); }
-    if (f.total > x1 - x0) { size = 14; f = fit(name, size); }
-    let x = Math.max(x0, x1 - f.total);
-    gl.forEach((g, i) => {
-        cv.roundRect(x, 76, 16, 16, 4, gc(g));
-        cv.text(name(g), x + 22, 90, size, t.text);
-        x += f.ws[i];
-    });
+function shiftsPage(cv, t, s) {
+    const pg = s.perGear;
+    if (!pg.length) { empty(cv, t, 'No shifts measured yet', 'Pull through the gears'); return; }
+    const n = pg.reduce((a, p) => a + p.n, 0), avg = pg.reduce((a, p) => a + p.avgMs * p.n, 0) / n;
+    head(cv, t, K.fill('Shifts in {n} ms', { n: ms10(avg) }), K.fill('{n} shifts under load (over {m} Nm or 0.08 g). Green: your best', { n, m: s.minTorque }));
+    const max = hundred(pg.map((p) => p.avgMs), 300);
+    bars(cv, t, pg.map((p) => ({ name: p.from + ' - ' + p.to, sub: '-' + sp(p.avgDrop) + ' rpm  ' + p.n + 'x', value: Math.round(p.avgMs / 10) * 10, best: p.bestMs, max })), 146);
+    lastOnes(cv, t, K.fill('Last shifts ({n})', { n: s.shifts.length }), s.shifts.map((x) => [x.from + ' - ' + x.to, when(x.at), sp(x.rpmBefore) + ' - ' + sp(x.rpmAfter) + ' rpm',
+        Math.round(x.kmh || 0) + ' km/h', ms10(x.ms) + ' ms', isNum(x.gDip) ? K.fill('lowest {n} g', { n: x.gDip.toFixed(2) }) : '']));
+    // Clear (pressed twice); the ratios stay
+    if (s.clear) G.button(cv, t, 820, 56, 172, 46, 'Clear', s.clear, { confirm: true, key: 'redline-lab-clear' });
 }
 
 function pullPage(cv, t, s) {
-    const cur = s.curves, gl = Object.keys(cur).map(Number).filter((g) => cur[g].length > 1).sort((a, b) => a - b);
-    const TITLE = 'How hard the car pulls in each gear';
-    G.panel(cv, t, 24, 44, 1100, 468, TITLE);
-    let top = 0.2; gl.forEach((g) => cur[g].forEach((p) => { top = Math.max(top, p[1]); }));
-    top = Math.ceil(top * 10 + 0.5) / 10;
-    // (no '1k' under the axis: it would sit on the '0.0'; the g unit above the axis, clear of the top label: #300)
-    const c = G.chart(cv, t, 40, 100, 1068, 350, { padTop: 26, xMin: 1000, xMax: 7500, xStep: 1000, xFmt: (v) => (v > 1000 ? v / 1000 + 'k' : ''), xUnit: 'rpm', yMin: 0, yMax: top, yStep: top > 0.6 ? 0.2 : 0.1,
-        yFmt: (v) => v.toFixed(1), series: gl.map((g) => ({ pts: cur[g], color: gc(g), width: 3 })),
-        empty: 'Pull through the gears under load: one line per gear appears' });
-    cv.text('g', c.px - 8, c.py - 16, 14, t.dim, { align: 'right', font: 'bold' });
-    pullLegend(cv, t, gl, 24 + 18 + cv.textWidth(TITLE, 26, { font: 'bold' }) + 28, 1108);
-    cv.text('Higher line: the car pushes you harder. A gear\'s line ends where the gearbox shifted up.', 48, 494, 17, t.dim);
-
-    G.panel(cv, t, 1140, 44, 436, 468, 'Strongest pull');
-    const rows = gl.map((g) => {
-        const best = cur[g].reduce((m, p) => (p[1] > m[1] ? p : m), cur[g][0]);
-        return [{ text: String(g), color: gc(g) }, best[1].toFixed(2) + ' g', sp(best[0]) + ' rpm', isNum(s.ratios[g]) ? s.ratios[g].toFixed(1) : '--'];
+    const cur = s.curves, gl = Object.keys(cur).map(Number).filter((g) => cur[g].length > 1).sort((a, b) => a - b), ex = room(cv);
+    if (!gl.length) { empty(cv, t, 'No pull measured yet', 'Pull through the gears under load'); return; }
+    const best = gl.map((g) => cur[g].reduce((m, p) => (p[1] > m[1] ? p : m), cur[g][0]));
+    const most = best.reduce((a, b, i) => (b[1] > best[a][1] ? i : a), 0), top = Math.ceil(best[most][1] * 10 + 0.5) / 10;
+    head(cv, t, K.fill('Strongest in gear {n}', { n: gl[most] }), 'Higher line: the car pushes you harder');
+    G.chart(cv, t, 40, 150, 1080, 350 + ex, { xMin: 1000, xMax: 7500, xStep: 1000, xFmt: (v) => (v > 1000 ? String(v) : ''), yMin: 0, yMax: top, yStep: top > 0.6 ? 0.2 : 0.1,
+        yFmt: (v) => v.toFixed(1), padLeft: 56, series: gl.map((g) => ({ pts: cur[g], color: gc(g), width: 4 })) });
+    // each gear's best: its line's colour, the g, where
+    K.tile(cv, 1152, 44, 424, 468 + ex);
+    K.text(cv, 'Most g in each gear', 1176, 84, 26, t.text, { bold: true });
+    K.text(cv, 'rpm per km/h', 1430, 112, 18, t.dim, { align: 'right' });
+    const y0 = 118, rh = Math.min(66, (504 + ex - y0) / gl.length);
+    gl.forEach((g, i) => {
+        const mid = y0 + (i + 0.5) * rh;
+        if (i) K.hair(cv, 1168, y0 + i * rh, 392, 0.14);
+        cv.roundRect(1176, mid - 11, 8, 22, 3, gc(g));
+        K.text(cv, String(g), 1200, mid + 9, 27, '#ffffff', { bold: true });
+        K.text(cv, sp(best[i][0]) + ' rpm', 1335, mid + 8, 21, t.dim, { align: 'right' });
+        K.text(cv, isNum(s.ratios[g]) ? s.ratios[g].toFixed(1) : '--', 1430, mid + 8, 21, t.text, { align: 'right' });
+        K.text(cv, best[i][1].toFixed(2) + ' g', 1552, mid + 9, 27, i === most ? GO_COL : t.text, { align: 'right', bold: true });
     });
-    G.table(cv, t, 1160, 104, 396, [{ label: 'Gear', w: 70, font: 'bold' }, { label: 'Most g', w: 100, align: 'right' }, { label: 'At', w: 120, align: 'right' },
-        { label: 'rpm/kmh', w: 106, align: 'right' }], rows, { rowH: 40, size: 20, empty: 'None yet' });
-    cv.text('rpm/kmh: the gear\'s ratio as the car', 1160, 470, 15, t.dim);
-    cv.text('drives it (bigger = shorter gear)', 1160, 492, 15, t.dim);
 }
 
-
-/* ---------- Kickdown ---------- */
 const MODE_NAME = { sport: 'Sport', comfort: 'Comfort', eco: 'Eco Pro', hybrid: 'Hybrid', other: 'Mode not sent' };
-const MODE_COL = { sport: '#ff5a5a', comfort: '#3ac8ff', eco: '#2fd27a', hybrid: '#c06bff', other: '#aaaaaa' };
-const gearsOf = (k) => (k.kind === 'held' ? 'held ' + k.from : k.from + ' > ' + k.to);
 
 function kickPage(cv, t, s) {
-    const kicks = s.kicks || [], modes = byMode(kicks), est = kicks.some((k) => k.est);
-    G.panel(cv, t, 24, 44, 760, 468, 'How fast it kicks down when you floor it');
-    if (!kicks.length) {
-        ['No kickdown seen yet.', '',
-            'Floor it from part throttle above 15 km/h:', 'the time from the kick to the lower gear shows here,',
-            'per driving mode, and when the gearbox kept the gear.']
-            .forEach((l, i) => cv.text(l, 48, 140 + i * 32, 21, i ? t.dim : t.text, { font: i ? 'label' : 'bold' }));
-    } else {
-        const done = modes.filter((m) => isNum(m.avgMs));
-        const fast = done.slice().sort((a, b) => a.avgMs - b.avgMs);
-        const line = fast.length > 1 ? MODE_NAME[fast[0].mode] + ' drops a gear in ' + fast[0].avgMs + ' ms on average, ' + MODE_NAME[fast[fast.length - 1].mode] + ' in ' + fast[fast.length - 1].avgMs + ' ms.'
-            : fast.length ? MODE_NAME[fast[0].mode] + ': ' + fast[0].avgMs + ' ms from the kick to the lower gear.' : 'Every kickdown so far kept its gear.';
-        cv.text(line, 48, 126, 20, t.text, { font: 'bold' });
-        const held = kicks.filter((k) => k.kind === 'held').length;
-        cv.text(kicks.length + ' kickdowns, ' + held + ' held the gear' + (est ? '. Timed from the jump in engine torque: an estimate' : ''), 48, 150, 16, est ? t.warn : t.dim);
-        // average and best per mode
-        const n = modes.length, ymax = Math.max(400, Math.ceil(Math.max.apply(null, done.map((m) => m.avgMs).concat([0])) / 100) * 100 + 100);
-        const c = G.chart(cv, t, 40, 166, 728, 180, { padTop: 22, xMin: 0, xMax: n, xStep: n, xFmt: () => '', yMin: 0, yMax: ymax, series: [] });
-        cv.text('ms', c.px - 8, c.py - 12, 14, t.dim, { align: 'right', font: 'bold' });
-        const slot = c.pw / n, bw = Math.min(46, slot * 0.3);
-        modes.forEach((m, i) => {
-            const cx = c.px + slot * (i + 0.5);
-            [[m.avgMs, MODE_COL[m.mode], -1], [m.bestMs, withAlpha(MODE_COL[m.mode], 0.5), 1]].forEach(([v, col, side]) => {
-                if (!isNum(v)) return;
-                const x0 = cx + (side < 0 ? -bw - 3 : 3), y0 = c.Y(v);
-                cv.roundRect(x0, y0, bw, c.py + c.ph - y0, 4, col);
-                cv.text(ms10(v), x0 + bw / 2, y0 - 6, 15, t.text, { align: 'center', font: 'num' });
-            });
-            cv.text(MODE_NAME[m.mode], cx, c.py + c.ph + 20, 17, t.text, { align: 'center', font: 'bold' });
-            if (m.held) cv.text(m.held + 'x held', cx, c.py + c.ph + 40, 14, t.warn, { align: 'center' });
-        });
-        cv.text('full: average   faded: best (fastest 10 %)', 768, 190, 14, t.dim, { align: 'right' });
-        // the newest downshift as a timeline: the kick, rpm starts to rise, the lower gear
-        const k = kicks.find((x) => x.kind === 'down' && isNum(x.doneMs));
-        if (k) {
-            const x0 = 64, w = 680, y = 448, full = Math.max(600, Math.ceil(k.doneMs / 200) * 200 + 200), X = (ms) => x0 + w * ms / full;
-            cv.text('Newest: ' + (MODE_NAME[k.mode] || '') + ', ' + gearsOf(k) + ' at ' + k.kmh + ' km/h', 48, 410, 14, t.dim, { font: 'bold', spacing: 0.3 });
-            cv.roundRect(x0, y - 6, w, 12, 6, withAlpha(t.track, 0.7));
-            if (isNum(k.startMs)) cv.roundRect(x0, y - 6, X(k.startMs) - x0, 12, 6, withAlpha(t.warn, 0.7));
-            cv.roundRect(isNum(k.startMs) ? X(k.startMs) : x0, y - 6, X(k.doneMs) - (isNum(k.startMs) ? X(k.startMs) : x0), 12, 6, MODE_COL[k.mode] || t.accent);
-            [[0, 'kick'], [k.startMs, 'revs start rising'], [k.doneMs, 'in gear ' + k.to + ': ' + ms10(k.doneMs) + ' ms']].forEach(([ms, l], i) => {
-                if (!isNum(ms)) return;
-                cv.fillRect(X(ms) - 1, y - 14, 3, 28, t.text);
-                cv.text(l, X(ms), y + 34, 15, i === 2 ? t.text : t.dim, { align: i === 0 ? 'left' : i === 2 ? 'right' : 'center' });
-            });
-        }
-    }
-    G.panel(cv, t, 800, 44, 776, 468, 'Last kickdowns (' + kicks.length + ')');
-    const rows = kicks.slice(0, 8).map((k) => [when(k.at), { text: MODE_NAME[k.mode || 'other'], color: MODE_COL[k.mode || 'other'] },
-        { text: gearsOf(k), color: k.kind === 'held' ? t.warn : t.text }, isNum(k.startMs) ? ms10(k.startMs) + ' ms' : '--', isNum(k.doneMs) ? ms10(k.doneMs) + ' ms' : '--',
-        k.kmh + ' km/h', isNum(k.gb) ? k.gb + ' °C' : '--']);
-    G.table(cv, t, 820, 104, 740, [{ label: 'When', w: 130 }, { label: 'Mode', w: 120, font: 'bold' }, { label: 'Gears', w: 90 }, { label: 'Revs up', w: 90, align: 'right' },
-        { label: 'New gear', w: 100, align: 'right' }, { label: 'Speed', w: 100, align: 'right' }, { label: 'Gearbox', w: 110, align: 'right' }], rows,
-    { rowH: 40, size: 18, empty: 'None yet' });
-    cv.text('Revs up: kick (torque jump) to the revs rising. New gear: kick to the lower gear engaged.', 820, 496, 15, t.dim);
+    const kicks = s.kicks || [], modes = byMode(kicks);
+    if (!kicks.length) { empty(cv, t, 'No kickdown seen yet', 'Floor it from part throttle above 15 km/h'); return; }
+    const done = modes.filter((m) => isNum(m.avgMs)).sort((a, b) => a.avgMs - b.avgMs), max = hundred(done.map((m) => m.avgMs), 400);
+    head(cv, t, done.length ? K.fill('{n} drops a gear fastest', { n: K.fill(MODE_NAME[done[0].mode], {}) }) : 'Every kickdown kept its gear',
+        kicks.some((k) => k.est) ? 'From flooring it to the lower gear, estimated from the engine torque' : 'From flooring it to the lower gear. Green: your best');
+    const held = kicks.filter((k) => k.kind === 'held').length, ex = room(cv), k = kicks.find((x) => x.kind === 'down' && isNum(x.doneMs));
+    bars(cv, t, modes.map((m) => ({ name: MODE_NAME[m.mode], sub: m.held ? K.fill('Kept the gear {n}x', { n: m.held }) : null,
+        value: isNum(m.avgMs) ? Math.round(m.avgMs / 10) * 10 : null, best: m.bestMs, max })), 150, 90, (k ? 396 : 506) + ex);
+    if (k) timeline(cv, t, k, 410 + ex);
+    lastOnes(cv, t, K.fill('{n} kickdowns, {m} held the gear', { n: kicks.length, m: held }), kicks.map((x) => [x.kind === 'held' ? K.fill('Stayed in {n}', { n: x.from }) : x.from + ' - ' + x.to,
+        when(x.at) + '  ' + x.kmh + ' km/h', MODE_NAME[x.mode || 'other'], isNum(x.gb) ? K.fill('Gearbox {n}', { n: x.gb + ' °C' }) : '',
+        isNum(x.doneMs) ? ms10(x.doneMs) + ' ms' : '--', isNum(x.startMs) ? K.fill('Revs up {n}', { n: ms10(x.startMs) + ' ms' }) : '', isNum(x.doneMs) ? null : t.warn]));
+}
+/** The newest downshift: the kick, the revs starting to rise, the lower gear. */
+function timeline(cv, t, k, y) {
+    const x0 = 48, w = 920, full = Math.max(600, Math.ceil(k.doneMs / 200) * 200 + 200), X = (ms) => x0 + w * ms / full, rise = isNum(k.startMs) ? X(k.startMs) : x0;
+    K.hair(cv, 32, y - 8, 944, 0.17);
+    K.text(cv, K.fill('Newest: {n}', { n: k.from + ' - ' + k.to }) + '  ' + K.fill(MODE_NAME[k.mode || 'other'], {}) + '  ' + k.kmh + ' km/h', x0, y + 18, 21, t.dim, { lit: true });
+    cv.roundRect(x0, y + 34, w, 16, 4, withAlpha('#ffffff', 0.08));
+    if (rise > x0) cv.roundRect(x0, y + 34, rise - x0, 16, 4, withAlpha(t.warn, 0.7));
+    cv.roundRect(rise, y + 34, X(k.doneMs) - rise, 16, 4, G.hue(t));
+    const mark = (x) => cv.roundRect(x - 2, y + 28, 4, 28, 2, '#ffffff'), end = K.fill('In gear {n}', { n: k.to }) + ': ' + ms10(k.doneMs) + ' ms', q = { font: 'label', literal: true };
+    [x0 + 2, X(k.doneMs)].concat(isNum(k.startMs) ? [rise] : []).forEach(mark);
+    K.text(cv, end, X(k.doneMs), y + 82, 21, t.text, { align: 'right', bold: true, lit: true });
+    // the start of the rise, where it doesn't run into the end's words
+    const up = K.fill('Revs up {n}', { n: ms10(k.startMs) + ' ms' });
+    if (isNum(k.startMs) && x0 + cv.textWidth(up, 21, q) < X(k.doneMs) - cv.textWidth(end, 21, q) - 40) K.text(cv, up, x0, y + 82, 21, t.dim, { lit: true });
 }
 
-/* ---------- Cold vs hot ---------- */
 const BAND_COL = { cold: '#3ac8ff', cool: '#7d8bff', warm: '#2fd27a', hot: '#ffa23a' };
-const BAND_TXT = { cold: 'under 40 °C', cool: '40 to 70 °C', warm: '70 to 90 °C', hot: 'over 90 °C' };
+const BAND_NAME = { cold: 'Cold', cool: 'Cool', warm: 'Warm', hot: 'Hot' };
+const BAND_TXT = { cold: '< 40 °C', cool: '40 - 70 °C', warm: '70 - 90 °C', hot: '> 90 °C' };
 
 function coldPage(cv, t, s) {
-    const shifts = (s.shifts || []).filter((x) => isNum(x.gb) && isNum(x.ms));
-    G.panel(cv, t, 24, 44, 1000, 468, 'Upshift time against the gearbox oil temperature');
-    const tmin = 0, tmax = 120, ymax = Math.max(300, Math.ceil(Math.max.apply(null, shifts.map((x) => x.ms).concat([0])) / 100) * 100 + 100);
-    const c = G.chart(cv, t, 40, 100, 968, 350, { padTop: 22, xMin: tmin, xMax: tmax, xStep: 20, xUnit: '°C', yMin: 0, yMax: ymax, series: [],
-        empty: shifts.length ? null : 'No shift with a gearbox oil temperature yet' });
-    cv.text('ms', c.px - 8, c.py - 12, 14, t.dim, { align: 'right', font: 'bold' });
-    BANDS.forEach((b) => {
-        const a = c.X(Math.max(tmin, b[1])), z = c.X(Math.min(tmax, b[2]));
-        cv.fillRect(a, c.py, z - a, c.ph, withAlpha(BAND_COL[b[0]], 0.07));
-        cv.text(b[0], (a + z) / 2, c.py + 14, 13, withAlpha(BAND_COL[b[0]], 0.9), { align: 'center', font: 'bold', spacing: 0.3 });
+    const shifts = (s.shifts || []).filter((x) => isNum(x.gb) && isNum(x.ms)), kicks = (s.kicks || []).filter((k) => isNum(k.gb) && isNum(k.doneMs));
+    if (!shifts.length && !kicks.length) { empty(cv, t, isNum(s.gb) ? 'No shifts measured yet' : 'The car sends no gearbox oil temperature', 'Pull through the gears'); return; }
+    const up = byBand(shifts, 'ms'), kb = byBand(kicks, 'doneMs'), warm = up.find((b) => b.band === 'warm'), cold = up.find((b) => isNum(b.avgMs) && b.band !== 'warm');
+    const more = warm && isNum(warm.avgMs) && cold ? Math.round((cold.avgMs / warm.avgMs - 1) * 100) : null;
+    head(cv, t, more === null ? 'Shift time by oil temperature' : more > 4 ? K.fill('Cold oil: shifts take {n} % longer', { n: more }) : 'Cold oil makes no difference', 'Upshifts and kickdowns at each gearbox temperature');
+    if (isNum(s.gb)) K.text(cv, K.fill('Gearbox now {n}', { n: s.gb + ' °C' }), 1552, 96, 28, t.text, { align: 'right', bold: true });
+    const max = hundred(up.concat(kb).map((b) => b.avgMs), 300), ex = room(cv);
+    // every upshift: a dot in its gear's colour; a line for each band's average
+    const c = G.chart(cv, t, 40, 150, 760, 350 + ex, { padLeft: 56, xMin: 0, xMax: 120, xStep: 20, xUnit: '°C', yMin: 0, yMax: hundred(shifts.map((x) => x.ms), 300), series: [],
+        empty: shifts.length ? null : 'No shifts measured yet' });
+    up.forEach((b) => {
+        const a = c.X(Math.max(0, b.lo)), z = c.X(Math.min(120, b.hi));
+        cv.fillRect(a, c.py, z - a, c.ph, withAlpha(BAND_COL[b.band], 0.07));
+        if (isNum(b.avgMs)) cv.fillRect(a + 4, Math.round(c.Y(b.avgMs)), z - a - 8, 3, BAND_COL[b.band]);
     });
-    const bands = byBand(shifts, 'ms');
-    bands.forEach((b) => { if (isNum(b.avgMs)) { const a = c.X(Math.max(tmin, b.lo)), z = c.X(Math.min(tmax, b.hi)); cv.fillRect(a + 4, Math.round(c.Y(b.avgMs)), z - a - 8, 3, BAND_COL[b.band]); } });
-    shifts.forEach((x) => { cv.circle(c.X(Math.max(tmin, Math.min(tmax, x.gb))), c.Y(x.ms), 6, withAlpha(gc(x.to), 0.85)); });
-    cv.text('Each dot is an upshift under load; the line in each band is its average. Colder oil: thicker, slower shifts.', 48, 496, 16, t.dim);
-
-    G.panel(cv, t, 1040, 44, 536, 468, 'Per temperature band');
-    G.readout(cv, t, 1064, 96, { label: 'gearbox oil now', value: s.gb, unit: '°C', size: 40, labelSize: 14 });
-    const kb = byBand((s.kicks || []).filter((k) => k.kind === 'down'), 'doneMs'), warm = bands.find((b) => b.band === 'warm' && isNum(b.avgMs));
-    const cold = bands.find((b) => (b.band === 'cold' || b.band === 'cool') && isNum(b.avgMs));
-    const say = warm && cold ? (BAND_TXT[cold.band] + ': upshifts take ' + Math.round((cold.avgMs / warm.avgMs - 1) * 100) + ' % longer than warm.')
-        : isNum(s.gb) || shifts.length ? 'Needs shifts in more than one band to compare.' : 'The car has not sent a gearbox oil temperature.';
-    cv.text(say, 1064, 192, 17, t.text);
-    const top = Math.max(300, Math.max.apply(null, bands.concat(kb).map((b) => b.avgMs || 0)));
+    shifts.forEach((x) => cv.circle(c.X(G.clamp(x.gb, 0, 120)), c.Y(x.ms), 6, withAlpha(gc(x.to), 0.85)));
+    // each band: upshifts over kickdowns, how many of each
+    K.tile(cv, 832, 124, 744, 388 + ex);
+    const y0 = 128, rh = (508 + ex - y0) / BANDS.length;
     BANDS.forEach((b, i) => {
-        const y = 230 + i * 66, u = bands[i], k = kb[i];
-        cv.text(b[0], 1064, y + 16, 15, BAND_COL[b[0]], { font: 'bold', spacing: 0.3 });
-        cv.text(BAND_TXT[b[0]], 1064, y + 36, 13, t.dim);
-        [[u, 'up', BAND_COL[b[0]], 0], [k, 'kickdown', withAlpha(BAND_COL[b[0]], 0.5), 22]].forEach(([v, l, col, dy]) => {
-            const w = isNum(v.avgMs) ? Math.max(6, 250 * v.avgMs / top) : 0;
-            if (w) cv.roundRect(1180, y + 4 + dy, w, 16, 4, col);
-            cv.text(isNum(v.avgMs) ? ms10(v.avgMs) + ' ms ' + l + ' (' + v.n + ')' : l + ': none', 1180 + w + 8, y + 17 + dy, 14, isNum(v.avgMs) ? t.text : t.dim);
+        const y = y0 + i * rh, col = BAND_COL[b[0]];
+        if (i) K.hair(cv, 848, y, 712, 0.17);
+        K.text(cv, BAND_NAME[b[0]], 856, y + rh / 2 - 2, 28, col, { bold: true });
+        K.text(cv, BAND_TXT[b[0]], 856, y + rh / 2 + 25, 21, t.dim);
+        [['Upshift', up[i], col], ['Kickdown', kb[i], withAlpha(col, 0.55)]].forEach(([name, v, bc], j) => {
+            const m = y + rh * (j ? 0.73 : 0.29);
+            K.text(cv, name, 1010, m + 7, 20, t.dim);
+            G.segBar(cv, t, 1120, m - 8, 250, 16, { panel: false, value: v.avgMs, min: 0, max, step: max, color: bc });
+            K.text(cv, isNum(v.avgMs) ? ms10(v.avgMs) + ' ms' : '--', 1490, m + 9, 25, isNum(v.avgMs) ? t.text : t.dim, { align: 'right', bold: true });
+            if (v.n) K.text(cv, v.n + 'x', 1552, m + 8, 20, t.dim, { align: 'right' });
         });
     });
 }
 
-function draw(cv, t, which, s) {
-    if (which === 'pull') pullPage(cv, t, s);
-    else if (which === 'kick') kickPage(cv, t, s);
-    else if (which === 'cold') coldPage(cv, t, s);
-    else shiftsPage(cv, t, s);
-}
+function draw(cv, t, which, s) { ({ pull: pullPage, kick: kickPage, cold: coldPage }[which] || shiftsPage)(cv, t, s); }
 
 module.exports = { draw, gc, when, PAGES: ['Shift times', 'Pull', 'Kickdown', 'Cold vs hot'], WHICH: ['times', 'pull', 'kick', 'cold'] };

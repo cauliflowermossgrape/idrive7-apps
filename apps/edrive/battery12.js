@@ -29,6 +29,7 @@
  *   b12.fast() (read every FAST_MS now); b12.onSpeed(kmh); b12.touched(); b12.draw(name, cv, t, d)
  */
 const { withAlpha } = require('./kit/canvas');
+const K = require('./kit/look');
 const G = require('./kit/gauges');
 const { getLanguage } = require('./kit/i18n');
 
@@ -311,7 +312,7 @@ module.exports = function battery12(ctx, sh) {
             if (d.regen) return { text: 'Regen', color: t.cold || t.accent, note: 'slowing down: braking energy charges the battery' };
             if (G.isNum(d.soc) && d.socSrc === 'dme' && d.soc < LOW_SOC) return { text: 'Charging', color: GO, note: 'charge low: charged all the time until it recovers' };
             if (G.isNum(i)) return { text: 'Charging', color: GO, note: v >= 14.6 ? 'strong charge after a start or a deep drain' : 'the alternator charges the battery' };
-            return { text: 'Charging', color: GO, note: 'voltage says: alternator charging' };
+            return { text: 'Charging', color: GO, note: 'the alternator charges the battery' };
         }
         if (G.isNum(i)) {
             if (i < -1) {
@@ -345,123 +346,75 @@ module.exports = function battery12(ctx, sh) {
         const ex = Math.max(0, G.pageBottom(cv) - G.BOTTOM);
         return { ex, Y: (y) => y + Math.round(ex * (y - 44) / 468) };
     };
-    const big = (cv, t, s, x0, y, size, color) => cv.text(s, x0, y, size, color, { font: 'num' });
-    const kv = (cv, t, label, value, x0, y, w, color) => {
-        cv.text(label, x0, y, 21, t.dim, { font: 'bold', spacing: 0.3 });
-        cv.text(value, x0 + w, y, 28, color || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
-    };
-    function batteryIcon(cv, t, x0, y, w, h, s) {
-        const f = G.isNum(s) ? G.clamp(s / 100, 0, 1) : 0;
-        const c = !G.isNum(s) ? t.tick : s < 40 ? t.crit : s < 65 ? t.warn : GO;
-        cv.strokeRoundRect(x0, y, w, h, 14, 5, t.tick);
-        cv.roundRect(x0 + w + 2, y + h * 0.3, 16, h * 0.4, 4, t.tick);
-        const seg = (w - 24) / 10, ih = h - 24;
-        for (let k = 0; k < 10; k++) cv.roundRect(x0 + 12 + k * seg, y + 12, seg - 6, ih, 5, f * 10 > k + 0.05 ? c : t.track);
-        const k = Math.floor(f * 10), part = f * 10 - k;
-        if (k < 10 && part > 0.05) cv.roundRect(x0 + 12 + k * seg, y + 12, (seg - 6) * part, ih, 5, withAlpha(c, 0.55));
-    }
-
+    /** The 12 V battery: its charge as a dial, its voltage on a scale with what it means, then its facts and this drive's. */
     function renderMain(cv, t, d) {
-        const { Y } = spread(cv);
-        /* ---- state of charge ---- */
-        G.panel(cv, t, 24, 44, 500, 468, 'State of charge');
-        batteryIcon(cv, t, 48, Y(108), 420, 120, d.soc);
-        const has = G.isNum(d.soc);
-        const sw = big(cv, t, has ? G.fmt(d.soc, 0) : '--', 48, Y(352), 110, has ? t.text : t.dim);
-        cv.text('%', 60 + sw, Y(352), 44, t.dim, { font: 'bold' });
-        const src = d.socSrc === 'dme' ? 'engine unit  ·  ' + ago(d.socAge) : d.socSrc === 'signal' ? 'the car\'s signal' : d.socSrc === 'saved' ? 'last reading' : 'not read yet';
-        cv.text(src, 500, Y(300), 21, d.socSrc === 'dme' || d.socSrc === 'signal' ? t.dim : t.warn, { align: 'right' });
-        // Ah left: the engine unit's charge is a share of the capacity registered in it
-        if (has && G.isNum(d.cap)) cv.text('~' + G.fmt(d.cap * d.soc / 100, 0) + ' / ' + G.fmt(d.cap, 0) + ' Ah', 500, Y(348), 28, t.text, { font: 'bold', align: 'right' });
-        cv.fillRect(48, Y(380), 452, 1, t.tick);
-        // the engine unit keeps the charge below full on purpose (room for braking energy): 65-85 % is normal
-        const lvl = !has ? ['-', t.dim] : d.soc >= 85 ? ['well charged', GO] : d.soc >= 65 ? ['normal', t.text]
+        const { ex } = spread(cv), has = G.isNum(d.soc), s = state(t, d);
+        /* ---- state of charge: the engine unit keeps it below full on purpose (room for braking energy): 65-85 % is normal ---- */
+        const lvl = !has ? ['', t.dim] : d.soc >= 85 ? ['well charged', GO] : d.soc >= 65 ? ['normal', GO]
             : d.soc >= 50 ? ['lowish - a longer drive helps', t.warn] : ['low - use a battery charger', t.crit];
-        cv.text('Status', 48, Y(418), 21, t.dim, { font: 'bold', spacing: 0.3 });
-        cv.text(lvl[0], 500, Y(418), 24, lvl[1], { font: 'bold', align: 'right' });
-        const hs = (d.socHist || []).filter(G.isNum);
-        cv.text('Earlier', 48, Y(470), 21, t.dim, { font: 'bold', spacing: 0.3 });
-        cv.text(hs.length ? hs.map((v) => Math.round(v)).join('  ') + ' %' : '-', 500, Y(470), 26, hs.length ? t.text : t.dim, { font: 'bold', align: 'right' });
+        K.tile(cv, 24, 44, 452, 468 + ex);
+        G.dial(cv, t, 250, 236 + ex / 3, 170, { label: 'State of charge', value: d.soc, unit: '%', min: 0, max: 100, color: lvl[1] });
+        { const w = K.pieces(lvl[0]); K.text(cv, w.charAt(0).toUpperCase() + w.slice(1), 250, 418 + ex * 0.6, 28, lvl[1], { align: 'center', bold: true, max: 420, lit: true }); }
+        // Ah left: the engine unit's charge is a share of the capacity registered in it
+        if (has && G.isNum(d.cap)) K.text(cv, '~' + G.fmt(d.cap * d.soc / 100, 0) + ' / ' + G.fmt(d.cap, 0) + ' Ah', 250, 454 + ex * 0.75, 25, t.text, { align: 'center', lit: true });
+        const src = d.socSrc === 'dme' ? 'engine unit  ·  ' + ago(d.socAge) : d.socSrc === 'signal' ? 'the car\'s signal' : d.socSrc === 'saved' ? 'last reading' : 'not read yet';
+        K.text(cv, src, 250, 488 + ex, 21, d.socSrc === 'dme' || d.socSrc === 'signal' ? t.dim : t.warn, { align: 'center', max: 420 });
 
-        /* ---- voltage and what the battery is doing; current and power, or the voltage of the last minutes ---- */
-        const s = state(t, d), trendMode = !G.isNum(d.i) && (d.demo || ((fails.i12 || 0) > 0 && diag.available));
-        G.panel(cv, t, 548, 44, 516, 468, trendMode ? 'Voltage' : 'Voltage & current');
-        // a reading older than FRESH_MS (a few missed reads): kept, dimmed
-        const old = !d.demo && G.isNum(d.vAge) && d.vAge > FRESH_MS;
-        const v = d.v, vcol = !G.isNum(v) || old ? t.dim : v < 11.8 ? t.crit : v < 12.2 || v > 15.0 ? t.warn : t.text;
-        // parked, reads stopped: the last voltage read, dimmed
-        const vShow = G.isNum(v) ? v.toFixed(2) : d.paused && G.isNum(d.lastV) ? d.lastV.toFixed(2) : '--.--';
-        const vw = big(cv, t, vShow, 572, Y(210), 110, vcol);
-        cv.text('V', 584 + vw, Y(210), 44, t.dim, { font: 'bold' });
+        /* ---- the voltage: low, resting, or charging from CHARGE_V up ---- */
+        // a reading older than FRESH_MS (a few missed reads): kept, dimmed; parked, reads stopped: the last one read
+        const old = !d.demo && G.isNum(d.vAge) && d.vAge > FRESH_MS, v = d.v, shown = G.isNum(v) ? v : d.paused && G.isNum(d.lastV) ? d.lastV : null;
+        const vcol = !G.isNum(v) || old ? t.dim : v < 11.8 ? t.crit : v < 12.2 || v > 15.0 ? t.warn : t.text, y1 = 212 + Math.round(ex / 3);
+        G.panel(cv, t, 500, 44, 1076, y1 - 60, 'Voltage');
+        const uw = cv.text(' V', 1552, 104, 28, t.dim, { align: 'right' });
+        cv.text(shown === null ? '--.--' : shown.toFixed(2), 1552 - uw, 104, 62, vcol, { align: 'right', font: 'num' });
         // parked: a Read now button in place of the state
-        if (!(d.paused && !G.isNum(v) && G.button(cv, t, 824, 64, 216, 40, 'Read now', () => { touched(); return sh.poll(true).then(sh.render); }, { key: 'read12', primary: true }))) {
-            G.pill(cv, t, 824, 64, 216, 40, s.text, { color: s.color, size: 20 });
+        const tx = 524 + cv.textWidth('Voltage', 26, { font: 'bold' }) + 30;
+        if (!(d.paused && !G.isNum(v) && G.button(cv, t, tx, 56, 200, 42, 'Read now', () => { touched(); return sh.poll(true).then(sh.render); }, { key: 'read12', primary: true }))) {
+            K.text(cv, s.text, tx, 85, 26, s.color, { bold: true });
         }
-        // the voltage on a scale 11-15.5 V: low / resting / charging under the track
-        const sx = 572, sy = Y(244), sw2 = 468, sh2 = 24, vmin = 11, vmax = 15.5;
-        const SX = (val) => sx + G.clamp((val - vmin) / (vmax - vmin), 0, 1) * sw2;
-        cv.roundRect(sx, sy, sw2, sh2, 6, withAlpha(t.track, 0.7));
-        const sv = G.smooth('v12bar', v);
-        if (G.isNum(sv)) {
-            const fc = sv >= CHARGE_V ? GO : sv < 12.2 ? t.crit : sv < 12.4 ? t.warn : t.cold || t.accent;
-            cv.roundRect(sx, sy, Math.max(12, SX(sv) - sx), sh2, 6, withAlpha(fc, 0.85));
-            cv.fillRect(SX(sv) - 2, sy - 4, 4, sh2 + 8, '#ffffff');
-        }
-        [[11, 12.2, t.crit], [12.2, 12.4, t.warn], [12.4, CHARGE_V, t.dim], [CHARGE_V, 15.5, GO]].forEach(([a, b, c]) => cv.fillRect(SX(a), sy + sh2 + 5, SX(b) - SX(a) - 2, 5, c));
-        [11, 12, 13, 14, 15].forEach((m) => cv.text(String(m), SX(m), sy + sh2 + 34, 18, t.dim, { align: 'center', font: 'bold' }));
-        cv.text('low', SX(11.6), sy + sh2 + 56, 16, t.dim, { align: 'center' });
-        cv.text('resting', SX(12.8), sy + sh2 + 56, 16, t.dim, { align: 'center' });
-        cv.text('charging', SX(14.35), sy + sh2 + 56, 16, t.dim, { align: 'center' });
-        cv.fillRect(572, Y(330), 468, 1, t.tick);
-        const i = d.i;
-        if (G.isNum(i)) {
-            cv.text('Current', 572, Y(372), 21, t.dim, { font: 'bold', spacing: 0.3 });
-            const txt = (i > 0.05 ? '+' : '') + G.fmt(i, Math.abs(i) < 10 ? 1 : 0) + ' A';
-            cv.text(txt, 1040, Y(380), 44, i > 1 ? GO : i < -1 ? t.warn : t.text, { font: 'bold', align: 'right' });
-            cv.text(i > 1 ? 'into the battery' : i < -1 ? 'out of the battery' : 'little current', 572, Y(404), 20, t.dim);
-            kv(cv, t, 'Power', G.isNum(v) ? G.fmt(Math.abs(v * i), 0) + ' W' : '--', 572, Y(440), 468);
-        } else if (trendMode) {
-            // no current from this engine unit: the voltage of the last minutes in its place - the jumps to ~14.7 V are
-            // the lift-offs and braking (REGEN), the rest the battery feeding the car
-            cv.text('Voltage, last 2 min', 572, Y(366), 21, t.dim, { font: 'bold', spacing: 0.3 });
-            const now = Date.now(), pts = d.demo ? Array.from({ length: 61 }, (z, k) => [-k / 30, demo.sample(now - k * 2000).v]).reverse()
-                : trend.map((p) => [(p.t - now) / 60000, p.v]);
-            const lo = pts.some((p) => p[1] < 12) ? 11 : 12;      // 12-15 V, or 11-15 V when it went below 12 V
-            G.chart(cv, t, 572, Y(376), 468, Y(456) - Y(376), {
-                xMin: -2, xMax: 0, xStep: 0.5, xFmt: (z) => (z % 1 ? '' : String(z)), yMin: lo, yMax: 15, yStep: (15 - lo) / 2, yFmt: (y) => y.toFixed(1), xUnit: 'min',
-                padBottom: 22, series: [{ pts, color: t.accent, fill: 0.12 }], marks: [{ y: CHARGE_V, color: GO }], empty: 'collecting...',
-            });
-        } else {
-            cv.text('Current', 572, Y(372), 21, t.dim, { font: 'bold', spacing: 0.3 });
-            cv.text('--', 1040, Y(380), 30, t.dim, { font: 'bold', align: 'right' });
-        }
-        const note = s.note.length > 52 ? s.note.slice(0, 51) + '…' : s.note;
-        cv.text(note, 572, Y(490), 20, s.color === t.dim ? t.dim : t.text);
+        G.segBar(cv, t, 524, 122, 1028, 40 + Math.round(ex / 6), { panel: false, value: shown, min: 11, max: 15.5, step: 0.25, scale: { every: 1, labelY: 34, size: 20 },
+            color: !G.isNum(v) || old ? 'dim' : v >= CHARGE_V ? GO : null, zones: [{ from: 11, to: 12.2, color: 'crit' }, { from: 12.2, to: 12.4, color: 'warn' }], marks: [{ value: CHARGE_V, color: GO }] });
+        [['low', 11.6], ['resting', 12.8], ['charging', 14.35]].forEach(([n, at]) => K.text(cv, n, 524 + (at - 11) / 4.5 * 1028, 149 + Math.round(ex / 12), 20, withAlpha('#ffffff', 0.8), { align: 'center' }));
 
         /* ---- the battery's facts, this drive ---- */
-        G.panel(cv, t, 1088, 44, 488, 468, '12 V details');
-        const x0 = 1112, w = 440;
-        const hc = !G.isNum(d.soh) ? null : d.soh < 60 ? t.crit : d.soh < 80 ? t.warn : null;
-        kv(cv, t, 'Health (SOH)', G.isNum(d.soh) ? G.fmt(d.soh, 0) + ' %' : '--', x0, Y(130), w, hc);
-        // the capacity registered in the engine unit (the original battery's beside it when it differs)
-        kv(cv, t, 'Capacity', !G.isNum(d.cap) ? '--' : G.fmt(d.cap, 0) + ' Ah' + (G.isNum(d.capNew) && Math.abs(d.cap - d.capNew) >= 1 ? '  (orig. ' + G.fmt(d.capNew, 0) + ')' : ''), x0, Y(168), w);
-        // three rows: the battery's temperature and the alternator's current where the engine unit gives them, else
-        // (dropped once it did not answer them) the engine and where the voltage comes from in their place
-        const gone = d.gone || {}, rows = [];
-        if (!gone.t) rows.push(['Temperature', G.isNum(d.t) ? G.fmt(T(d.t), 0) + ' ' + tU() : '--']);
-        if (!gone.alt) rows.push(['Alternator', G.isNum(d.alt) ? G.fmt(d.alt, 0) + ' A' : '--']);
-        rows.push(['Outside', G.isNum(sh.ambient()) ? G.fmt(T(sh.ambient()), 1) + ' ' + tU() : '--']);
-        if (rows.length < 3) rows.push(['Engine', d.engine === true ? 'running' : d.engine === false ? 'off' : '--', d.engine === true ? GO : null]);
-        if (rows.length < 3) rows.push(['Voltage from', d.vFrom || '--']);
-        rows.forEach((r, i) => kv(cv, t, r[0], r[1], x0, Y(206 + 38 * i), w, r[2]));
-        cv.fillRect(x0, Y(300), w, 1, t.tick);
-        cv.text('This drive', x0, Y(336), 21, t.dim, { font: 'bold', spacing: 0.3 });
-        G.button(cv, t, x0 + w - 110, Y(310), 110, 36, 'Reset', () => { touched(); resetTrip(); return sh.render(); }, { key: 'trip12', confirm: true });
-        const tr = d.trip;
-        kv(cv, t, 'Regen', mmss(tr.regenS) + '  ·  ' + times(tr.regenN), x0, Y(374), w, t.cold || t.accent);
-        kv(cv, t, 'Charging', mmss(tr.chargeS), x0, Y(410), w, GO);
-        kv(cv, t, 'Voltage range', G.isNum(tr.minV) ? G.fmt(tr.minV, 2) + ' - ' + G.fmt(tr.maxV, 2) + ' V' : '--', x0, Y(446), w);
-        cv.text('Hybrid or electric car? Settings > Drive system', x0, Y(492), 18, t.dim);
+        const step = 48 + ex / 9, y0 = y1 + 56 + 36, i = d.i, gone = d.gone || {}, out = sh.ambient();
+        // no current from this engine unit: the voltage of the last minutes beside the facts - the jumps to ~14.7 V are the
+        // lift-offs and braking (REGEN), the rest the battery feeding the car
+        const trendMode = !G.isNum(i) && (d.demo || ((fails.i12 || 0) > 0 && diag.available)), pw = trendMode ? 344 : 528, x2 = 1576 - pw;
+        const facts = (x0, rows) => rows.slice(0, 5).forEach((f, k) => G.fact(cv, t, x0, y0 + k * step, pw - 48, f[0], f[1], f[2]));
+        if (trendMode) {
+            G.panel(cv, t, 860, y1, 356, 512 - y1, 'Voltage, last 2 min');
+            const now = Date.now(), pts = d.demo ? Array.from({ length: 61 }, (z, k) => [-k / 30, demo.sample(now - k * 2000).v]).reverse() : trend.map((q) => [(q.t - now) / 60000, q.v]);
+            const lo = pts.some((q) => q[1] < 12) ? 11 : 12;      // 12-15 V, or 11-15 V when it went below 12 V
+            G.chart(cv, t, 868, y1 + 60, 340, 512 + ex - y1 - 72, { xMin: -2, xMax: 0, xStep: 0.5, xFmt: (z) => (z % 1 ? '' : String(z)), xUnit: 'min', yMin: lo, yMax: 15, yStep: (15 - lo) / 2, yFmt: (q) => q.toFixed(1),
+                series: [{ pts, color: G.hue(t), fill: 0.12 }], marks: [{ y: CHARGE_V, color: GO }], empty: 'collecting...' });
+        }
+        G.panel(cv, t, 500, y1, pw, 512 - y1, 'Battery');
+        facts(524, [
+            ['Health (SOH)', G.isNum(d.soh) ? G.fmt(d.soh, 0) + ' %' : '--', !G.isNum(d.soh) ? null : d.soh < 60 ? t.crit : d.soh < 80 ? t.warn : null],
+            // the capacity registered in the engine unit (the original battery's beside it when it differs)
+            ['Capacity', !G.isNum(d.cap) ? '--' : G.fmt(d.cap, 0) + ' Ah' + (G.isNum(d.capNew) && Math.abs(d.cap - d.capNew) >= 1 ? '  (orig. ' + G.fmt(d.capNew, 0) + ')' : '')],
+            G.isNum(i) && ['Current', (i > 0.05 ? '+' : '') + G.fmt(i, Math.abs(i) < 10 ? 1 : 0) + ' A' + (G.isNum(v) ? '  ·  ' + G.fmt(Math.abs(v * i), 0) + ' W' : ''), i > 1 ? GO : i < -1 ? t.warn : null],
+            // the temperature and the alternator's current where the engine unit gives them, else the engine and where the voltage comes from
+            !gone.t && ['Temperature', G.isNum(d.t) ? G.fmt(T(d.t), 0) + ' ' + tU() : '--'],
+            !gone.alt && ['Alternator', G.isNum(d.alt) ? G.fmt(d.alt, 0) + ' A' : '--'],
+            gone.t && ['Outside', G.isNum(out) ? G.fmt(T(out), 1) + ' ' + tU() : '--'],
+            (gone.t || gone.alt) && ['Engine', d.engine === true ? 'running' : d.engine === false ? 'off' : '--', d.engine === true ? GO : null],
+            gone.t && gone.alt && ['Voltage from', d.vFrom || '--'],
+        ].filter(Boolean));
+        G.panel(cv, t, x2, y1, pw, 512 - y1, 'This drive');
+        G.button(cv, t, 1576 - 16 - 120, y1 + 12, 120, 40, 'Reset', () => { touched(); resetTrip(); return sh.render(); }, { key: 'trip12', confirm: true });
+        const tr = d.trip, hs = (d.socHist || []).filter(G.isNum);
+        facts(x2 + 24, [
+            ['Charging', mmss(tr.chargeS), GO],
+            ['Regen', mmss(tr.regenS) + '  ·  ' + times(tr.regenN)],
+            ['Voltage range', G.isNum(tr.minV) ? G.fmt(tr.minV, 2) + ' - ' + G.fmt(tr.maxV, 2) + ' V' : '--'],
+            [pw < 400 ? 'Earlier' : 'Charge earlier', hs.length ? hs.map((q) => Math.round(q)).join('  ') + ' %' : '--'],
+        ]);
+        // (beside the word for it on the voltage's panel where This drive is too narrow)
+        const wx = 524 + cv.textWidth('Voltage', 26, { font: 'bold' }) + 60 + cv.textWidth(K.pieces(s.text), 26, { font: 'bold' });
+        if (trendMode) K.text(cv, s.note, wx, 85, 21, s.color === t.dim ? t.dim : t.text, { max: 1370 - wx });
+        else K.text(cv, s.note, x2 + 24, 500 + ex, 21, s.color === t.dim ? t.dim : t.text, { max: pw - 48 });
     }
 
     function renderHistory(cv, t, d) {

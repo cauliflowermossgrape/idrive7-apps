@@ -25,6 +25,7 @@ const END_MS = 10 * 60000;          // engine off and standing this long: the tr
 const KEEP = 5, DAYS = 31;
 const PRICE = 1.8;                  // the fuel price a new install starts with (a litre, in Settings' currency)
 const MAX_DT = 5000;                // a longer gap between two samples isn't counted (the app was held up)
+const DRIVE_KMH = 5;                // slower than this the car stands: its fuel is lIdle, not in the l/100 km
 const DAY = 86400000;
 
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -32,12 +33,12 @@ const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + pa
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const num = (x) => (isNum(x) ? x : null);
 const round = (x, d) => Math.round(x * Math.pow(10, d)) / Math.pow(10, d);
-/** a total: its trips, km, litres, the cost of the litres that had a price, the litres that had none (lNp) */
-const blank = () => ({ n: 0, km: 0, l: 0, cost: 0, lNp: 0 });
-const SUMS = ['n', 'km', 'l', 'cost', 'lNp'];
+/** a total: its trips, km, litres, those of them burned standing (lIdle), the cost of the litres that had a price, the litres that had none (lNp) */
+const blank = () => ({ n: 0, km: 0, l: 0, cost: 0, lNp: 0, lIdle: 0 });
+const SUMS = ['n', 'km', 'l', 'cost', 'lNp', 'lIdle'];
 const valid = (tr) => tr && isNum(tr.start) && isNum(tr.end) && isNum(tr.km) && isNum(tr.l);
 function add(a, tr) {
-    a.n++; a.km += tr.km; a.l += tr.l;
+    a.n++; a.km += tr.km; a.l += tr.l; a.lIdle += tr.lIdle || 0;
     if (tr.price) a.cost += tr.l * tr.price; else a.lNp += tr.l;
 }
 
@@ -80,7 +81,7 @@ class Trips {
         if (isNum(x.lph) && x.lph >= 0) {
             const l = x.lph * dt / 3600000;
             c.l += l;
-            if (!moving) c.lIdle += l;
+            if (v < DRIVE_KMH) c.lIdle += l;
             if (x.src) c.src[x.src] = 1;
         } else if (on) c.noFuelMs += dt;
         this.ver++;
@@ -126,10 +127,10 @@ class Trips {
         else Object.keys(this.days).forEach((d) => { if (d >= from) SUMS.forEach((k) => { out[k] += this.days[d][k] || 0; }); });
         const c = this.cur;
         if (c && kind !== 'last' && (kind === 'all' || dayKey(c.start) >= from)) {
-            out.n++; out.km += c.km; out.l += c.l; out.lNp += c.l;      // the trip going on: at the price now
+            out.n++; out.km += c.km; out.l += c.l; out.lNp += c.l; out.lIdle += c.lIdle || 0;      // the trip going on: at the price now
         }
         const cost = out.cost + (this.price ? out.lNp * this.price : 0);
-        return { n: out.n, km: out.km, l: out.l, cost: out.lNp > 1e-9 && !this.price ? null : cost };
+        return { n: out.n, km: out.km, l: out.l, lIdle: out.lIdle, cost: out.lNp > 1e-9 && !this.price ? null : cost };
     }
 
     toJSON() {
@@ -167,7 +168,7 @@ class Counts {
     held(keys) { const k = keys.find((x) => this.has(x)); return k === undefined ? null : k; }
 }
 
-/** l/100 km of a distance and its fuel, null below 1 km */
-const per100 = (km, l) => (km >= 1 ? l / km * 100 : null);
+/** l/100 km of a trip or a total ({ km, l, lIdle }), without the fuel burned standing; null below 1 km */
+const per100 = (tr) => (tr.km >= 1 ? Math.max(0, tr.l - (tr.lIdle || 0)) / tr.km * 100 : null);
 
 module.exports = { Trips, Counts, END_MS, KEEP, DAYS, PRICE, dayKey, per100 };

@@ -112,6 +112,7 @@ async function boot(dir, over, mutate) {
     demoMutate = typeof mutate === 'function' ? mutate : null;
     const S = {};
     SPEC.settings.forEach((s) => { S[s.key] = s.default; });
+    S.fuelPage = true;
     S.demo = 'on';
     Object.assign(S, over || {});
     const texts = [], calls = [], rects = [], signals = {};
@@ -155,7 +156,7 @@ async function boot(dir, over, mutate) {
 (async () => {
     const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'vitals-'));
     try {
-        const fuel = ['engine', 'thermal', 'fuel', 'chassis'].indexOf('fuel');
+        const fuel = 3;        // Engine, Temperatures, Chassis, then the optional pages
         let b = await boot(dir);
         let t = await b.page(fuel);
         assert(t.includes('this drive') && b.targets().includes('misfire'), 'the Misfires tile with Reset: ' + t.join(' | '));
@@ -180,7 +181,7 @@ async function boot(dir, over, mutate) {
         console.log('M Vitals misfire reset checks passed (confirm, since reset, kept across a restart, a new driving cycle).');
 
         // pressure units: the boost dial, the fuel pressures and the tyres in the unit chosen, its numbers converted
-        const pages = { engine: 0, fuel, chassis: 3 };
+        const pages = { engine: 0, fuel, chassis: 2 };
         const shown = {};
         for (const unit of ['bar', 'psi', 'kpa']) {
             fs.rmSync(path.join(dir, 'misfire.json'), { force: true });
@@ -206,11 +207,11 @@ async function boot(dir, over, mutate) {
         // BAT (above), pressure (+unit), target pressure, temperature (last) - same order for all four wheels
         {
             let tp = await boot(dir, { showTyres: 'on', showTyreDetails: 'off' });
-            let tt = await tp.page(3);
+            let tt = await tp.page(2);
             assert(tt.includes('target 2.5'), 'the old tyre card is still there: ' + tt.join(' | '));
             assert(!tt.some((x) => /^ID |^BAT /.test(x)), 'details off: no sensor ID / battery lines: ' + tt.join(' | '));
             tp = await boot(dir, { showTyres: 'on', showTyreDetails: 'on' });
-            tt = await tp.page(3);
+            tt = await tp.page(2);
             assert(!tt.some((x) => /^ID /.test(x)), 'details on: no sensor ID on the tyre card: ' + tt.join(' | '));
             assert(tt.includes('BAT 100%') && tt.includes('BAT 20%') && tt.includes('BAT 10%'),
                 'details on: DSC remaining-life percentages: ' + tt.join(' | '));
@@ -247,7 +248,7 @@ async function boot(dir, over, mutate) {
                 s.tpms.RL.batteryLife = { text: null, level: 'unavailable', pct: null, raw: null, available: false };
                 s.tpms.RR.batteryLife = { text: '10%', level: 'critical', pct: 10, raw: 1, available: true };
             });
-            await tp.page(3);
+            await tp.page(2);
             const rc = tp.calls();
             assert(rc.some((c) => c.str === 'BAT 100%') && rc.some((c) => c.str === 'BAT --'),
                 'collision regression: BAT 100% and BAT -- both rendered');
@@ -258,11 +259,11 @@ async function boot(dir, over, mutate) {
             tp = await boot(dir, { showTyres: 'on', showTyreDetails: 'on', showTyreTemp: 'on', tempUnit: 'c' }, (s) => {
                 if (!ready) s.tpms = {};
             });
-            let pre = await tp.page(3);
+            let pre = await tp.page(2);
             assert(pre.includes('BAT --'), 'first frame without diagnostics shows BAT --: ' + pre.join(' | '));
             checkWheelColumns(tp.calls(), 'first frame without diagnostics');
             ready = true;
-            const post = await tp.page(3);
+            const post = await tp.page(2);
             assert(post.includes('BAT 100%'), 'redraw after diagnostics shows the BAT value: ' + post.join(' | '));
             checkWheelColumns(tp.calls(), 'redraw after diagnostics');
             console.log('M Vitals TPMS Chassis details checks passed (off = old card, on = left-aligned BAT / pressure / target / temperature, no ID, first-frame redraw).');
@@ -309,6 +310,12 @@ async function boot(dir, over, mutate) {
             direct(2147);
             pct(99);
             assert.deepStrictEqual(await power(), ['Power', '134']);
+            // Max power on Auto: the car's own maximum, once it has sent one
+            direct(2147); car.settings.powerUnit = 'kw'; car.settings.maxPower = 0;
+            car.signals.statusVehicleDynamicEngineMaxValue({ displayMaximumValuePower: 65535, displayMaximumValueTorque: 65535 });
+            car.signals.statusVehicleDynamicEngineMaxValue({ displayMaximumValuePower: 450, displayMaximumValueTorque: 850 });
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'sport_top.json'), 'utf8')), { kw: 450, nm: 850 }, 'kept for the next start');
+            car.settings.maxPower = 600;
             car.settings.powerUnit = 'ps';
             assert.deepStrictEqual(await power(), ['Power', '136']);
             car.settings.powerUnit = 'kw';

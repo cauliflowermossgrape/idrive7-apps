@@ -502,11 +502,11 @@ const glyphs = (f) => new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(R
 /** ui.js as a fixed-language build loads it (build.py --language: kit/locale.json is that language's catalogue). */
 function uiIn(lang) {
     const loc = path.join(KIT, 'locale.json'), strings = lang === 'en' ? {} : JSON.parse(fs.readFileSync(path.join(KIT, 'locales', lang + '.json'), 'utf8'));
-    [loc, path.join(KIT, 'i18n.js'), path.join(APP, 'look.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
+    [loc, path.join(KIT, 'i18n.js'), path.join(KIT, 'look.js'), path.join(APP, 'look.js'), path.join(APP, 'ui.js')].forEach((f) => { delete require.cache[f]; });
     require.cache[loc] = { id: loc, filename: loc, loaded: true, exports: { language: lang, strings } };
     const ui = require(path.join(APP, 'ui'));
     const { t: tr } = require(path.join(KIT, 'i18n'));
-    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(APP, 'look.js')]; delete require.cache[path.join(APP, 'ui.js')];
+    delete require.cache[loc]; delete require.cache[path.join(KIT, 'i18n.js')]; delete require.cache[path.join(KIT, 'look.js')]; delete require.cache[path.join(APP, 'look.js')]; delete require.cache[path.join(APP, 'ui.js')];
     return { ui, tr, strings };
 }
 
@@ -555,8 +555,8 @@ async function specTests() {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const S = {};
     spec.settings.forEach((s) => { S[s.key] = s; });
-    await t('app.json: Engine Config\'s settings kept (names, defaults, Disarmed), Hold and the Close limit after the arm switch', async () => {
-        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['tuner', 'arm', 'hold', 'openAtStart', 'closeLimit', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'mapPin', 'carColour', 'carAnim', 'theme', 'layout', 'renderer', 'demo', 'mapNames', 'logValues', 'mapPinCode']);
+    await t('app.json: Engine Config\'s settings kept (names, defaults, Disarmed), in groups, Hold and the Close limit after the arm switch', async () => {
+        assert.deepStrictEqual(spec.settings.map((s) => s.key), ['tuner', 'mapPin', 'arm', 'hold', 'openAtStart', 'closeLimit', 'xdrive', 'xdriveWheel', 'xdriveWheelHold', 'mapNames', 'logValues', 'mapPinCode', 'theme', 'carColour', 'carAnim', 'layout', 'renderer', 'demo']);
         assert.deepStrictEqual([S.arm.label, S.arm.default, S.tuner.default, S.xdrive.default, S.xdriveWheel.default], ['Exhaust Flap', 'off', 'off', 'off', 'off']);
         assert.deepStrictEqual([S.hold.default, S.closeLimit.default], ['on', '4000']);
         assert.ok(spec.autostart === true && S.openAtStart.default === 'off', 'started with the car, Open after every start off');

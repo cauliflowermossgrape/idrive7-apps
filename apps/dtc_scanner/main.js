@@ -7,29 +7,34 @@
  *           job READ_PRIMARY_DTCS; optional info memory 19 17 <mask> 01.
  *   Clear : UDS 14 FF FF FF to all control units at once, then to each unit with faults that did not confirm
  *           (press twice to confirm), then scans again.
- *   Check Control: the active messages from CheckControlMaster, named via the
- *           cluster's KombiInterface_2 lists.
- *   Health report (Settings > Health report as QR): the faults, Check Control, the 12 V battery's charge, the oil and
- *           coolant and the service items (KombiInterface_2 cbsDataServiceList, as the Service app reads them) on
- *           one plain-text report for a phone camera; read while the page shows, like Check Control.
+ *   Faults: the most important first (Active, Warning, came back after a clear, Pending, Stored, History; info entries
+ *           and the codes BMW says to ignore last), each with "New" (not in the scan before) or "Came back" (cleared here
+ *           earlier, cleared.json). A fault tapped, or Fault details: what its state means, in plain words.
+ *   Control units: every unit that answered, those with faults first; one tapped lists its faults alone.
+ *   Report (Send to phone, or Settings > Faults as QR): the last scan on a plain-text code for a phone camera.
  *
- *   Fault details (a fault tapped, or Fault details): what the unit kept about it (context.js): the standard status
- *           bits in words, its snapshot records (19 03 / 19 04) and extended data (19 06), read for that fault
- *           alone when it is opened. Read only; the bytes are shown as the unit sent them (no tables for their names).
- *   Bus page: how fast each unit answers our requests (NRC 78 waits counted) and how many we send a second.
+ * Settings > More pages and data. Off, nothing of it is watched, read, timed or drawn (Plausibility is on by default):
+ *   Check Control: the active messages from CheckControlMaster, named via the cluster's KombiInterface_2 lists (their
+ *           number shows on the Faults page either way).
+ *   Bus: how fast each unit answers our requests (NRC 78 waits counted) and how many we send a second.
+ *   Plausibility (plausibility.js, three pages: Checks, History, How it works): values that have to agree, watched
+ *           while the page shows: speed against rpm on the learned gears, oil against coolant, the forward g against
+ *           the speed change, the outside temperature, and whether rpm, speed and g keep arriving on time. OK, ODD,
+ *           LATE or NO DATA per check, with why in plain words. Only signals the car sends the head unit anyway,
+ *           nothing asked of a control unit. Learned gears and found events are kept in plausibility.json.
+ *   Raw data in fault details (context.js): the standard status bits in words, the snapshot records (19 03 / 19 04) and
+ *           extended data (19 06), read for that fault alone when its raw data is opened. Read only; the bytes are shown
+ *           as the unit sent them (no tables for their names).
+ *   Battery, oil and service in the report: the 12 V charge, the oil and coolant and the service items (KombiInterface_2
+ *           cbsDataServiceList, as the Service app reads them), read while the page shows.
  *   Developer report (Settings > Developer report as QR, devreport.js, #239): every unit of the last scan with its SGBD
  *           index and software version (22 F1 89), the engine unit's identifiers from Live Data's built-in catalog with
  *           their answer or NRC, and the faults, as JSON lines in the QR log's codes (kit/tools/qrlog_decode.py reads them
  *           back). Read once on request, only while the sheet shows, 22 alone; a VIN in an answer is masked.
- *   Plausibility (plausibility.js, three pages: Checks, History, How it works): values that have to agree, watched
- *           while the page shows (like Check Control: nothing on the car while nobody is on it): speed against rpm on the learned gears, oil against coolant, the forward g against
- *           the speed change, the outside temperature, and whether rpm, speed and g keep arriving on time. OK, ODD,
- *           LATE or NO DATA per check, with why in plain words. Only signals the car sends the head unit anyway,
- *           nothing asked of a control unit; Settings > Plausibility checks off stops those watches. Learned gears
- *           and found events are kept in plausibility.json.
  *
- * Pages: faults (6 per page) -> Check Control -> control units that answered -> Bus -> Plausibility (3). Where the kit runs the
- * screen, all the faults are on one page and each list scrolls (a finger, or the controller turned on it).
+ * The pages are drawn by pages.js in the colour theme shared with the other apps, and only when something changed: a page
+ * nobody touches draws nothing. Where the kit runs the screen a list scrolls (a finger, or the controller); without it the
+ * faults are paged with the bar's buttons.
  * Fault codes are BMW hex codes (as BMW's diagnostic tools show them); the head unit has no
  * text database for them, so look them up by code + control unit.
  */
@@ -38,9 +43,11 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const L = require('./kit/look');
+const P = require('./pages');
 const { fitText } = require('./kit/text-layout');
 const { diagnosticText } = require('./diagnostic-text');
-const { t: translateUI, plural } = require('./kit/i18n');
+const { t: translateUI, plural, getLanguage } = require('./kit/i18n');
 const { Diag, parseDtcReply, statusInfo, hex, NRC } = require('./kit/diag');
 const DEMO = require('./demo');
 const CTX = require('./context');
@@ -49,8 +56,7 @@ const { ReadOnlyDiag } = require('./kit/readonly-diag');
 const { Sanity } = require('./plausibility');
 const PV = require('./plausibility_view');
 
-const W = 1600, H = 520, PER_PAGE = 6;
-const TAIL = 6;                  // pages after the fault pages: Check Control, Control units, Bus, Plausibility x3
+const W = 1600, H = 520;
 const GO = '#2fd27a';
 
 // diagnostic addresses -> control unit (unknown ones show as "ECU 0x..")
@@ -143,7 +149,8 @@ mgu.run({
         // another app), and a scan left half way stops after the request under way
         let diag = null, diagReady = null, away = true;
         const timing = new CTX.Timing();
-        const getDiag = () => diagReady || (diagReady = new Diag(ctx.signals, log).init().then((d) => { diag = timing.watch(d); changed(); return d; }));
+        const timed = () => { timing.off = !settings.get('bus'); if (diag && !timing.off) timing.watch(diag); };
+        const getDiag = () => diagReady || (diagReady = new Diag(ctx.signals, log).init().then((d) => { diag = d; timed(); changed(); return d; }));
 
         /* ---------- state ---------- */
         const FILE = path.join(ctx.dataDir, 'last_scan.json');
@@ -175,13 +182,26 @@ mgu.run({
         let diffCache = null, diffFor = null;
         const diff = () => { if (diffFor !== scan) { diffFor = scan; diffCache = compare(); } return diffCache; };
         const isNew = (d) => { const c = diff(); return !!(c && c.fresh.has(fkey(d.addr, d))); };
+        // the faults a clear took away here, with when: one that shows up again came back (a demo's own, never kept)
+        const CLEARED = path.join(ctx.dataDir, 'cleared.json'), MAX_CLEARED = 300;
+        let cleared = readJson(CLEARED), demoCleared = {};
+        const clearedAt = (d) => { const at = d.mem === 'fault' && scan && (scan.demo ? demoCleared : cleared)[fkey(d.addr, d)]; return at && at < scan.at ? at : 0; };
+        const mark = (d) => (clearedAt(d) ? 'back' : isNew(d) ? 'new' : null);
+        function keepCleared(units, now) {
+            const to = scan.demo ? demoCleared : cleared;
+            units.forEach((e) => e.dtcs.forEach((d) => { if (d.mem === 'fault') to[fkey(e.addr, d)] = now; }));
+            if (scan.demo) return;
+            const ks = Object.keys(cleared);
+            if (ks.length > MAX_CLEARED) { const keep = {}; ks.sort((a, b) => cleared[b] - cleared[a]).slice(0, MAX_CLEARED).forEach((k) => { keep[k] = cleared[k]; }); cleared = keep; }
+            try { fs.writeFileSync(CLEARED, JSON.stringify(cleared)); } catch (e) { log.warn('save cleared: ' + e); }
+        }
         const IDS = path.join(ctx.dataDir, 'ecu_ids.json');
         ids = readJson(IDS);
-        let phase = 'idle', msg = '', replies = 0, busy = false, version = 0;
+        let phase = 'idle', msg = '', replies = 0, done = 0, total = 0, busy = false, version = 0;
         const changed = () => { version++; loop && loop.kick(); };
         const useDemo = () => settings.get('demo') === 'on' || (settings.get('demo') === 'auto' && !(diag && diag.available));
 
-        /* ---------- Check Control ---------- */
+        /* ---------- Check Control, and the report's values ---------- */
         const cc = new Map();          // ccmId -> { ecu, reason }
         const ccNames = new Map();     // id -> { name, color }
         const walk = (o, fn) => {
@@ -195,7 +215,7 @@ mgu.run({
             const nm = o.cCShortName || o.cCName;
             if (id !== undefined && nm) { ccNames.set(id, { name: String(nm), color: o.cCColor }); changed(); }
         });
-        // for the health report: the 12 V charge (%), oil and coolant (deg C), the service items { name, colour, way, date }
+        // for the report: the 12 V charge (%), oil and coolant (deg C), the service items { name, colour, way, date }
         const health = { soc12: null, oil: null, coolant: null, service: null };
         const CBS_COLOURS = { DEFAULT: 0, RED: 1, YELLOW: 2, GREEN: 3, ORANGE: 4 };
         const findKey = (v, key) => {
@@ -221,7 +241,7 @@ mgu.run({
                 if (typeof c === 'number' && c !== 255) health.coolant = c - 48;
             },
         };
-        /* ---------- Plausibility: values that have to agree (plausibility.js), checked while the app runs ---------- */
+        /* ---------- Plausibility: values that have to agree (plausibility.js) ---------- */
         const PL_FILE = path.join(ctx.dataDir, 'plausibility.json');
         const plSaved = readJson(PL_FILE);
         const plLive = new Sanity({ gears: plSaved.gears, events: plSaved.events });
@@ -237,8 +257,8 @@ mgu.run({
             try { fs.writeFileSync(PL_FILE, JSON.stringify(plLive.save())); } catch (e) { log.warn('plausibility save: ' + e); }
         };
         /**
-         * The Plausibility watches and its 200 ms checks on (the page showing, with Settings > Plausibility checks on, the
-         * default) or shut down (the page left, or the setting off). shown() and the setting call it, like listen().
+         * The Plausibility watches and its 200 ms checks on (the page showing, with its setting on) or shut down (the page
+         * left, or the setting off).
          */
         function plListen(on) {
             if (on && !plSubs) {
@@ -273,37 +293,45 @@ mgu.run({
                 log.info('plausibility: watches shut down');
             }
         }
-        const plWanted = () => !away && settings.get('plausibility') !== false;
 
-        let subs = null;
-        /** The Check Control watches on (the page showing) or shut down (it isn't). */
-        function listen(on) {
-            if (on && !subs) {
-                cc.clear();                     // (what went out while away wasn't heard: the list is read afresh)
-                subs = Promise.all([
-                    ctx.signals.watch('de.bmw.infotainment.checkcontrol.CheckControlMaster', '1', {
-                        basicList: (v) => walk(v, (o) => {
-                            if (o.ccmId === undefined) return;
-                            const act = o.activeState === 'AKTIV' || o.activeState === 0;
-                            if (act) cc.set(o.ccmId, { ecu: o.requestorDiagAddr, reason: String(o.reason) }); else cc.delete(o.ccmId);
-                            changed();
-                        }),
-                    }, log),
-                    ctx.signals.watch('de.bmw.infotainment.KombiInterface_2', '1', { ccList: names, newCCMessage: names, cbsDataServiceList: cbs }, log),
-                    ctx.signals.watch('de.bmw.infotainment.vehicle.CDS', '1', cds, log),
-                ]);
-                log.info('page shown: Check Control watched');
-            } else if (!on && subs) {
-                const s = subs; subs = null;
-                s.then((l) => Promise.all(l.map((w) => w && w.shutdown && w.shutdown()))).catch(() => {});
-                log.info('page left: Check Control watches shut down');
-            }
-        }
+        /** Watches that run only while wanted: the page showing and their setting (key), if any, on. open(): their promises. */
+        const listener = (name, key, open, first) => {
+            let subs = null;
+            return () => {
+                const on = !away && (!key || !!settings.get(key));
+                if (on && !subs) {
+                    if (first) first();
+                    subs = Promise.all(open());
+                    log.info(name + ': watched');
+                } else if (!on && subs) {
+                    const s = subs; subs = null;
+                    s.then((l) => Promise.all(l.map((w) => w && w.shutdown && w.shutdown()))).catch(() => {});
+                    log.info(name + ': watches shut down');
+                }
+            };
+        };
+        const listenCC = listener('Check Control', null, () => [
+            ctx.signals.watch('de.bmw.infotainment.checkcontrol.CheckControlMaster', '1', {
+                basicList: (v) => walk(v, (o) => {
+                    if (o.ccmId === undefined) return;
+                    const act = o.activeState === 'AKTIV' || o.activeState === 0;
+                    if (act) cc.set(o.ccmId, { ecu: o.requestorDiagAddr, reason: String(o.reason) }); else cc.delete(o.ccmId);
+                    changed();
+                }),
+            }, log),
+            ctx.signals.watch('de.bmw.infotainment.KombiInterface_2', '1', { ccList: names, newCCMessage: names }, log),
+        ], () => cc.clear());                   // (what went out while away wasn't heard: the list is read afresh)
+        const listenHealth = listener('report values', 'health', () => [
+            ctx.signals.watch('de.bmw.infotainment.KombiInterface_2', '1', { cbsDataServiceList: cbs }, log),
+            ctx.signals.watch('de.bmw.infotainment.vehicle.CDS', '1', cds, log),
+        ]);
+        /** Everything that listens to the car, on or shut down by whether the page shows and what is switched on. */
+        const listen = () => { listenCC(); listenHealth(); plListen(!away && !!settings.get('plausibility')); timed(); };
 
         /* ---------- scan / clear ---------- */
         async function doScan() {
             if (busy) return;
-            busy = true; phase = 'scanning'; replies = 0; msg = ''; changed();
+            busy = true; phase = 'scanning'; replies = 0; msg = ''; asking = null; detail = null; changed();
             ui.text('BTN_SCAN', 'Scanning...');
             try {
                 await getDiag();
@@ -351,7 +379,8 @@ mgu.run({
                 log.warn('scan failed: ' + e);
                 phase = 'error'; msg = 'Scan failed: ' + e.message;
             }
-            busy = false; page = 0;
+            busy = false; sub = 0; selKey = null; scroll.faults.y = 0; ids = Object.assign({}, ids);     // (a new object: the rows are named afresh)
+            if (only !== null && !listed().length) only = null;
             ui.text('BTN_SCAN', 'Scan again');
             changed();
         }
@@ -410,20 +439,30 @@ mgu.run({
 
         let clearArmed = null;
         const clearLabel = () => { changed(); return ui.text('BTN_CLEAR', clearArmed ? 'Yes, clear' : 'Clear all'); };
-        async function doClear() {
+        const clearable = () => (scan ? scan.ecus.filter((e) => e.dtcs.some((d) => d.mem === 'fault')) : []);
+        /** Clear all on the page: asks first (the page's own question; the bar's button is pressed twice). */
+        function askClear() {
             if (busy) return;
-            const targets = scan ? scan.ecus.filter((e) => e.dtcs.some((d) => d.mem === 'fault')) : [];
+            const f = [].concat(...clearable().map((e) => e.dtcs.filter((d) => d.mem === 'fault')));
+            if (!f.length) msg = 'Nothing to clear'; else asking = { n: f.length, active: f.filter((d) => d.status & 1).length };
+            changed();
+        }
+        /** The bar's Clear all, pressed twice; sure: asked on the page already. */
+        async function doClear(sure) {
+            if (busy) return;
+            const targets = clearable();
+            asking = null;
             if (!targets.length) { msg = scan ? 'Nothing to clear' : 'Scan first, then clear'; changed(); return; }
-            if (!clearArmed) {
+            if (!clearArmed && sure !== true) {
                 clearArmed = setTimeout(() => { clearArmed = null; clearLabel(); }, 5000);
                 msg = 'Clears ' + targets.length + ' ' + plural(targets.length, 'control unit(s) - press again within 5 s', 'control unit(s) - press again within 5 s'); changed();
                 return clearLabel();
             }
             clearTimeout(clearArmed); clearArmed = null; clearLabel();
-            busy = true; phase = 'clearing'; changed();
+            busy = true; phase = 'clearing'; detail = null; done = 0; total = targets.length; changed();
             await getDiag();
             let ok = 0;
-            const failed = [], cleared = [], driving = [];
+            const failed = [], gone = [], driving = [];
             // first to every unit at once (functional, as the workshop tester clears): the engine, e-motor and brake
             // units refuse the physical request (7F 14 22) with the engine off but take this one
             let all = new Map();
@@ -434,16 +473,18 @@ mgu.run({
             }
             for (const e of targets) {
                 const r = all.get(e.addr);
-                if (r && r[0] === 0x54) { ok++; cleared.push(e.addr); continue; }
+                if (r && r[0] === 0x54) { ok++; done++; gone.push(e.addr); continue; }
                 msg = 'Clearing ' + ecuName(e.addr) + '...'; changed();
-                if (scan.demo) { await new Promise((r) => setTimeout(r, 400)); ok++; cleared.push(e.addr); continue; }
+                if (scan.demo) { await new Promise((r) => setTimeout(r, 400)); ok++; done++; gone.push(e.addr); continue; }
                 try {
                     const res = await clearUnit(e.addr);
-                    if (res.ok) { ok++; cleared.push(e.addr); } else if (res.why === DRIVING) driving.push(ecuName(e.addr)); else failed.push(ecuName(e.addr) + ': ' + res.why);
+                    if (res.ok) { ok++; gone.push(e.addr); } else if (res.why === DRIVING) driving.push(ecuName(e.addr)); else failed.push(ecuName(e.addr) + ': ' + res.why);
                 } catch (err) { log.warn('clear ' + hex(e.addr) + ': ' + err); failed.push(ecuName(e.addr) + ': ' + (err.message || err)); }
+                done++;
             }
             if (driving.length) failed.unshift(DRIVING + ': ' + driving.join(', '));
             log.info('cleared ' + ok + '/' + targets.length + (failed.length ? ' - not: ' + failed.join('; ') : ''));
+            keepCleared(targets.filter((e) => gone.indexOf(e.addr) >= 0), Date.now());
             if (scan.demo) DEMO.ecus.forEach((e) => { e.dtcs = e.dtcs.filter((d) => d.mem !== 'fault' || (d.status & 1)); });
             busy = false;
             msg = 'Cleared ' + ok + ' of ' + targets.length + ' ' + plural(targets.length, 'control unit(s) - scanning again', 'control unit(s) - scanning again');
@@ -452,7 +493,7 @@ mgu.run({
             const keep = msg;
             await doScan();
             // what the clear left: units that refused, and faults back at once (still present: the cause is still there)
-            const back = scan && !scan.demo ? scan.ecus.filter((e) => cleared.indexOf(e.addr) >= 0 && e.dtcs.some((d) => d.mem === 'fault')).map((e) => ecuName(e.addr)) : [];
+            const back = scan && !scan.demo ? scan.ecus.filter((e) => gone.indexOf(e.addr) >= 0 && e.dtcs.some((d) => d.mem === 'fault')).map((e) => ecuName(e.addr)) : [];
             if (back.length) log.info('faults back at once after the clear: ' + back.join(', '));
             if (!msg) {
                 msg = failed.length ? 'Not cleared - ' + failed.join(';  ')
@@ -463,14 +504,44 @@ mgu.run({
         }
 
         /* ---------- drawing ---------- */
-        let page = 0;
-        let perPage = PER_PAGE;          // faults on a page: one more where the screen has room below the page (render)
+        let view = 'faults', sub = 0;    // the page shown and, where it has several (paged faults, Plausibility), which
+        let perPage = 8;                 // faults on a page where they are paged (render)
         let scrolls = false;             // where the kit runs the screen: one Faults page, each list scrolled (render)
-        let gliding = false;             // a list still gliding to where it was scrolled: draw the next frame too
-        const scroll = { faults: { y: 0, max: 0 }, cc: { y: 0, max: 0 }, ecus: { y: 0, max: 0 } };
+        let asking = null;               // "Clear all?" on the page: { n, active }
+        let detail = null;               // a fault opened: { addr, code, mem, status, raw, ctx: readContext result | null, reading, error }
+        let selKey = null;               // the fault opened last: its row stays lit
+        const list = (key) => ({ key, y: 0, max: 0, bottom: 0, on: false, glide: false });
+        const scroll = { faults: list('faults'), cc: list('cc'), units: list('units') };
         let only = null;                 // a control unit tapped on the Control units page: the Faults page lists its faults alone
         const faults = () => (scan ? [].concat(...scan.ecus.map((e) => e.dtcs.map((d) => Object.assign({ addr: e.addr }, d)))) : []);
-        const listed = () => (only === null ? faults() : faults().filter((d) => d.addr === only));
+        // a fault's place in the list: what is wrong now first, info entries and what BMW says to ignore last; in one group
+        // a new one first, then brakes, airbag, engine, steering, gearbox, stability and power before comfort units
+        const STATE = [[0x01, 'Active', 'now'], [0x80, 'Warning', 'now'], [0x04, 'Pending', 'old'], [0x08, 'Stored', 'old'], [0, 'History', 'past']];
+        const FIRST = [0x29, 0x01, 0x12, 0x13, 0x30, 0x18, 0x19, 0x1C, 0x16, 0x07, 0x10, 0x14];
+        const state = (d) => { const s = STATE.find((x) => !x[0] || d.status & x[0]); return [s[1], d.mem === 'info' ? 'past' : s[2]]; };
+        function rank(d) {
+            const i = STATE.findIndex((x) => !x[0] || d.status & x[0]), u = FIRST.indexOf(d.addr), m = mark(d);
+            const g = skip(d) ? 20 : d.mem === 'info' ? 10 : m === 'back' && i > 1 ? 2 : i > 1 ? i + 1 : i;
+            return g * 1000 + (m ? 0 : 100) + (u < 0 ? FIRST.length : u);
+        }
+        const skip = (d) => isIgnored(d.code);
+        /** What a row says about a fault, in the HMI's language: the text when known. */
+        function saysOf(d) {
+            const desc = describe(d.addr, d.code), other = desc && desc.startsWith(OTHER);   // (the marker is UI text, the rest is the fault's)
+            return (skip(d) ? translateUI('BMW: can be ignored. ') : '')
+                + (desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '') + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '');
+        }
+        /** The faults listed, sorted and worded: made once a scan (a text can cost a look into the packed database). */
+        let rowsOf = {};
+        function listed() {
+            const lng = getLanguage();
+            if (rowsOf.scan === scan && rowsOf.only === only && rowsOf.ids === ids && rowsOf.lng === lng) return rowsOf.l;
+            const l = faults().filter((d) => only === null || d.addr === only).map((d) => ({ d, r: rank(d) }))
+                .sort((a, b) => a.r - b.r || a.d.addr - b.d.addr || (a.d.code < b.d.code ? -1 : 1))
+                .map(({ d }) => { const s = state(d); return { d, key: 'fault' + fkey(d.addr, d), word: s[0], sev: s[1], code: d.code, unit: ecuName(d.addr), text: saysOf(d), mark: mark(d), run: () => openDetail(d) }; });
+            rowsOf = { scan, only, ids, lng, l };
+            return l;
+        }
         /**
          * The last scan as plain text, for Settings > Faults as QR: a phone camera reads the codes as they are, so the
          * list can go to a workshop or a forum without SSH or a decoder. Each unit that answered with faults, then its
@@ -487,7 +558,7 @@ mgu.run({
                 out.push('', ecuName(e.addr) + ' (0x' + hex(e.addr) + ')');
                 e.dtcs.forEach((f) => {
                     const desc = describe(e.addr, f.code);
-                    out.push(f.code + ' ' + statusInfo(f.status).label + (f.mem === 'info' ? ' INFO' : '') + (isNew(Object.assign({ addr: e.addr }, f)) ? ' NEW' : '') + (isIgnored(f.code) ? ' (BMW: can be ignored)' : '') + (desc ? ' ' + desc : ''));
+                    out.push(f.code + ' ' + statusInfo(f.status).label + (f.mem === 'info' ? ' INFO' : '') + ({ back: ' CAME BACK', new: ' NEW' }[mark(Object.assign({ addr: e.addr }, f))] || '') + (skip(f) ? ' (BMW: can be ignored)' : '') + (desc ? ' ' + desc : ''));
                 });
             });
             const c = diff();
@@ -517,20 +588,13 @@ mgu.run({
             }
             return out.join('\n') + '\n\n' + faultText();
         }
-        if (ctx.settingsRow) {
-            ctx.settingsRow({
-                label: 'Health report as QR', value: 'Faults, battery, engine and service, for a phone camera',
-                open: () => qrLogSheet({ title: 'Health report', plain: true, text: healthText, app: 'Fault Scanner', version: ctx.spec.version,
-                    help: ['A car report to share: open the', 'Fault Scanner page for a minute first,', 'so the car has sent its values.'] }),
-            });
+        /** The report on a code for a phone camera; with its setting on, the battery, engine and service values too. */
+        function report() {
+            const h = !!settings.get('health');
+            return qrLogSheet({ title: h ? 'Health report' : 'Faults as QR', plain: true, text: h ? healthText : faultText, app: 'Fault Scanner', version: ctx.spec.version,
+                help: ['Point the phone camera at the code:', 'it reads as plain text, no app needed.', 'Several pages: one photo each.'] });
         }
-        if (ctx.settingsRow) {
-            ctx.settingsRow({
-                label: 'Faults as QR', value: 'The last scan, for a phone camera',
-                open: () => qrLogSheet({ title: 'Faults as QR', plain: true, text: faultText, app: 'Fault Scanner', version: ctx.spec.version,
-                    help: ['Point the phone camera at the code:', 'it reads as plain text, no app needed.', 'Several pages: one photo each.'] }),
-            });
-        }
+        if (ctx.settingsRow) ctx.settingsRow({ label: 'Faults as QR', value: 'The last scan, for a phone camera', open: report });
         // Settings > Developer report as QR (#239, devreport.js): what this car answers, read once while the sheet shows
         let devDrawn = 0;
         // its own read-only link (kit/readonly-diag.js: 22 alone, paced), opened the first time the report reads
@@ -556,18 +620,22 @@ mgu.run({
                 },
             });
         }
-        // after the fault pages: Check Control, Control units, Bus, then the three Plausibility pages
-        const pageCount = () => (scrolls ? 1 : Math.max(1, Math.ceil(listed().length / perPage))) + TAIL;
-        const NOSCROLL = { y: 0, max: 0 };
-        const shownList = () => { const fp = pageCount() - TAIL; return page < fp ? scroll.faults : page === fp ? scroll.cc : page === fp + 1 ? scroll.ecus : NOSCROLL; };
+        // the pages: Faults and Control units, then those switched on
+        const NAMES = { faults: 'Faults', units: 'Control units', cc: 'Check Control', bus: 'Bus', pl: 'Plausibility' };
+        const EXTRA = { cc: 'checkControl', bus: 'bus', pl: 'plausibility' };
+        const views = () => Object.keys(NAMES).filter((k) => !EXTRA[k] || settings.get(EXTRA[k]));
+        const pagesOf = (k) => (k === 'pl' ? 3 : k === 'faults' && !scrolls ? Math.max(1, Math.ceil(listed().length / perPage)) : 1);
+        const go = (k, n) => { view = k; sub = n || 0; detail = null; asking = null; changed(); };
         // a finger dragged on the page or the controller turned on it (cv.scroll): the list shown moves
         ctx.onScroll((dy) => {
-            const s = shownList(), y = G.clamp(s.y + dy, 0, s.max), moved = y !== s.y;
+            const s = !detail && !asking && !busy && scroll[view];
+            if (!s) return false;
+            const y = G.clamp(s.y + dy, 0, s.max), moved = y !== s.y;
             s.y = y;
             if (moved) changed();
             return moved;
         });
-        const showOnly = (addr) => { only = addr; page = 0; scroll.faults.y = 0; changed(); };
+        const showOnly = (addr) => { only = addr; selKey = null; scroll.faults.y = 0; go('faults'); };
         const when = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '. ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
         const ccList = () => (scan && scan.demo ? DEMO.cc : Array.from(cc.entries()).map(([id, m]) => Object.assign({ id }, m, ccNames.get(id) || {})));
 
@@ -576,169 +644,71 @@ mgu.run({
             return fitText(cv, txt, size, max, opt);
         }
 
-        /** Tile i of the four across the top: 16 apart, the last one ending where the list's panel does (1576). */
-        function tile(cv, t, i, label, value, sub, col) {
-            const w = (1552 - 3 * 16) / 4, x = 24 + i * (w + 16);
-            G.panel(cv, t, x, 44, w, 115, label);
-            cv.text(value, x + 18, 142, 64, col, { font: 'num' });
-            if (sub) cv.text(sub, x + w - 18, 142, 22, t.dim, { align: 'right' });
-        }
-
-        /** G20-style frame: tab bar with the page names along the top (fault pages share one tab). */
+        /** The page names along the top (the paged ones with their place) and the DEMO badge. */
         function header(cv, t) {
-            const fp = pageCount() - TAIL, sel = page < fp ? 0 : page <= fp + 2 ? page - fp + 1 : 4, pl = page - fp - 3;
-            const demoBadge = pl >= 0 ? plDemo() : (scan && scan.demo || (!scan && useDemo()));
-            G.frame(cv, t, ['Faults' + (fp > 1 ? '  ' + (Math.min(page, fp - 1) + 1) + '/' + fp : ''), 'Check Control', 'Control units', 'Bus',
-                'Plausibility' + (pl >= 0 ? '  ' + (pl + 1) + '/3' : '')], sel, [demoBadge && { text: 'DEMO' }]);
+            const demo = view === 'pl' ? plDemo() : (scan && scan.demo) || (!scan && useDemo());
+            const v = views();
+            G.frame(cv, t, v.map((k) => { const n = pagesOf(k); return NAMES[k] + (n > 1 && (k !== 'pl' || view === k) ? '  ' + (view === k ? sub + 1 : 1) + '/' + n : ''); }), v.indexOf(view), [demo && { text: 'DEMO' }]);
         }
 
-        function tiles(cv, t) {
-            const f = faults(), active = f.filter((d) => d.status & 1).length, n = scan ? scan.ecus.length : null;
-            const fm = f.filter((d) => d.mem === 'fault').length, im = f.length - fm;
-            tile(cv, t, 0, 'Control units', phase === 'scanning' ? String(replies) : n === null ? '--' : String(n), phase === 'scanning' ? 'answering...' : 'answered', t.text);
-            tile(cv, t, 1, 'Faults', scan ? String(fm) : '--', im ? '+ ' + im + ' info' : 'stored', !scan ? t.dim : fm ? t.warn : GO);
-            tile(cv, t, 2, 'Active now', scan ? String(active) : '--', 'present right now', !scan ? t.dim : active ? t.crit : GO);
-            const c = ccList().length;
-            tile(cv, t, 3, 'Check Control', String(c), plural(c, 'messages', 'messages'), c ? t.warn : GO);
+        const act = { scan: () => doScan(), ask: askClear, clear: () => doClear(true), cancel: () => { asking = null; changed(); }, all: () => showOnly(null),
+            phone: () => { ctx.sheet(report()); }, back: () => { if (detail && detail.raw) detail.raw = false; else detail = null; changed(); }, raw: () => openRaw() };
+        const said = () => (msg ? { text: translateUI(msg), bad: phase === 'error' || /^(Not cleared|Info memory|No control)/.test(msg) } : { text: '' });
+
+        /** The scan in a line: the units that answered, the scan it is compared with, the Check Control messages now. */
+        function scanLine(c, noUnits) {
+            const n = ccList().length;
+            return [noUnits ? '' : L.fill('{n} control units', { n: scan.ecus.length }), L.fill('scan {n}', { n: when(scan.at) }),
+                !c ? '' : c.fresh.size || c.gone.length ? L.fill('compared with {n}', { n: when(c.at) }) : L.fill('nothing changed since {n}', { n: when(c.at) }),
+                'Check Control ' + n].filter(Boolean).join('  ·  ');
         }
 
-        function listPanel(cv, t, title, buttons) {
-            const p = G.panel(cv, t, 24, 176, 1552, 336, title);
-            // the page's buttons right after its title, centred on it (where the kit runs the screen; else the bar's)
-            let bx = 42 + cv.textWidth(String(title), 26, { font: 'bold' }) + 28;
-            (buttons || []).forEach((b) => { bx += G.button(cv, t, bx, 189, 0, 40, b.label, b.run, b) + 12; });
-            let right = msg;
-            if (!right && scan) {
-                const c = diff();
-                right = 'Last scan ' + when(scan.at) + (c && (c.fresh.size || c.gone.length) ? ', since ' + when(c.at) + ': ' + c.fresh.size + ' new, ' + c.gone.length + ' gone'
-                    : c ? ', nothing changed since ' + when(c.at) : '');
-                if (/^Faults/.test(String(title)) && faults().length) right += cv.own ? '.  Tap a fault for its details' : '.  Fault details: what a unit kept';
-            }
+        function drawFaults(cv) {
             if (phase === 'scanning' || phase === 'clearing') {
-                const w = 300, x = 1552 - w, f = ((Date.now() / 1200) % 1);
-                cv.roundRect(x, 195, w, 8, 4, t.track);
-                cv.roundRect(x + f * (w - 80), 195, 80, 8, 4, t.accent);
-                if (!msg) right = phase === 'scanning' ? 'Asking every control unit...' : '';
-                cv.text(right, x - 20, 212, 22, t.text, { align: 'right' });
-            } else if (right) {
-                // (cut to the room the title and its buttons leave; the log has it whole)
-                cv.text(fit(cv, right, 22, Math.max(240, 1552 - bx - 24)), 1552, 212, 22, phase === 'error' || /^Not cleared/.test(right) ? t.crit : t.dim, { align: 'right' });
-            }
-            return p;
-        }
-
-        /**
-         * A list in panel p scrolled by s (scroll.<list>): its content from y top (unscrolled) to `bottom` px
-         * further down, cut to the panel from y clipTop. draw(sy, from, to) draws it moved up by sy, the rows
-         * between from and to only. Where nothing scrolls (no renderer to run the screen) the list draws as it
-         * is: paged.
-         */
-        function scrolled(cv, t, p, s, key, clipTop, top, bottom, draw) {
-            if (!scrolls) { draw(0); return; }
-            const end = p.y + p.h - 12;                  // the list's last row ends 12 over the panel's bottom
-            s.max = Math.max(0, top + bottom - end);
-            s.y = G.clamp(s.y, 0, s.max);
-            const sy = G.smooth('dtcScroll:' + key, s.y, 22);
-            if (sy !== s.y) gliding = true;
-            cv.clip(p.x, clipTop, p.w, p.y + p.h - 4 - clipTop);
-            draw(sy, clipTop, p.y + p.h - 4);
-            cv.noclip();
-            if (!s.max) return;
-            // where the list is: a bar at the panel's right edge
-            const vis = end - clipTop, bh = Math.max(40, vis * vis / (vis + s.max));
-            const bar = { x: p.x + p.w - 11, y: clipTop + (vis - bh) * sy / s.max, w: 6, h: bh };
-            cv.roundRect(bar.x, bar.y, bar.w, bar.h, 3, withAlpha(t.text, 0.3));
-            // the controller: the title's buttons first, then the list (its bar red while it is on it)
-            cv.scroll = { y: clipTop, bar };
-        }
-
-        function drawFaults(cv, t) {
-            const f = listed(), pages = scrolls ? 1 : Math.max(1, Math.ceil(f.length / perPage));
-            const busy = phase === 'scanning' || phase === 'clearing';
-            const p = listPanel(cv, t, (only === null ? 'Faults' : 'Faults  ' + ecuName(only)) + (pages > 1 ? '  ' + (page + 1) + '/' + pages : ''), [
-                { label: phase === 'scanning' ? 'Scanning...' : scan ? 'Scan again' : 'Scan now', run: () => doScan(), key: 'scan', busy },
-                { label: clearArmed ? 'Yes, clear' : 'Clear all', run: () => doClear(), key: 'clear', busy: busy || !faults().length, color: clearArmed ? t.crit : null },
-                only !== null && { label: 'All units', run: () => showOnly(null), key: 'all' },
-            ].filter(Boolean));
-            const mid = Math.round((p.y + p.h - G.BOTTOM) / 2);     // the messages stay centred in a taller panel
-            if (!scan) {
-                cv.text(phase === 'scanning' ? 'Scanning...' : 'Press "Scan now" (ignition on)', 800, 369 + mid, 32, t.dim, { align: 'center' });
+                const scanning = phase === 'scanning', before = scan && scanning && !!scan.demo === useDemo() ? scan.ecus.length : 0;
+                P.busy(cv, G, { title: scanning ? 'Scanning' : 'Clearing', line: translateUI(msg || 'Asking every control unit...'), s: Date.now() / 1000,
+                    n: scanning ? replies : done, total: scanning ? before : total });
                 return;
             }
-            if (!f.length && phase !== 'scanning') {
-                cv.circle(800, 327 + mid, 40, withAlpha(GO, 0.2));
-                cv.polyline([[782, 327 + mid], [796, 342 + mid], [820, 312 + mid]], 7, GO);     // check mark ('✓' isn't in the baked fonts)
-                cv.text(scan.ecus.length ? 'No faults stored' : 'No answer', 800, 433 + mid, 32, t.text, { align: 'center', font: 'bold' });
-                return;
-            }
-            const rows = scrolls ? f : f.slice(page * perPage, page * perPage + perPage);
-            scrolled(cv, t, p, scroll.faults, 'faults', 233, 239, rows.length * 46 - 12, (sy, from, to) => rows.forEach((d, i) => {
-                const y = 239 + i * 46 - sy;    // (room under the title's buttons: 10 px, as over them)
-                if (y + 41 < from || y > to) return;
-                const s = statusInfo(d.status), col = t[s.sev] || t.dim;
-                if (isNew(d)) cv.roundRect(36, y, 6, 34, 3, t.warn);            // new since the scan before
-                // tapped: what the unit kept about this fault (its details page)
-                const ty = Math.max(y - 4, from || y - 4), th = Math.min(y + 40, to || y + 40) - ty;
-                if (cv.own && th >= 20) cv.target(36, ty, 1528, th, () => openDetail(d), 'fault' + d.addr + d.code + d.mem, 6);
-                cv.roundRect(48, y, 170, 34, 6, withAlpha(col, 0.22));
-                cv.text(s.label, 133, y + 25, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
-                cv.text(d.code, 246, y + 28, 32, t.text, { font: 'bold', spacing: 0.3 });
-                cv.text(fit(cv, ecuName(d.addr), 26, 680 - 420 - 16), 420, y + 27, 26, t.text);
-                // the fault's text when known (cut to fit)
-                const desc = describe(d.addr, d.code);
-                const other = desc && desc.startsWith(OTHER);   // the marker is UI text, the rest is the fault's
-                const txt = (isIgnored(d.code) ? translateUI('BMW: can be ignored. ') : '') + (desc ? (d.mem === 'info' ? translateUI('Info: ') : '') + (other ? translateUI(OTHER) : '')
-                    + diagnosticText(other ? desc.slice(OTHER.length) : desc) : d.mem === 'info' ? translateUI('Info memory') : '');
-                // Resolve diagnosis before layout; never reapply UI word substitution.
-                const diagnosticOptions = { literal: true };
-                if (txt) cv.text(fit(cv, txt, 22, 1552 - 680, diagnosticOptions), 680, y + 27, 22, t.dim, diagnosticOptions);
-                if (i < rows.length - 1) cv.fillRect(48, y + 40, 1504, 1, withAlpha(t.tick, 0.25));
-            }));
+            if (asking) { P.ask(cv, G, asking, act); return; }
+            if (!scan) { P.first(cv, G, { msg: said() }, act); return; }
+            const all = listed(), c = diff();
+            if (!all.length) { P.none(cv, G, { units: scan.ecus.length, when: when(scan.at), gone: c ? c.gone.length : 0, line: scanLine(c), msg: said() }, act); return; }
+            const from = scrolls ? 0 : sub * perPage, rows = scrolls ? all : all.slice(from, from + perPage);
+            const nf = all.filter((f) => f.d.mem === 'fault').length;
+            P.faults(cv, G, { title: only === null ? nf + ' ' + plural(nf, 'fault', 'faults') : ecuName(only), only: only !== null, info: all.length - nf, line: scanLine(c),
+                active: all.filter((f) => f.d.mem === 'fault' && f.d.status & 1).length, back: all.filter((f) => f.mark === 'back').length, fresh: all.filter((f) => f.mark === 'new').length,
+                gone: only === null && c ? c.gone.length : 0, when: when(scan.at), msg: said(), rows, sel: Math.max(0, rows.findIndex((f) => f.key === selKey)), scroll: scroll.faults }, act);
+        }
+
+        function drawUnits(cv) {
+            const sev = (e) => (!e.dtcs.length ? (e.nrc ? 'na' : 'ok') : e.dtcs.some((d) => d.mem === 'fault' && d.status & 0x81) ? 'now' : 'old'), ORDER = { now: 0, old: 1, na: 2, ok: 2 };
+            const l = (scan ? scan.ecus : []).map((e) => ({ key: 'ecu' + e.addr, addr: e.addr, name: ecuName(e.addr), n: e.dtcs.length, sev: sev(e), why: e.nrc ? translateUI(NRC[e.nrc] || 'NRC ' + hex(e.nrc)) : '', run: () => showOnly(e.addr) }))
+                .sort((a, b) => ORDER[a.sev] - ORDER[b.sev] || a.addr - b.addr);
+            P.units(cv, G, { units: l, scanned: !!scan, msg: null, line: scan ? scanLine(diff(), true) : '', scroll: scroll.units });
         }
 
         function drawCC(cv, t) {
-            const p = listPanel(cv, t, 'Check Control messages'), dy = p.y + p.h - G.BOTTOM;
-            const l = ccList();
-            if (!l.length) { cv.text('No active Check Control messages', 800, 369 + Math.round(dy / 2), 30, t.dim, { align: 'center' }); return; }
-            const COL = { RED: t.crit, YELLOW: t.warn, ORANGE: t.warn, GREEN: GO, WHITE: t.text };
-            const rows = scrolls ? l : l.slice(0, perPage);
-            scrolled(cv, t, p, scroll.cc, 'cc', 229, 231, rows.length * 47 - 7, (sy, from, to) => rows.forEach((m, i) => {
-                const y = 231 + i * 47 - sy;
-                if (y + 41 < from || y > to) return;
-                cv.circle(66, y + 18, 9, COL[m.color] || t.dim);
-                cv.text(m.name ? diagnosticText(m.name) : translateUI('Message ') + m.id, 92, y + 27, 28, t.text, { font: 'bold', literal: true });
-                if (m.ecu !== undefined) cv.text(fit(cv, ecuName(m.ecu), 22, 420), 1552, y + 27, 22, t.dim, { align: 'right' });
-                if (i < rows.length - 1) cv.fillRect(48, y + 40, 1504, 1, withAlpha(t.tick, 0.25));
-            }));
-            if (l.length > rows.length) cv.text('+ ' + (l.length - rows.length) + ' more', 1552, 506 + dy, 22, t.dim, { align: 'right' });
+            const COL = { RED: L.RED, YELLOW: L.ORANGE, ORANGE: L.ORANGE, GREEN: L.GREEN, WHITE: L.SOFT };
+            P.messages(cv, G, { rows: ccList().map((m) => ({ name: m.name ? diagnosticText(m.name) : translateUI('Message ') + m.id, unit: m.ecu === undefined ? '' : ecuName(m.ecu), colour: COL[m.color] || L.DIM })), scroll: scroll.cc });
         }
 
-        function drawEcus(cv, t) {
-            const p = listPanel(cv, t, 'Control units that answered'), dy = p.y + p.h - G.BOTTOM;
-            const l = scan ? scan.ecus.slice().sort((a, b) => a.addr - b.addr) : [];
-            if (!l.length) { cv.text(scan ? 'No control unit answered' : 'Scan first', 800, 369 + Math.round(dy / 2), 30, t.dim, { align: 'center' }); return; }
-            const cols = 5, cw = 296, ch = 55;
-            // a taller panel: another row of units where one fits whole; the grid stays compact (scrolled: all of them)
-            const shown = scrolls ? l : l.slice(0, cols * (5 + Math.floor(dy / ch)));
-            scrolled(cv, t, p, scroll.ecus, 'ecus', 229, 233, Math.ceil(shown.length / cols) * ch - 6, (sy, from, to) => shown.forEach((e, i) => {
-                const x = 48 + (i % cols) * (cw + 8), y = 233 + Math.floor(i / cols) * ch - sy;
-                if (y + ch < from || y > to) return;
-                const act = e.dtcs.some((d) => d.status & 1), n = e.dtcs.length;
-                const col = act ? t.crit : n ? t.warn : GO;
-                cv.roundRect(x, y, cw, ch - 6, 6, withAlpha(col, 0.12));
-                cv.fillRect(x, y, 5, ch - 6, col);
-                cv.text(fit(cv, ecuName(e.addr), 22, cw - 120, { font: 'bold' }), x + 18, y + (e.nrc ? 23 : 32), 22, t.text, { font: 'bold' });
-                if (e.nrc) cv.text(NRC[e.nrc] || 'NRC ' + hex(e.nrc), x + 18, y + 44, 20, t.dim);
-                cv.text(n ? n + ' ' + plural(n, 'fault', 'faults') : 'OK', x + cw - 12, y + 32, 22, col, { align: 'right', font: 'bold' });
-                // tapped (or pressed with the controller): the Faults page with this unit's faults alone
-                // (scrolled: the part of the tile in the panel, if it shows enough of it)
-                const ty = Math.max(y, from), th = Math.min(y + ch - 6, to) - ty;
-                if (cv.own && th >= 20) cv.target(x, ty, cw, th, () => showOnly(e.addr), 'ecu' + e.addr, 6);
-            }));
+        /* ---------- a fault opened ---------- */
+        const WHY = { Active: 'The cause is still there. Clearing will not help until it is repaired.', Warning: 'The unit asks for a warning light. Have it checked.',
+            Pending: 'Seen once, not confirmed yet. It can go away by itself.', Stored: 'It happened before but is not there right now. Clear it and see if it comes back.',
+            History: 'An old entry. It is not there right now.', Info: 'A note the unit kept, not a fault.' };
+        function drawFault(cv) {
+            const d = detail, s = state(d), m = mark(d), c = diff(), at = clearedAt(d);
+            const before = scan && (scan.demo ? demoPrev : prev), known = c && before.ecus.some((e) => e.addr === d.addr);
+            const desc = describe(d.addr, d.code);
+            P.detail(cv, G, { unit: ecuName(d.addr), code: d.code, text: desc ? saysOf(d) : translateUI('No text for this code in the database'), word: s[0], sev: s[1], raw: !!settings.get('rawData'),
+                why: translateUI(skip(d) ? 'BMW says this one can be ignored.' : WHY[d.mem === 'info' ? 'Info' : s[0]]),
+                facts: [['Warning light', translateUI(d.status & 0x80 ? 'On' : 'Off'), d.status & 0x80 ? L.RED : null], ['Confirmed', translateUI(d.status & 0x08 ? 'Yes' : 'No')],
+                    ['Since last scan', translateUI(m === 'back' ? 'Came back' : m === 'new' ? 'New' : known ? 'Same' : '--'), m === 'back' ? L.RED : m ? L.ORANGE : null],
+                    at ? ['Cleared', when(at)] : ['Last scan', scan ? when(scan.at) : '--']] }, act);
         }
 
-        /* ---------- fault details (context.js) ---------- */
-        let detail = null;               // { addr, code, mem, status, ctx: readContext result | null, reading, error }
+        /* ---------- its raw data (context.js), with Settings > Raw data in fault details ---------- */
         const ctxCache = new Map();      // fault key -> its context (read once a session; Read again asks anew)
         const dkey = (d) => d.addr + ':' + d.code;
         async function readDetail(d, again) {
@@ -764,16 +734,21 @@ mgu.run({
             changed();
         }
         function openDetail(d) {
-            detail = { addr: d.addr, code: d.code, mem: d.mem, status: d.status, ctx: null, reading: false, error: '' };
+            detail = { addr: d.addr, code: d.code, mem: d.mem, status: d.status, raw: false, ctx: null, reading: false, error: '' };
+            selKey = 'fault' + fkey(d.addr, d);
             changed();
-            readDetail(d, false);
+        }
+        function openRaw() {
+            if (!detail || !settings.get('rawData')) return;
+            detail.raw = true; changed();
+            readDetail(detail, false);
         }
 
         const bytesHex = (b) => b.map((x) => hex(x)).join(' ');
         /** Bytes as lines of n, for a panel. */
         const hexLines = (b, n) => { const out = []; for (let i = 0; i < b.length; i += n) out.push(bytesHex(b.slice(i, i + n))); return out; };
 
-        function drawDetail(cv, t) {
+        function drawRaw(cv, t) {
             const d = detail, s = statusInfo(d.status), col = t[s.sev] || t.dim, c = d.ctx;
             // the fault: code, its unit, its text, and Back / Read again where the kit runs the screen
             G.panel(cv, t, 24, 44, 1552, 120, null);
@@ -782,11 +757,11 @@ mgu.run({
             cv.text(d.code, 240, 92, 38, t.text, { font: 'bold', spacing: 0.3 });
             cv.text(fit(cv, ecuName(d.addr) + '  (0x' + hex(d.addr) + ')', 24, 560), 420, 90, 24, t.text);
             const desc = describe(d.addr, d.code);
-            const txt = (isIgnored(d.code) ? translateUI('BMW: can be ignored. ') : '')
+            const txt = (skip(d) ? translateUI('BMW: can be ignored. ') : '')
                 + (desc ? (desc.startsWith(OTHER) ? translateUI(OTHER) + diagnosticText(desc.slice(OTHER.length)) : diagnosticText(desc)) : 'No text for this code in the database');
             cv.text(fit(cv, txt, 21, 1000, { literal: true }), 48, 140, 21, t.dim, { literal: true });
             let bx = 1552;
-            [{ label: 'Back', run: () => { detail = null; changed(); }, key: 'dback' },
+            [{ label: 'Back', run: act.back, key: 'dback' },
                 { label: d.reading ? 'Reading...' : 'Read again', run: () => readDetail(d, true), key: 'dagain', busy: d.reading || (scan && scan.demo) }]
                 .forEach((b) => { const w = cv.own ? Math.max(40 * 2.4, cv.textWidth(b.label, 40 * 0.36, { font: 'bold', spacing: 0.3 }) + 40 * 0.9) : 0; bx -= w; G.button(cv, t, bx, 60, w, 40, b.label, b.run, b); bx -= 12; });
             if (!cv.own) cv.text('Fault details: the next fault.  Next page: back', 1552, 92, 18, t.dim, { align: 'right' });
@@ -879,32 +854,37 @@ mgu.run({
                 .forEach((x, i) => cv.text(x, 1064, 384 + i * 26, 17, i === 4 ? t.text : t.dim));
         }
 
-        let drawn = -1;
+        // drawn when something changed; what moves by itself at its own pace: a scan or a clear (its spinner), a list on its
+        // way, Plausibility with the car, the Bus page's last minute. Returns how long nothing is to be drawn (ctx.loop)
+        const REST = 250;
+        let drawn = -1, next = 0;
+        const pace = () => (detail ? (detail.reading ? 100 : 0) : view === 'faults' && (phase === 'scanning' || phase === 'clearing') ? 100
+            : scroll[view] && scroll[view].glide ? 1 : view === 'pl' ? 200 : view === 'bus' ? 1000 : 0);
         async function render(force) {
-            const onPl = page >= pageCount() - TAIL + 3;          // (the Plausibility pages move with the car: drawn every loop)
-            if (!force && !onPl && drawn === version && !gliding && phase !== 'scanning' && phase !== 'clearing') return;
+            const now = Date.now(), wait = next ? next - now : REST;
+            if (!force && drawn === version && wait > 0) return Math.min(REST, wait);
             drawn = version;
-            gliding = false;
             const t = ctx.theme();
-            const cv = ctx.canvas(W, H).clear(t.bg);
-            const fp0 = pageCount() - TAIL;
+            const cv = ctx.canvas(W, H), bottom = G.pageBottom(cv) - 6;
             scrolls = !!cv.own;
-            perPage = PER_PAGE + Math.floor((G.pageBottom(cv) - G.BOTTOM) / 47);     // rows of 47 px (drawCC; drawFaults' are 46)
-            const fp = pageCount() - TAIL;
-            // fewer or more fault pages now (the room below the page came or went): Check Control and Control
-            // units stay the pages shown
-            if (fp !== fp0) page = page >= fp0 ? fp + page - fp0 : Math.min(page, fp - 1);
-            page = Math.min(page, pageCount() - 1);
-            if (detail && page < fp) drawDetail(cv, t);
-            else if (page >= fp + 3) { const p = plCurrent(), d = plDemo(); PV.draw(cv, t, page - fp - 3, p, { now: d ? p.now : Date.now(), demo: d }); }
-            else if (page === fp + 2) drawBus(cv, t);
-            else {
-                tiles(cv, t);
-                if (page < fp) drawFaults(cv, t); else if (page === fp) drawCC(cv, t); else drawEcus(cv, t);
-            }
-            if (detail && detail.reading) gliding = true;
+            perPage = P.perPage(bottom);
+            if (views().indexOf(view) < 0) { view = 'faults'; sub = 0; }          // (its page switched off)
+            if (detail && detail.raw && !settings.get('rawData')) detail.raw = false;
+            sub = Math.min(sub, pagesOf(view) - 1);
+            Object.keys(scroll).forEach((k) => { scroll[k].on = scrolls; scroll[k].bottom = bottom; scroll[k].glide = false; });
+            L.stage(cv, t);
+            if (detail && detail.raw) drawRaw(cv, t);
+            else if (detail) drawFault(cv);
+            else if (view === 'pl') { const p = plCurrent(), d = plDemo(); PV.draw(cv, t, sub, p, { now: d ? p.now : Date.now(), demo: d }); }
+            else if (view === 'bus') drawBus(cv, t);
+            else if (view === 'cc') drawCC(cv, t);
+            else if (view === 'units') drawUnits(cv);
+            else drawFaults(cv);
             header(cv, t);
+            const p = pace();
+            next = p ? now + p : 0;
             await ui.image('MAIN_GFX', cv);
+            return drawn !== version ? 0 : Math.min(REST, p || REST);
         }
 
         ui.onClick('BTN_SCAN', () => { doScan(); });
@@ -914,25 +894,24 @@ mgu.run({
         ctx.hideButton('BTN_CLEAR');
         ctx.hideButton('BTN_DETAIL');
         ctx.onLayout(changed);           // (it draws only on changes: a new layout is one)
-        ui.onClick('BTN_PAGE', () => { detail = null; page = (page + 1) % pageCount(); changed(); });
-        // tabs: Faults (opened again: its next page of faults), Check Control, Control units, Bus, Plausibility
-        // (opened again: its next page)
+        ui.onClick('BTN_PAGE', () => {
+            const v = views(), i = v.indexOf(view);
+            if (!detail && sub + 1 < pagesOf(view)) go(view, sub + 1); else go(v[(i + 1) % v.length]);
+        });
+        // a tab opened again: out of a fault or a question, all the units' faults again, or the next one of its pages
         ctx.onTab((i) => {
-            const fp = pageCount() - TAIL;
-            if (i === 0 && detail) detail = null;                 // Faults again: back to the list
-            else if (i === 0 && page < fp) page = (page + 1) % fp;
-            else if (i === 4) page = page >= fp + 3 ? fp + 3 + (page - fp - 2) % 3 : fp + 3;
-            else page = i === 0 ? 0 : fp + i - 1;
-            if (i !== 0) detail = null;
-            changed();
+            const k = views()[i];
+            if (!k) return;
+            if (k !== view || detail || asking) go(k); else if (k === 'faults' && only !== null) showOnly(null); else go(k, (sub + 1) % pagesOf(k));
         });
         ui.onClick('BTN_DETAIL', () => {
             // the first fault on the page, then the next one each press; on another page: the Faults page's first
-            const fp = pageCount() - TAIL, l = listed();
-            if (!l.length) { msg = scan ? 'No faults to show' : 'Scan first'; changed(); return; }
-            if (page >= fp) page = 0;
-            const i = detail ? (l.findIndex((d) => d.addr === detail.addr && d.code === detail.code && d.mem === detail.mem) + 1) % l.length : (scrolls ? 0 : page * perPage);
-            openDetail(l[Math.min(i, l.length - 1)]);
+            const l = listed();
+            if (!l.length) { msg = scan ? 'No faults to show' : 'Scan first'; go('faults'); return; }
+            const i = detail ? (l.findIndex((f) => f.key === selKey) + 1) % l.length : view === 'faults' ? sub * perPage : 0;
+            view = 'faults'; asking = null;
+            openDetail(l[Math.min(i, l.length - 1)].d);
+            openRaw();                      // (the bar has no button for it)
         });
 
         var loop = ctx.loop('MAIN', 2, () => render(false));
@@ -946,11 +925,11 @@ mgu.run({
         // is up - this app only draws when something changed, so the screen would otherwise stay empty
         // until the next change (e.g. Next page)
         const redraw = () => { changed(); setTimeout(changed, 600); };
-        const shown = (on) => { away = !on; listen(on); plListen(plWanted()); if (on) { getDiag(); maybeAuto(); redraw(); } };
+        const shown = (on) => { away = !on; if (!on) asking = null; listen(); if (on) { getDiag(); maybeAuto(); redraw(); } };
         ui.onVisible((name, on) => { if (name === 'MAIN') shown(on); });
         if (ui.onFocus) ui.onFocus((name, on) => { if (name === 'MAIN' && on) redraw(); });
         if (ui.isVisible('MAIN')) shown(true);
-        settings.onChange(() => { plListen(plWanted()); changed(); });
+        settings.onChange(() => { listen(); changed(); });
         if (scan) ui.text('BTN_SCAN', 'Scan again');
         render(true).then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },

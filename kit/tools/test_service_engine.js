@@ -87,7 +87,7 @@ const flush = async () => { await new Promise((r) => setTimeout(r, 700)); for (l
         sent = [];
         await tab(1);
         t = await draw();
-        ['64 %', '58 %', '142 h', '7 830 km', '41 200 km', '18 800 km', '1384 h', '6.4 g']
+        ['58', '% left', '142 h', '7 830 km', '41 200', '18 800 km', '1384 h', '6.4 g']
             .forEach((x) => assert(t.includes(x), x + ' on the Engine page: ' + t.join(' | ')));
         assert(t.includes('--'), 'a value the engine unit does not have: --');
         assert(sent.length && sent.every((r) => r[0] === 0x12 && r[1] === 0x22), 'only 0x22 reads of the engine unit: ' + JSON.stringify(sent));
@@ -123,7 +123,7 @@ const flush = async () => { await new Promise((r) => setTimeout(r, 700)); for (l
         t = await draw();
         ['18.2 g', '41.4 g', '503 °C', '214', '286 km', '512 km', 'Likely running', 'Soot', 'Distance']
             .forEach((x) => assert(t.includes(x), x + ' on a diesel\'s Engine page: ' + t.join(' | ')));
-        assert(!t.includes('SPARK PLUGS: LEFT'), 'no spark plugs on a diesel');
+        assert(!t.includes('Spark plugs'), 'no spark plugs on a diesel');
         assert(!sent.some((r) => r[2] === 0x41 && r[3] === 0x1A), 'no petrol identifiers asked of a diesel unit');
         console.log('Service Engine page checks passed (decoded values, -- for a missing one, read-only, once a minute, tabs, a diesel\'s filter).');
     } finally {

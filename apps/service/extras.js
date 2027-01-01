@@ -11,8 +11,8 @@
  *   background(bg) -> state = { v, odo(), own, drives, garage, L, battery, volt(v, t), save(), seen() }
  *
  * One set of watches serves all three: the odometer, tank and range (KombiIF statusRangeTankStatus, as Live Data
- * reads it), rpm, oil temperature and the 12 V charge (CDS), speed (Vehicle2), braking (CDS2), torque (FES), and
- * whether the car is locked and left (VehicleCondition).
+ * reads it), rpm, oil temperature and the 12 V charge (CDS), speed (Vehicle2), braking (CDS2) and torque (FES).
+ * All of it always, whether or not a page shows it: no drive, refuel, milestone or engine start is missed.
  * The background asks no control unit anything: no diagnostic link here. The 12 V voltage is read with UDS only
  * while the Battery page shows (battery_read.js, over the page's read-only link in main.js), and those readings come
  * in through state.volt(); a start without the page open is kept from the broadcast signals alone.
@@ -21,7 +21,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const Car = require('./kit/car');
 const Wear = require('./own_wear');
 const { StartLog } = require('./battery_log');
 const { Garage } = require('./garage');
@@ -38,7 +37,7 @@ async function background(bg) {
         own: readJson(F('own.json'), {}),
         drives: readJson(F('drives.json'), []),
         garage: new Garage(readJson(F('garage.json'), null)),
-        v: { rpm: null, speed: null, oil: null, gLong: null, torque: null, soc: null, odo: null, tank: null, range: null, left: false, at: 0 },
+        v: { rpm: null, speed: null, oil: null, gLong: null, torque: null, soc: null, odo: null, tank: null, range: null, at: 0 },
         battery: { v: null, t: 0, source: null },
     };
     const v = state.v;
@@ -55,34 +54,31 @@ async function background(bg) {
 
     const sc = (raw, f, o, bad) => (typeof raw === 'number' && raw !== bad ? raw * f + o : null);
     const seen = () => { v.at = Date.now(); };
-    const watch = (iface, h) => (signals && signals.watch ? Promise.resolve(signals.watch(iface, '1', h, log)).catch((e) => log.warn('service: ' + iface + ': ' + (e && e.message || e))) : null);
-    watch('de.bmw.infotainment.KombiIF', { statusRangeTankStatus: (x) => {
-        if (!x) return;
-        const odo = sc(x.mileageKilometre, 1, 0, 16777215), tank = sc(x.fluidLevelFuelTank, 1, 0, 255), range = sc(x.range, 1, 0, 4095);
-        if (odo !== null && odo > 0) v.odo = odo;
-        if (tank !== null) v.tank = tank;
-        if (range !== null) v.range = range;
-        seen();
-    } });
     const L = new StartLog({ entries: readJson(F('starts.json'), {}).entries, onEntry: (e) => { log.info('service: start ' + JSON.stringify(e)); saveStarts(); } });
     let pick = readJson(F('starts.json'), {}).pick;
     const saveStarts = () => { try { fs.writeFileSync(F('starts.json'), JSON.stringify({ entries: L.entries, pick })); } catch (e) { log.warn('service: starts: ' + e); } };
     state.L = L;
-    watch('de.bmw.infotainment.vehicle.CDS', {
-        statusEngineSpeed2: (x) => { v.rpm = sc(x && x.actualValueRPMEngineCrankshaft, 0.25, 0, 65535); if (v.rpm !== null) { L.rpm(v.rpm, Date.now()); seen(); } },
-        statusEngineTemperature: (x) => { v.oil = sc(x && x.temperatureEngineOilDrive, 1, -48, 255); },
-        statusBattery2: (x) => { const s = x && x.conditionBatteryChargingCondition; if (isNum(s) && s >= 0 && s <= 100) { v.soc = s; L.soc(s); } },
-    });
-    watch('de.bmw.infotainment.vehicle.Vehicle2', { statusCarSpeed2: (x) => { v.speed = sc(x && x.speedVehicleCentreOfGravity, 0.015625, 0, 65535); if (v.speed !== null) seen(); } });
-    watch('de.bmw.infotainment.vehicle.CDS2', {
-        statusLongitudinalAccelerationMassCenter: (x) => { const a = sc(x && x.longitudinalAccelerationCentreOfGravity, 0.002, -65, 65535); v.gLong = a === null ? null : a / G0; },
-    });
-    watch('de.bmw.infotainment.drivingexcitement.FES', {
-        statusActualValueTorque2: (x) => { const raw = x && x.actualValueTorqueCrankshaft; v.torque = typeof raw === 'number' && raw < 4095 ? raw * 0.5 - 1023.5 : null; },
-    });
-    watch('de.bmw.infrastructure.VehicleCondition', {
-        VehicleCondition: (x) => { const n = Car.conditionOf(x && x.statusConditionVehicle); if (n !== undefined) v.left = n <= 3; },
-    });
+    const WATCHES = [
+        { iface: 'de.bmw.infotainment.KombiIF', h: { statusRangeTankStatus: (x) => {
+            if (!x) return;
+            const odo = sc(x.mileageKilometre, 1, 0, 16777215), tank = sc(x.fluidLevelFuelTank, 1, 0, 255), range = sc(x.range, 1, 0, 4095);
+            if (odo !== null && odo > 0) v.odo = odo;
+            if (tank !== null) v.tank = tank;
+            if (range !== null) v.range = range;
+            seen();
+        } } },
+        { iface: 'de.bmw.infotainment.vehicle.CDS', h: {
+            statusEngineSpeed2: (x) => { v.rpm = sc(x && x.actualValueRPMEngineCrankshaft, 0.25, 0, 65535); if (v.rpm !== null) { L.rpm(v.rpm, Date.now()); seen(); } },
+            statusEngineTemperature: (x) => { v.oil = sc(x && x.temperatureEngineOilDrive, 1, -48, 255); },
+            statusBattery2: (x) => { const s = x && x.conditionBatteryChargingCondition; if (isNum(s) && s >= 0 && s <= 100) { v.soc = s; L.soc(s); } },
+        } },
+        { iface: 'de.bmw.infotainment.vehicle.Vehicle2', h: {
+            statusCarSpeed2: (x) => { v.speed = sc(x && x.speedVehicleCentreOfGravity, 0.015625, 0, 65535); if (v.speed !== null) seen(); } } },
+        { iface: 'de.bmw.infotainment.vehicle.CDS2', h: {
+            statusLongitudinalAccelerationMassCenter: (x) => { const a = sc(x && x.longitudinalAccelerationCentreOfGravity, 0.002, -65, 65535); v.gLong = a === null ? null : a / G0; } } },
+        { iface: 'de.bmw.infotainment.drivingexcitement.FES', h: {
+            statusActualValueTorque2: (x) => { const raw = x && x.actualValueTorqueCrankshaft; v.torque = typeof raw === 'number' && raw < 4095 ? raw * 0.5 - 1023.5 : null; } } },
+    ];
 
     // the drives (wear estimate) and the garage (refuels, milestones)
     const rec = new Wear.DriveRecorder();
@@ -101,6 +97,7 @@ async function background(bg) {
         if (++n % 2 === 0) state.garage.feed({ speed: v.speed, tank: v.tank, odo: v.odo }, Date.now());
         if (n % 20 === 0) saveGarage();
     };
+    WATCHES.forEach((w) => { if (signals && signals.watch) Promise.resolve(signals.watch(w.iface, '1', w.h, log)).catch((e) => log.warn('service: ' + w.iface + ': ' + (e && e.message || e))); });
     const timer = setInterval(tick, 1000);
     if (timer.unref) timer.unref();
     state.tick = tick;

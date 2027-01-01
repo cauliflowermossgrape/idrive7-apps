@@ -96,10 +96,10 @@ const { Recorder, play } = require(path.join(KIT, 'record'));
 const { Canvas } = require(path.join(KIT, 'canvas'));
 const themes = require(path.join(KIT, 'themes'));
 
-async function run(demo) {
+async function run(demo, set) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faultctx-'));
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.autoScan = false; S.demo = demo ? 'on' : 'off';
+    const S = {}; spec.settings.forEach((s) => { if (s.key) S[s.key] = s.default; }); S.autoScan = false; S.demo = demo ? 'on' : 'off'; Object.assign(S, set || { rawData: true, bus: true });
     const noop = () => {}, clicks = {}, vis = [];
     let loopFn = null, tab = null, last = null, texts = [];
     await impl.start({
@@ -137,7 +137,7 @@ async function run(demo) {
     const n = sent.length;
     a.clicks.BTN_DETAIL(); await tick(40); await a.draw();
     ok(sent.length === n, 'opened again (the same fault, it is the only one): read from memory, not asked again');
-    a.tab(3); t = await a.draw();
+    a.tab(2); t = await a.draw();
     ok(/AVERAGE/i.test(t) && /DME|engine|ECU/i.test(t) && /in the last minute/.test(t) && /not visible to apps/.test(t), 'the Bus page: the units, our requests a second, what it cannot show');
     ok(/wait/.test(t), 'the engine unit\'s NRC 78 wait is counted on the Bus page');
     a.png('fc_bus.png');
@@ -150,12 +150,22 @@ async function run(demo) {
     t = await d.draw();
     ok(sent.length === nd && /Record 3/.test(t) && /DEMO/i.test(t), 'demo: made-up records, nothing sent to the car');
     d.png('fc_detail_demo.png');
-    d.tab(3); t = await d.draw();
+    d.tab(2); t = await d.draw();
     ok(/ms/.test(t) && /in the last minute/.test(t), 'demo: the Bus page with made-up times');
     d.png('fc_bus_demo.png');
     d.tab(0); t = await d.draw();
     ok(/SCAN AGAIN/i.test(t) && !/Failing at this moment/.test(t), 'the Faults tab again: back to the list');
     d.png('fc_faults_demo.png');
+
+    // with the settings at their defaults a fault opened says what it means and reads nothing
+    const e = await run(false, {});
+    e.clicks.BTN_SCAN(); await tick(80);
+    const ne = sent.length;
+    e.clicks.BTN_DETAIL(); await tick(80);
+    t = await e.draw();
+    ok(sent.length === ne && /Warning light/i.test(t) && /Clearing will/.test(t) && !/Record 1|RAW DATA/i.test(t), 'raw data off: the fault in plain words, nothing asked of the unit');
+    e.tab(2); t = await e.draw();
+    ok(!/in the last minute/.test(t), 'the Bus page off: no such tab');
 
     console.log('fault context: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);

@@ -8,7 +8,7 @@
       "description": "自定义氛围灯颜色和动画，可为不同驾驶模式设置不同的灯光效果。"
     }
   },
-  "version": "2.8.37",
+  "version": "2.9.3",
   "vendor": "custom",
   "loggingId": "OAA4",
   "iconGlyph": "ambient",
@@ -87,257 +87,40 @@
     }
   ],
   "settings": [
-    {
-      "key": "carKind",
-      "label": "Car type",
-      "type": "choice",
-      "default": "ice",
-      "hidden": true,
-      "options": [
-        [
-          "ice",
-          "Petrol or diesel"
-        ],
-        [
-          "hybrid",
-          "Plug-in hybrid"
-        ]
-      ]
-    },
-    {
-      "key": "follow",
-      "label": "Look by driving mode",
-      "type": "bool",
-      "default": true,
-      "hidden": true
-    },
-    {
-      "key": "welcome",
-      "label": "Welcome sweep at start",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "sportPulse",
-      "label": "Sport pulse",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "decorWith",
-      "label": "Decor lights (dash, under the door trim) with",
-      "type": "choice",
-      "default": "upper",
-      "options": [["upper", "Upper lights"], ["lower", "Lower lights (like BMW)"]]
-    },
-    {
-      "key": "nightDim",
-      "label": "Dimmer at night",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "dayOff",
-      "label": "Off by day (on when the car switches to night)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "keep",
-      "label": "My colour back at each start",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "flashAlerts",
-      "label": "Redline shift flash",
-      "type": "bool",
-      "default": true,
-      "hidden": true
-    },
-    {
-      "key": "turnGlow",
-      "label": "Turn signal glow",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "doorRed",
-      "label": "Open door red",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "doorCar",
-      "label": "Open door: the car's own warning (G20 / G26)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "footwellDoor",
-      "label": "Footwell lights white with a door open (the car's own entry light)",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "footwellCar",
-      "label": "Footwell lights always the car's (keeps the white reading light)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "blinkBoth",
-      "label": "Turn glow and door red on both strips of a door line (G26: slower blink)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "hazardRed",
-      "label": "Hazard red",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "strobe",
-      "label": "High beam strobe and light show (only for use on private property)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "stealth",
-      "label": "Stealth: headlights dark while parked (only for use on private property)",
-      "type": "bool",
-      "default": false,
-      "when": { "strobe": [true] }
-    },
-    {
-      "key": "stealthMin",
-      "label": "Stealth minutes",
-      "type": "choice",
-      "default": "5",
-      "hidden": true,
-      "options": [["1", "1 min"], ["5", "5 min"], ["10", "10 min"]]
-    },
-    {
-      "key": "strobeLeverDriving",
-      "label": "Lever start of the strobe also while driving (only for use on private property)",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "strobeLights",
-      "label": "Strobe lights",
-      "type": "choice",
-      "default": "all",
-      "hidden": true,
-      "options": [["all", "All lights"], ["high", "High beam"]]
-    },
-    {
-      "key": "strobeEvery",
-      "label": "Strobe: flashes a second (Max: about 5)",
-      "type": "choice",
-      "default": "0",
-      "hidden": true,
-      "options": [["0", "Max"], ["250", "4"], ["333", "3"], ["500", "2"], ["1000", "1"]]
-    },
-    {
-      "key": "policeBurst",
-      "label": "Police: flashes on one side before the other",
-      "type": "choice",
-      "default": "2",
-      "hidden": true,
-      "options": [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]
-    },
-    {
-      "key": "strobeFlashMs",
-      "label": "Strobe: how long each flash is lit",
-      "type": "choice",
-      "default": "60",
-      "hidden": true,
-      "options": [["50", "50 ms"], ["60", "60 ms"], ["80", "80 ms"], ["100", "100 ms"], ["150", "150 ms"]]
-    },
-    {
-      "key": "policeOrder",
-      "label": "Police order",
-      "type": "choice",
-      "default": "lbr",
-      "hidden": true,
-      "options": [["lbr", "Left, both, right"], ["lrb", "Left, right, both"], ["lr", "Left, right"]]
-    },
-    {
-      "key": "strobePattern",
-      "label": "Strobe pattern",
-      "type": "choice",
-      "default": "police",
-      "hidden": true,
-      "options": [["police", "Police"], ["both", "Strobe"], ["alternate", "In turn"]]
-    },
-    {
-      "key": "strobeLever",
-      "label": "Start the strobe with the flasher lever",
-      "type": "bool",
-      "default": false,
-      "hidden": true
-    },
-    {
-      "key": "strobeLeverPulls",
-      "label": "Quick flasher pulls that start the strobe",
-      "type": "choice",
-      "default": "3",
-      "hidden": true,
-      "options": [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]
-    },
-    {
-      "key": "strobeLeverHold",
-      "label": "How long the flasher stalk is held to stop the strobe",
-      "type": "choice",
-      "default": "2000",
-      "hidden": true,
-      "options": [["500", "0.5 s"], ["1000", "1 s"], ["2000", "2 s"]]
-    },
-    {
-      "key": "strobeRate",
-      "label": "Strobe speed",
-      "type": "choice",
-      "default": "normal",
-      "hidden": true,
-      "options": [["fast", "Fast"], ["normal", "Normal"], ["slow", "Slow"]]
-    },
-    {
-      "key": "showRate",
-      "label": "Light show speed",
-      "type": "choice",
-      "default": "normal",
-      "hidden": true,
-      "options": [["fast", "Fast"], ["normal", "Normal"]]
-    },
-    {
-      "key": "drive",
-      "label": "Steering wheel",
-      "type": "choice",
-      "default": "lhd",
-      "options": [
-        [
-          "lhd",
-          "Left"
-        ],
-        [
-          "rhd",
-          "Right"
-        ]
-      ]
-    },
-    {
-      "key": "layout",
-      "label": "Screen layout",
-      "type": "choice",
-      "default": "full",
-      "options": [["full", "Full screen"], ["standard", "Standard"]]
-    }
+    {"key": "nightDim", "label": "Dimmer at night", "type": "bool", "default": true, "group": "Everyday"},
+    {"key": "keep", "label": "My colour back at each start", "type": "bool", "default": true, "group": "Everyday"},
+    {"key": "welcome", "label": "Welcome sweep at start", "type": "bool", "default": false, "group": "Everyday"},
+    {"key": "turnGlow", "label": "Turn signal glow", "type": "bool", "default": false, "group": "Lights that say something"},
+    {"key": "doorRed", "label": "Open door red", "type": "bool", "default": false, "group": "Lights that say something"},
+    {"key": "hazardRed", "label": "Hazard red", "type": "bool", "default": false, "group": "Lights that say something"},
+    {"key": "flashAlerts", "label": "Redline shift flash", "type": "bool", "default": true, "group": "Lights that say something"},
+    {"key": "sportPulse", "label": "Sport pulse", "type": "bool", "default": false, "group": "Lights that say something"},
+    {"key": "footwellDoor", "label": "Footwell lights white with a door open (the car's own entry light)", "type": "bool", "default": true, "group": "Lights that say something"},
+    {"key": "drive", "label": "Steering wheel", "type": "choice", "default": "lhd", "options": [["lhd", "Left"], ["rhd", "Right"]], "group": "Your car"},
+    {"key": "carPicture", "label": "Car picture", "type": "choice", "default": "cabin", "options": [["cabin", "Cabin"], ["car", "Whole car, turned with a finger"]], "group": "Look"},
+    {"key": "decorWith", "label": "Decor lights (dash, under the door trim) with", "type": "choice", "default": "upper", "options": [["upper", "Upper lights"], ["lower", "Lower lights (like BMW)"]], "group": "Your car"},
+    {"key": "dayOff", "label": "Off by day (on when the car switches to night)", "type": "bool", "default": false, "group": "Your car"},
+    {"key": "footwellCar", "label": "Footwell lights always the car's (keeps the white reading light)", "type": "bool", "default": false, "group": "Your car"},
+    {"key": "doorCar", "label": "Open door: the car's own warning (G20 / G26)", "type": "bool", "default": false, "group": "Your car"},
+    {"key": "blinkBoth", "label": "Turn glow and door red on both strips of a door line (G26: slower blink)", "type": "bool", "default": false, "group": "Your car"},
+    {"key": "strobe", "label": "High beam strobe and light show", "type": "bool", "default": false, "group": "Strobe (private property only)"},
+    {"key": "strobeLeverDriving", "label": "Lever starts the strobe while driving too", "type": "bool", "default": false, "group": "Strobe (private property only)"},
+    {"key": "stealth", "label": "Stealth: headlights dark while parked", "type": "bool", "default": false, "when": {"strobe": [true]}, "group": "Strobe (private property only)"},
+    {"key": "carKind", "label": "Car type", "type": "choice", "default": "ice", "hidden": true, "options": [["ice", "Petrol or diesel"], ["hybrid", "Plug-in hybrid"]]},
+    {"key": "follow", "label": "Look by driving mode", "type": "bool", "default": true, "hidden": true},
+    {"key": "stealthMin", "label": "Stealth minutes", "type": "choice", "default": "5", "hidden": true, "options": [["1", "1 min"], ["5", "5 min"], ["10", "10 min"]]},
+    {"key": "strobeLights", "label": "Strobe lights", "type": "choice", "default": "all", "hidden": true, "options": [["all", "All lights"], ["high", "High beam"]]},
+    {"key": "strobeEvery", "label": "Strobe: flashes a second (Max: about 5)", "type": "choice", "default": "0", "hidden": true, "options": [["0", "Max"], ["250", "4"], ["333", "3"], ["500", "2"], ["1000", "1"]]},
+    {"key": "policeBurst", "label": "Police: flashes on one side before the other", "type": "choice", "default": "2", "hidden": true, "options": [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]},
+    {"key": "strobeFlashMs", "label": "Strobe: how long each flash is lit", "type": "choice", "default": "60", "hidden": true, "options": [["50", "50 ms"], ["60", "60 ms"], ["80", "80 ms"], ["100", "100 ms"], ["150", "150 ms"]]},
+    {"key": "policeOrder", "label": "Police order", "type": "choice", "default": "lbr", "hidden": true, "options": [["lbr", "Left, both, right"], ["lrb", "Left, right, both"], ["lr", "Left, right"]]},
+    {"key": "strobePattern", "label": "Strobe pattern", "type": "choice", "default": "police", "hidden": true, "options": [["police", "Police"], ["both", "Strobe"], ["alternate", "In turn"]]},
+    {"key": "strobeLever", "label": "Start the strobe with the flasher lever", "type": "bool", "default": false, "hidden": true},
+    {"key": "strobeLeverPulls", "label": "Quick flasher pulls that start the strobe", "type": "choice", "default": "3", "hidden": true, "options": [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]},
+    {"key": "strobeLeverHold", "label": "How long the flasher stalk is held to stop the strobe", "type": "choice", "default": "2000", "hidden": true, "options": [["500", "0.5 s"], ["1000", "1 s"], ["2000", "2 s"]]},
+    {"key": "strobeRate", "label": "Strobe speed", "type": "choice", "default": "normal", "hidden": true, "options": [["fast", "Fast"], ["normal", "Normal"], ["slow", "Slow"]]},
+    {"key": "showRate", "label": "Light show speed", "type": "choice", "default": "normal", "hidden": true, "options": [["fast", "Fast"], ["normal", "Normal"]]},
+    {"key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]], "group": "Look"},
+    {"key": "layout", "label": "Screen layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]], "group": "Look"}
   ]
 }
