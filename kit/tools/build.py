@@ -746,6 +746,10 @@ def build(app_id, language='en', preview_only=False):
         # Korean and Chinese are separate fixed-language packages. Loading both large
         # atlases could fragment the renderer's two 1024x4096 glyph shelves.
         os.remove(os.path.join(src, 'javascript', 'kit', 'fonts', 'cjk.json'))
+    if language == 'ko' or app_id == 'redline':
+        # Redline in every language: its HUD directions show the street names a Korean navigation app sends (#287).
+        # Beside the cjk atlas there: the names are drawn into a picture (hud-nav.js), so they take none of the
+        # renderer's glyph shelves, and the atlas is read only once a Hangul name comes.
         for name in ('korean.json', 'OFL-NotoSansKR.txt'):
             shutil.copy(os.path.join(KIT, 'localization', 'fonts', name),
                         os.path.join(src, 'javascript', 'kit', 'fonts', name))

@@ -415,7 +415,8 @@ glass's edge. Checked for every size and position the settings allow.
   - not turns, and never shown in place of the next one: tunnels, borders, toll gates, speed cameras, dangerous
     curves, school zones, traffic, points of interest, placeholders. A kind newer than the catalog: a dot.
 - **Distance** as the car formats it (`450 m`, `4.7 km`, `0.3 mi`); under it the **street** (accents dropped: the
-  HUD's fonts are ASCII), or the **lanes** when there are some. Lanes are drawn like road markings, with thinner
+  HUD's fonts are ASCII; a Korean app's Hangul names shown as they are, in every language build, #287; names in
+  other scripts left out), or the **lanes** when there are some. Lanes are drawn like road markings, with thinner
   lines than the big arrow: one stem per lane, turns leaving low and straight on running to the top, so a
   straight-and-right lane keeps both heads apart. The arrows to take (`directionsToFollow`, which can be several) are
   bright in a lane to be in; everything else is dim. A blocked lane gets a cross; "more lanes than shown"
