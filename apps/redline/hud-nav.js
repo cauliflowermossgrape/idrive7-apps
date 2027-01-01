@@ -420,8 +420,8 @@ function drawLanes(cv, L, x, cy, w, col, dim) {
 
 /**
  * Street names in the HUD's fonts (ASCII and a few signs): accents taken off, others left out. A Hangul name stays as
- * it is where the build carries the Korean atlas (the Korean builds: kit/fonts picks it for Hangul text by itself), #287;
- * o.hangul overrides that check (the tests).
+ * it is where the build carries the Korean atlas (Redline's builds in every language do: kit/tools/build.py; kit/fonts
+ * picks it for Hangul text by itself), #287; o.hangul overrides that check (the tests).
  */
 let fonts = null;
 try { fonts = require('./kit/fonts'); } catch (e) { fonts = null; }
