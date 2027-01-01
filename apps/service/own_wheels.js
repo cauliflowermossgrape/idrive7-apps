@@ -103,4 +103,4 @@ function draw(cv, t, s) {
     });
 }
 
-module.exports = { SETS, setsOn, stints, perSet, reminder, swap, draw, CHECK_FROM, CHECK_TO };
+module.exports = { SETS, setsOn, stints, perSet, reminder, swap, draw, CHECK_FROM, CHECK_TO, byKey, km, day };

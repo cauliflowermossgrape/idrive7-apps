@@ -24,6 +24,7 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const { modern } = require('./kit/design');
 const K = require('./kit/look');
 const { qrLogSheet } = require('./kit/qrlog');
 const Car = require('./kit/car');
@@ -181,7 +182,7 @@ mgu.run({
                 }
                 if (state === 'done' && v > 5) state = v > low.v + 3 ? 'ready' : 'arm';
                 // up to speed for the next stop: the page is the speed's again (the last stop is in History)
-                if (last && state === 'ready') last = null;
+                if (last && state === 'ready' && modern()) last = null;
             }
             if (fresh || !braking) curve = [[t, 0]];
             if (fresh) prev = { t, v };
@@ -200,6 +201,122 @@ mgu.run({
         const sU = () => (mph() ? 'mph' : 'km/h');
         const bars = () => store.runs.filter((x) => x.unit === settings.get('speedUnit'));
 
+        /* ---------- the classic theme's pages (design.js) ---------- */
+        const classic = (() => {
+            const STATE = { arm: 'Get above ', ready: 'Brake hard', braking: 'Stopping', done: 'Stopped' };
+
+            function drawLive(cv, t, now) {
+                const d = car.data(), low = mainTest();
+                // ---- result / live panel
+                const pr = G.panel(cv, t, 24, 44, 470, 468, run ? 'Stopping' : last ? 'Last stop' : 'Ready');
+                // room below the page (where the kit gives it; all three panels reach it): the status lines move
+                // down with the panels' bottom, the charts get taller
+                // (each panel's last line then ends G.MARGIN over its bottom: dl status, dc chart, df fade)
+                const dy = pr.y + pr.h - G.BOTTOM, dl = G.toMargin(dy, 13), dc = G.toMargin(dy, 63), df = G.toMargin(dy, 30);
+                // the panel's own button (where the kit runs the screen; else the bar's Cancel run)
+                G.button(cv, t, 494 - 20 - 170, 56, 170, 40, 'Cancel run', act, { key: 'cancel', busy: !run && !last });
+                const showKey = last ? (last.result[low.key] ? low.key : Object.keys(last.result)[0]) : low.key;
+                const lab = tests().find((x) => x.key === showKey) || low;
+                const r = last && shown(last, showKey);
+                const dist = run ? run.dist : r ? r.m : null;
+                cv.text(run ? 'From ' + Math.round(V(run.vStart)) : lab.label, 48, 121, 24, t.dim, { font: 'bold', spacing: 0.3 });
+                const dw = cv.text(G.fmt(D(dist), 1), 48, 242, 120, G.isNum(dist) ? t.text : t.dim, { font: 'num' });
+                cv.text(dU(), 56 + dw, 242, 32, t.dim);
+                if (r) {
+                    cv.text(r.s.toFixed(2) + ' s', 48, 295, 36, t.text, { font: 'num' });
+                    cv.text('Peak ' + last.peakG.toFixed(2) + ' g', 210, 295, 24, t.accent2, { font: 'bold', spacing: 0.3 });
+                    const b = bests()[showKey];
+                    if (flatOn()) {
+                        const sl = r.noSlope ? (settle ? 'Slope: stand still' : 'No slope: shown as measured') : 'Flat road (slope ' + (last.slope > 0 ? '+' : '') + last.slope.toFixed(1) + ' %)';
+                        cv.text(sl, 470, 121, 20, t.dim, { align: 'right', font: 'bold' });
+                    }
+                    if (isNewBest(last, showKey)) cv.text('New best', 48, 340, 24, GO, { font: 'bold', spacing: 0.3 });
+                    else if (b) cv.text('+' + D(r.m - b.m).toFixed(1) + ' ' + dU() + ' vs best ' + D(b.m).toFixed(1), 48, 340, 22, t.dim, { font: 'bold' });
+                    const other = tests().find((x) => x.key !== showKey && last.result[x.key]);
+                    const o = other && shown(last, other.key);
+                    if (o) cv.text(other.label + ':  ' + D(o.m).toFixed(1) + ' ' + dU() + '  ·  ' + o.s.toFixed(2) + ' s', 48, 380, 22, t.text);
+                } else if (run) {
+                    cv.text(G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + (mph() ? ' mph' : ' km/h') + '  ·  ' + G.fmt(-d.gLong, 2) + ' g', 48, 295, 30, t.text, { font: 'bold' });
+                }
+                const st = state === 'arm' ? STATE.arm + Math.ceil(V(low.v + 3)) + (mph() ? ' mph' : ' km/h') : STATE[state];
+                const col = state === 'ready' ? GO : state === 'braking' ? t.crit : t.dim;
+                cv.roundRect(48, 412 + dl, 422, 44, 8, withAlpha(col, state === 'ready' ? 0.25 + 0.2 * Math.sin(now / 160) : 0.18));
+                cv.text(msg && now < msgUntil ? msg : st, 259, 445 + dl, msg && now < msgUntil ? 18 : 24, col, { align: 'center', font: 'bold', spacing: 0.3 });
+                cv.text('Speed ' + G.fmt(V(G.hold('speed', d.speed, SPEED_MS)), 0) + '   ·   ' + G.fmt(d.gLong, 2) + ' g', 48, 495 + dl, 22, t.dim, { font: 'bold', spacing: 0.3 });
+
+                // ---- decel trace (g over distance)
+                G.panel(cv, t, 518, 44, 620, 468, 'Deceleration');
+                const tr = run ? run.trace : last ? last.trace : [];
+                const px = 584, py = 104, pw = 520, ph = 319 + dc;
+                const dMax = Math.max(40, Math.ceil(((tr.length ? tr[tr.length - 1][0] : 0) + 5) / 20) * 20);
+                const gMax = 1.5;
+                const X = (m) => px + (m / dMax) * pw, Y = (g) => py + ph - (G.clamp(g, 0, gMax) / gMax) * ph;
+                for (let i = 0; i <= 3; i++) {
+                    const gg = gMax * (1 - i / 3), yy = Y(gg);
+                    cv.fillRect(px, yy, pw, 1, withAlpha(t.tick, 0.35));
+                    cv.text(gg.toFixed(1), px - 10, yy + 7, 20, t.dim, { align: 'right' });
+                }
+                for (let m = 0; m <= dMax; m += dMax > 100 ? 40 : 20) cv.text(String(Math.round(D(m))), X(m), py + ph + 26, 20, t.dim, { align: 'center' });
+                cv.text(dU(), px + pw + 10, py + ph + 26, 20, t.dim);
+                const gp = tr.filter((p) => G.isNum(p[2])).map((p) => [X(p[0]), Y(p[2])]);
+                if (gp.length > 1) { cv.fillUnder(gp, py + ph, withAlpha(t.accent, 0.16)); cv.polyline(gp, 3, t.accent); }
+                const vp = tr.map((p) => [X(p[0]), py + ph - (p[1] / Math.max(1, tr[0] ? tr[0][1] : 1)) * ph]);
+                if (vp.length > 1) cv.polyline(vp, 2, withAlpha(t.text, 0.5));
+                if (!tr.length) cv.text('Brake hard from above ' + Math.round(V(low.v)) + (mph() ? ' mph' : ' km/h'), px + pw / 2, py + ph / 2, 26, t.dim, { align: 'center' });
+                else {
+                    cv.fillRect(px + pw - 262, 76, 22, 3, t.accent); cv.text('Decel g', px + pw - 234, 85, 20, t.dim, { font: 'bold', spacing: 0.3 });
+                    cv.fillRect(px + pw - 110, 76, 22, 2, withAlpha(t.text, 0.5)); cv.text('Speed', px + pw - 82, 85, 20, t.dim, { font: 'bold', spacing: 0.3 });
+                }
+
+                // ---- fade chart + bests
+                G.panel(cv, t, 1162, 44, 414, 468, 'Brake fade');
+                const runs = store.runs.filter((x) => x.unit === settings.get('speedUnit') && x.result[low.key]).slice(0, 8).reverse();
+                cv.text(low.label + ', last ' + runs.length, 1186, 114, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                if (runs.length) {
+                    const ms = runs.map((x) => x.result[low.key].m), lo = Math.min.apply(null, ms), hi = Math.max.apply(null, ms);
+                    const bw = 40, gap = 8, base = 327 + df;
+                    runs.forEach((x, i) => {
+                        const m = x.result[low.key].m, f = hi > lo ? (m - lo) / (hi - lo) : 0.5;
+                        const h = 60 + f * (120 + df), col = m - lo > lo * 0.08 ? t.crit : m - lo > lo * 0.04 ? t.warn : GO;
+                        cv.roundRect(1186 + i * (bw + gap), base - h, bw, h, 5, col);
+                        cv.text(D(m).toFixed(0), 1186 + i * (bw + gap) + bw / 2, base + 26, 20, t.dim, { align: 'center' });
+                    });
+                    const n = ms.length, fade = n >= 3 ? (ms[n - 1] - Math.min.apply(null, ms.slice(0, n - 1))) / Math.min.apply(null, ms.slice(0, n - 1)) : 0;
+                    const fc = fade > 0.08 ? t.crit : fade > 0.04 ? t.warn : GO;
+                    cv.text(n < 3 ? 'need 3 stops' : fade > 0.08 ? 'Fading  +' + (fade * 100).toFixed(0) + '%' : fade > 0.04 ? 'Warm  +' + (fade * 100).toFixed(0) + '%' : 'Consistent', 1186, 393 + df, 26, n < 3 ? t.dim : fc, { font: 'bold', spacing: 0.3 });
+                } else cv.text('no stops yet', 1186, 242, 24, t.dim);
+                tests().forEach((x, i) => {
+                    const b = bests()[x.key];
+                    cv.text('Best ' + x.label, 1186, 444 + df + i * 34, 22, t.dim, { font: 'bold' });
+                    cv.text(b ? D(b.m).toFixed(1) + ' ' + dU() : '--', 1552, 444 + df + i * 34, 24, b ? t.accent2 : t.dim, { align: 'right', font: 'num' });
+                });
+            }
+
+            function drawHistory(cv, t) {
+                const p = G.panel(cv, t, 24, 44, 1552, 468, flatOn() ? 'All stops (flat road)' : 'All stops');
+                G.button(cv, t, 1576 - 20 - 200, 56, 200, 40, clearArmed ? 'Yes, clear' : 'Clear log', act, { key: 'clear', color: clearArmed ? t.crit : null, busy: !store.runs.length });
+                const ts = tests();
+                const cols = [48, 330, 640, 950, 1180, 1400];
+                ['When', ts[1].label, ts[0].label, 'Peak decel', 'From', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 0.3 }));
+                // another row where the panel reaches further down (room below the page) and one fits whole
+                const runs = store.runs.filter((x) => x.unit === settings.get('speedUnit')).slice(0, 8 + Math.floor((p.y + p.h - G.BOTTOM) / 41));
+                if (!runs.length) cv.text('No stops yet.', 48, 210, 26, t.dim);
+                runs.forEach((r, i) => {
+                    const y = 174 + i * 41;
+                    cv.text(when(r.at), cols[0], y, 24, t.text);
+                    [ts[1], ts[0]].forEach((x, j) => {
+                        const v = shown(r, x.key);
+                        cv.text(v ? D(v.m).toFixed(1) + ' ' + dU() + '  ·  ' + v.s.toFixed(2) + ' s' + (v.noSlope ? ' *' : '') : '--', cols[1 + j], y, 24, v ? (isNewBest(r, x.key) ? GO : v.noSlope ? t.dim : t.text) : t.dim, { font: v ? 'bold' : 'label' });
+                    });
+                    cv.text(r.peakG.toFixed(2) + ' g', cols[3], y, 24, t.accent2, { font: 'bold' });
+                    cv.text(Math.round(V(r.vStart)) + (mph() ? ' mph' : ' km/h'), cols[4], y, 24, t.dim);
+                    if (i < runs.length - 1) cv.fillRect(48, y + 12, 1504, 1, withAlpha(t.tick, 0.25));
+                });
+            }
+            return { drawLive, drawHistory };
+        })();
+
+        /* ---------- the modern theme's pages ---------- */
         /* The speed on the dial until the car stands, then the stop's distance with the best one marked; what to do as
            the headline, the deceleration over the distance, the best stops under it. */
         function drawLive(cv, t, now) {
@@ -290,7 +407,8 @@ mgu.run({
 
         async function render() {
             const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
-            if (page === 0) drawLive(cv, t, Date.now()); else drawHistory(cv, t);
+            const P = modern() ? { drawLive, drawHistory } : classic;
+            if (page === 0) P.drawLive(cv, t, Date.now()); else P.drawHistory(cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);
         }
@@ -299,7 +417,7 @@ mgu.run({
         let clearArmed = null;
         const actionLabel = () => ui.text('BTN_ACTION', page === 0 ? 'Cancel run' : clearArmed ? 'Yes, clear' : 'Clear log');
         const flip = () => { page = 1 - page; actionLabel(); return render(); };
-        ui.onClick('BTN_PAGE', () => { if (page === 1 && more0) return more0(); top0 = 0; return flip(); });
+        ui.onClick('BTN_PAGE', () => { if (page === 1 && modern() && more0) return more0(); top0 = 0; return flip(); });
         ui.onClick('BTN_PREV', flip);
         ctx.onTab((i) => i !== page && flip());
         // Cancel run (Brake test) / Clear log, pressed twice (History): on the page, or the bar's button

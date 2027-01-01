@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { OnlineApp, logging } = require('oap-sdk');
 const themes = require('./themes');
+const design = require('./design');
 const { ThemeShare, withSwitch } = require('./theme_share');
 const { Display } = require('./display');
 const { HmiText } = require('./hmi-text');
@@ -660,7 +661,9 @@ function wireSettings(ctx) {
         const comp = 'SET_' + s.key.toUpperCase();
         if (!ui.comp(comp)) return null;
         // one another setting offers it ("when"): shown or not as that one is
-        if (s.when) ui.visible(comp, settings.shown(s));
+        // (or this theme does not have it: design.js)
+        const o = design.offered(s);
+        if (s.when || o.when || (s.modern || {}).when) ui.visible(comp, settings.shown(o));
         if (s.type === 'bool' && !ui.id8) return Promise.all([ui.text(comp, s.label), ui.checked(comp, !!settings.get(s.key))]);
         if (values(s)) return ui.selected(comp, Math.max(0, values(s).indexOf(settings.get(s.key))));
         // other types: two-row buttons in the wide settings state, label above, value below
@@ -668,6 +671,7 @@ function wireSettings(ctx) {
     }));
     schema.forEach((s) => {
         const comp = 'SET_' + s.key.toUpperCase();
+        if (!ui.comp(comp)) return;      // (the kit's own: not on the HMI's settings screen)
         if (values(s)) {
             // the chosen row of the drop-down (the HMI shows the selection itself)
             ui.onClick(comp, (ev) => {
@@ -687,7 +691,7 @@ function wireSettings(ctx) {
             const qrRow = { label: 'QR log', value: 'The app\'s log as codes to photograph', open: () => qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }) };
             // (the kit's own rows: Stop all at the top, Settings history before the QR log; ctx.kitFirstRows / kitRows)
             const sh = listSheet(settings, null, { version: SPEC.version, first: ctx.kitFirstRows,
-                extra: () => settingsRows.concat(ctx.kitRows ? ctx.kitRows() : [], [qrRow]) });
+                extra: () => settingsRows.filter((r) => !r.when || r.when()).concat(ctx.kitRows ? ctx.kitRows() : [], [qrRow]) });
             sh.settings = true;
             sh.onClose = () => refresh();
             if (d.openSheet(sh)) return null;
@@ -768,7 +772,10 @@ async function runInner(impl) {
     if (boot.safe) log.warn('safe mode: ' + boot.fails + ' failed starts in a row, the last ' + (boot.last && boot.last.step) + ': ' + (boot.last && boot.last.error));
     SPEC.settings = withSwitch(SPEC.settings);
     const settings = new Settings(SPEC.settings, { memoryOnly: boot.safe });
-    // one colour theme for every app, where switched on (theme_share.js): the one picked last, in any of them
+    // the app's theme (design.js): what it draws with from its first frame on
+    design.set(settings.get(design.KEY));
+    settings.onChange((k, v) => { if (k === design.KEY) design.set(v); });
+    // one theme for every app, where switched on (theme_share.js): the one picked last, in any of them
     const shared = boot.safe ? null : new ThemeShare(SPEC.id, settings, { ids: themes.ids(), log }).start();
     // Stop all (panic.js): every app's work on the car stopped and given back, from any app's settings
     const panic = new Panic(SPEC.id), panicFns = [];
@@ -812,8 +819,10 @@ async function runInner(impl) {
     let canDraw = null;
     const drawReady = new Promise((res) => { canDraw = res; });
     const ui = new Ui(app);
-    const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
+    const display = new Display(ui, log, SPEC, settings, () => themes.of(settings));
     ui.display = display;
+    // (an app that draws only when its data changes draws again)
+    settings.onChange((k) => { if (k === design.KEY) display.relaid(); });
     display.frontCcu(require('./signals'));
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget, background,
@@ -824,7 +833,7 @@ async function runInner(impl) {
          * and sends nothing more until fn(false).
          */
         onPanic,
-        theme: () => themes.theme(settings.get('theme')),
+        theme: () => themes.of(settings),
         /**
          * controller.grab(true): the iDrive controller's knob, press and tilt go to this app only
          * (the HMI stops moving its focus or opening its menus); BACK, MENU and the touchscreen
@@ -853,15 +862,17 @@ async function runInner(impl) {
          */
         onTouch(fn) { display.onTouch = fn; },
         /**
-         * settingsRow({ label, value, open }): a row of the app's own at the very bottom of Settings, where the kit
+         * settingsRow({ label, value, open, when }): (when(): only while it says so, e.g. in one theme) a row of the app's own at the very bottom of Settings, where the kit
          * draws them (the GPU renderer); value: text or () => text; open(): a sheet (sheet.js) shown in the settings'
          * place, its Back ('close') back to them. The HMI's own settings screen has no such row.
          */
         settingsRow(row) { if (row && row.label) settingsRows.push(row); },
         /** Show a sheet (sheet.js) over the page; false where it can't be (software path, other renderers). */
         sheet(sh) { return display.openSheet(sh); },
-        /** hideButton(id): leave bar button id out where the kit runs the screen (its job is on the page there). */
-        hideButton(id) { display.hideButton(id); },
+        /** hideButton(id, when): leave bar button id out where the kit runs the screen (its job is on the page there); when(): only in that theme. */
+        hideButton(id, when) { display.hideButton(id, when); },
+        /** showButton(id, when): bar button id only while when() says so (a button of one theme), also in the HMI's bar. */
+        showButton(id, when) { display.showButton(id, when); },
         /**
          * onScroll(fn): fn(dy) scrolls a page drawn with cv.scroll = true by dy px (+ = further down), from a
          * finger dragged on it or the controller turned while on it; returns false when already at that end.

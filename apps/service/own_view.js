@@ -164,4 +164,4 @@ function draw(cv, t, view, s) {
     else overview(cv, t, s);
 }
 
-module.exports = { draw, record, leftLine, colOf, WORD, km, day };
+module.exports = { draw, record, leftLine, leftText, leftUnit, colOf, WORD, km, day };

@@ -117,7 +117,8 @@ class Display {
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
         this.ccuLast = null;                         // last controller state (knob counter, press, push), the renderer's
         this.ccuCarLast = null;                      // the same from the car's own messages (FrontCCU)
-        this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
+        this.ownHidden = new Map();                  // more bar buttons left out where the kit runs the screen (hideButton): id -> when
+        this.onlyWhen = new Map();                   // bar buttons of one theme (showButton): id -> when
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
         this.screen = canvasScreens[0] || null;
@@ -617,7 +618,7 @@ class Display {
         const hide = this.ownable() && !this.blocked;
         if (this.hmiBarHidden === hide) return;
         this.hmiBarHidden = hide;
-        (this.screen.buttons || []).forEach((b) => { if (this.ui.visible) this.ui.visible(b[0], !hide); });
+        (this.screen.buttons || []).forEach((b) => { if (this.ui.visible) this.ui.visible(b[0], !hide && this._offered(b[0])); });
     }
 
     layout() {
@@ -682,6 +683,13 @@ class Display {
         // (only a real change: hideButton places again for every button it hides)
         const key = JSON.stringify([pl, this.own(), this.screen ? this.buttons().map((b) => b.id) : []]);
         if (key !== this.layoutKey) { this.layoutKey = key; this._layoutChanged(); }
+    }
+    /** Another theme: its buttons in the bar, and the app draws again although its data is the same. */
+    relaid() {
+        this._btns = null;
+        if (this.onlyWhen.size) { this.hmiBarHidden = null; this._hmiBar(); }
+        if (this.place) this._place();
+        this._layoutChanged();
     }
     /** Apps that draw only on changes draw again: the last frame has the old layout (bar, header, place). */
     _layoutChanged() { this.layoutHandlers.forEach((fn) => { try { fn(); } catch (e) { this.log.error('layout', e); } }); }
@@ -1024,8 +1032,8 @@ class Display {
         return this.ownable() && !this.buttons().length ? 0 : FULL.barH;
     }
     /** Leave bar button id out where the kit runs the screen (the app draws it on the page there). */
-    hideButton(id) {
-        this.ownHidden.add(id); this._btns = null;
+    hideButton(id, when) {
+        this.ownHidden.set(id, when || (() => true)); this._btns = null;
         if (this.place) this._place();
     }
     /** Header height: 0 for "chrome": false (the app draws the whole screen itself, e.g. a game). */
@@ -1036,13 +1044,17 @@ class Display {
      * the screen, the bar is its own: the page buttons are left out (the tabs, touched or pushed to
      * with the controller, turn the pages); they stay in the HMI's bar for the other paths.
      */
+    /** showButton(id, when): bar button id only while when() says so, in the kit's bar and the HMI's. */
+    showButton(id, when) { this.onlyWhen.set(id, when); this._btns = null; this.hmiBarHidden = null; this._hmiBar(); }
+    _offered(id) { const when = this.onlyWhen.get(id); return !when || !!when(); }
+
     buttons() {
         const own = this.ownable();
         if (this._btns && this._btnsOwn === own) return this._btns;
         this._btnsOwn = own;
         const m = new Recorder(1, 1);
         let x = HMI.btn.x;
-        this._btns = (this.screen.buttons || []).filter((b) => !own || (PAGER.indexOf(b[0]) < 0 && b[0] !== 'BTN_SETTINGS' && !this.ownHidden.has(b[0]))).map((b) => {
+        this._btns = (this.screen.buttons || []).filter((b) => this._offered(b[0]) && (!own || (PAGER.indexOf(b[0]) < 0 && b[0] !== 'BTN_SETTINGS' && !(this.ownHidden.has(b[0]) && this.ownHidden.get(b[0])())))).map((b) => {
             const label = this.labels[b[0]] != null ? this.labels[b[0]] : String(b[1] || b[0]);
             const w = Math.round(m.textWidth(label, HMI.btn.size, { font: 'label' }) * HMI.btn.k) + HMI.btn.pad;
             const r = { id: b[0], label, x, w };

@@ -143,6 +143,7 @@ const ticks = async (k) => { for (let i = 0; i < (k || 20); i++) await new Promi
         const S = {};
         SPEC.settings.forEach((s) => { S[s.key] = s.default; });
         S.carAnim = false;
+        require(path.join(KIT, 'design')).set('modern');      // (told by the modern page's rows)
         // the chosen row's name is the larger one; each frame is drawn 100 ms or more after the last
         let sizes = {};
         const c = ctxFor(S, { spec: SPEC, canvas: (w, h) => { const cv = new Recorder(w, h), text = cv.text.bind(cv); sizes = {}; cv.text = (s, x, y, z, ...a) => { sizes[s] = z; return text(s, x, y, z, ...a); }; return cv; } });

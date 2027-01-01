@@ -4,17 +4,24 @@
  * Flex Fuel - the ethanol content of the fuel (E%), as the engine unit (DME) reports it from a flex fuel kit's
  * sensor (MHD's, bootmod3's, or any kit that feeds the DME: read the same way for every tune).
  *
- *   Ethanol   E% on a dial with the target marked; how far off it is; the fuel in the tank; the last 24 hours
+ * The pages, drawn in the theme picked (Settings > App theme):
+ *   Ethanol   E% big, on a 0-100 bar with E10 / E30 / E50 / E85 marked; the target; the fuel in the tank; the
+ *             last 24 hours
  *   Fill-up   how much E85 and pump fuel (93, ...) take a full tank to the target, from the E% measured now and
  *             the fuel in the tank, in litres or US gallons (setting). The tank's size: set by hand, or (Auto)
  *             learned from the fuel level the car reports after a fill-up (tank.js: the car reports no size)
- *
- * and, each with a setting of its own (the pulls and the fill-ups are recorded either way):
- *   Pulls     ready for a hard pull or not, and a verdict after each (sendcheck.js, pullguard.js)
+ *   History   E% over the last days (setting), lowest, highest
+ *   Source    what each way of reading E% answered (DME identifier 550D, OBD-II PID 52), raw bytes included,
+ *             and whether the DME lists PID 52 as supported: which one a tune fills differs, so this page says
+ *             which works on this car
+ *   Find      the finder for bootmod3's memory (bm3find.js)
+ *   Ready     ready for a hard pull or not, and why (sendcheck.js)
+ *   Pulls     a verdict after each pull (pullguard.js)
  *   Stations  what each station's fuel really holds (stations.js)
- *   History   E% over the last days
- *   Reading   what each way of reading E% answered (DME identifier 550D, OBD-II PID 52), raw bytes included, and
- *             the finder for bootmod3's memory. Also opened from the Ethanol page while no E% is read
+ *
+ * In the modern theme Ready is a view of Pulls and Find one of Reading (Source), and Pulls, Stations, History and Reading
+ * each have a setting of their own (the pulls and the fill-ups are recorded either way); Reading also opens from the
+ * Ethanol page while no E% is read.
  *
  * READ ONLY. It talks to the DME through kit/readonly-diag.js, which refuses everything but reading requests
  * (22 ReadDataByIdentifier, 01 OBD current data, 23 only inside bootmod3's own memory listed below) before they
@@ -27,6 +34,7 @@
 const path = require('path');
 const mgu = require('./kit/mgu');
 const G = require('./kit/gauges');
+const { modern } = require('./kit/design');
 const K = require('./kit/look');
 const { withAlpha } = require('./kit/canvas');
 const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -43,7 +51,8 @@ const { History } = require('./history');
 const { TankLearner } = require('./tank');
 
 const W = 1600, H = 520;
-const PAGES = { ethanol: 'Ethanol', fill: 'Fill-up', pulls: 'Pulls', stations: 'Stations', history: 'History', source: 'Reading' };
+const CLASSIC = { ethanol: 'Ethanol', fill: 'Fill-up', history: 'History', source: 'Source', find: 'Find', ready: 'Ready', pulls: 'Pulls', stations: 'Stations' };
+const MODERN = { ethanol: 'Ethanol', fill: 'Fill-up', pulls: 'Pulls', stations: 'Stations', history: 'History', source: 'Reading' };
 const GO = '#2fd27a';
 const SC = require('./sendcheck');
 const ST = require('./stations');
@@ -68,10 +77,27 @@ mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
         const num = (k, d) => (isNum(Number(settings.get(k))) ? Number(settings.get(k)) : d);
+        // the theme's pages: all of them (classic), or the two main ones and those switched on (modern, where Ready is a
+        // view of Pulls and Find one of Reading)
+        const names = () => (modern() ? MODERN : CLASSIC);
         const wants = { pulls: () => settings.get('pullPage') === true, stations: () => settings.get('stationPage') === true, history: () => settings.get('historyPage') === true,
             source: () => settings.get('sourcePage') === true || page === 'source' };
-        const pages = () => Object.keys(PAGES).filter((k) => !wants[k] || wants[k]());
-        let page = 'ethanol', pullView = 'ready', sourceView = 'source';
+        const pages = () => Object.keys(names()).filter((k) => !modern() || !wants[k] || wants[k]());
+        let page = 'ethanol', pullView = 'ready', sourceView = 'source', pagesOf = modern();
+        /** Another theme: the same page there; one that is no longer there: the first. */
+        const settle = () => {
+            if (pagesOf !== modern()) {
+                pagesOf = modern();
+                if (pagesOf) {
+                    if (page === 'source' || page === 'find') { sourceView = page; page = 'source'; }
+                    if (page === 'ready' || page === 'pulls') { pullView = page === 'ready' ? 'ready' : 'last'; page = 'pulls'; }
+                } else if (page === 'source') page = sourceView;
+                else if (page === 'pulls' && pullView === 'ready') page = 'ready';
+            }
+            if (pages().indexOf(page) < 0) page = 'ethanol';
+        };
+        /** The finder's places on the page, each with its value now. */
+        const onFind = () => (modern() ? page === 'source' && sourceView === 'find' : page === 'find');
         /* ---------- volumes: kept in litres (as the car sends them), shown in the unit set ---------- */
         const unit = () => unitOf(settings.get('volumeUnit'));
         /** the tank's size set by hand, in litres (the setting of the unit in use) */
@@ -300,7 +326,7 @@ mgu.run({
                     await reader.poll();
                     // between looks: the finder's candidates read again (live ones show themselves)
                     // the Find page shows every candidate's value now, also once one is found
-                    if (page === 'source' && sourceView === 'find' && finder.status().count && (RAM || finder.status().count === 1)) await finder.watch({ peek: true });
+                    if (onFind() && finder.status().count && (RAM || finder.status().count === 1)) await finder.watch({ peek: true });
                     if (!RAM && !finder.status().found && finder.status().count > 1) {
                         const fs1 = await finder.watch();
                         if (fs1.found) {                // the one live value: read it from now on
@@ -370,8 +396,464 @@ mgu.run({
         };
         const setManual = () => { settings.set('source', 'manual'); return render(); };
         const openSource = () => { page = 'source'; sourceView = 'source'; return render(); };
-        const stepE = (by) => () => { settings.set('manualE', Math.max(0, Math.min(100, Math.round(num('manualE', 10)) + by))); return render(); };
 
+        /* ---------- the classic theme's pages (design.js) ---------- */
+        const classic = (() => {
+            const stepE = (by) => () => { settings.set('manualE', Math.max(0, Math.min(100, Math.round(num('manualE', 10)) + by))); return render(); };
+            const fromText = (r) => (r.demo ? 'sample data (no diagnostic link)' : r.manual ? 'set by hand' : 'from ' + byKey(r.source).short);
+
+            /* ---------- Ethanol ---------- */
+            function drawEthanol(cv, t) {
+                const r = reading(), bottom = G.pageBottom(cv);
+                const p = G.panel(cv, t, 24, G.TOP, 760, bottom - G.TOP - 8, 'Ethanol content');
+                if (r) {
+                    const v = r.value, cx = 404;
+                    const n = String(Math.round(v)), wE = cv.textWidth('E', 64, { font: 'bold' }), wN = cv.textWidth(n, 150, { font: 'num' });
+                    const x = cx - (wE + 10 + wN) / 2;
+                    cv.text('E', x, 236, 64, t.dim, { font: 'bold' });
+                    cv.text(n, x + wE + 10, 252, 150, t.text, { font: 'num' });
+                    cv.text('% ethanol', cx, 292, 22, t.dim, { align: 'center', font: 'bold' });
+                    G.bar(cv, t, 64, 322, 680, 60, { value: v, min: 0, max: 100, head: false, ticks: [0].concat(MARKS, [100]),
+                        labels: MARKS.map((m) => ({ value: m, text: 'E' + m })) });
+                    cv.text(fromText(r) + (r.demo || r.manual ? '' : '  ·  ' + ago(Date.now() - r.at)), cx, p.y + p.h - 22, 20, t.dim, { align: 'center' });
+                    if (r.manual) {
+                        // set by hand: from the flex gauge (bootmod3's, MHD's app); in steps of 1 %
+                        G.button(cv, t, 64, 400, 120, 64, '-', stepE(-1), { key: 'e-minus' });
+                        G.button(cv, t, 624, 400, 120, 64, '+', stepE(1), { key: 'e-plus' });
+                        cv.text('Set it to what your flex gauge shows', 404, 444, 20, t.dim, { align: 'center' });
+                    } else if (ramOff()) {
+                        cv.text(ramOff(), 404, 414, 21, t.warn, { align: 'center', font: 'bold' });
+                        cv.text('A bootmod3 update may have moved it: Find page, Find again.', 404, 442, 18, t.dim, { align: 'center' });
+                    } else if (zeroOnly() && !r.demo) {
+                        cv.text('The DME answers 0 %. Does your flex gauge show more?', 404, 414, 21, t.warn, { align: 'center', font: 'bold' });
+                        cv.text('Then your tune keeps the sensor\'s reading to itself (bootmod3 does).', 404, 442, 18, t.dim, { align: 'center' });
+                        G.button(cv, t, 254, 462, 300, 56, 'Set by hand', setManual, { key: 'to-manual' });
+                    }
+                } else {
+                    const tried = SOURCES.some((s) => reader.results[s.key]);
+                    const look = instead() && !RAM;
+                    cv.text(look ? 'Looking for E%' : tried ? 'The DME reports no E%' : 'Reading the DME...', 404, 230, 34, tried ? t.warn : t.dim, { align: 'center', font: 'bold' });
+                    if (tried) {
+                        const off = ramOff();
+                        cv.text(off || (look ? 'Set it by hand to what your flex gauge shows now: the app then' : RAM ? 'bootmod3\'s E% channel didn\'t answer.' : 'Neither identifier 550D nor OBD-II PID 52 answered with a value.'), 404, 280, 20, off ? t.warn : t.dim, { align: 'center' });
+                        cv.text(off ? 'A bootmod3 update may have moved it: Find page, Find again.' : look ? 'finds the new place in bootmod3\'s memory (Find page).' : 'Ignition on? The Source page shows what each one answered.', 404, 310, 20, t.dim, { align: 'center' });
+                        G.button(cv, t, 254, 350, 300, 56, 'Set by hand', setManual, { key: 'to-manual' });
+                    }
+                }
+
+                // right: against the target, the tank, the last 24 hours
+                const q = G.panel(cv, t, 800, G.TOP, 776, bottom - G.TOP - 8, 'Your fuel');
+                const target = num('target', 30), tank = tankNow();
+                const line = (y, label, value, col) => {
+                    cv.text(label, 824, y, 22, t.dim, { font: 'bold' });
+                    cv.text(value, 1552, y, 26, col || t.text, { align: 'right', font: 'bold' });
+                };
+                if (r) {
+                    const d = Math.round(r.value - target);
+                    line(G.TOP + 84, 'Target E' + target, d === 0 ? 'on target' : Math.abs(d) + ' % ' + (d > 0 ? 'above' : 'below'), Math.abs(d) <= 3 ? t.ok || t.text : t.warn);
+                } else line(G.TOP + 84, 'Target E' + target, '--', t.dim);
+                const u = unit().name;
+                line(G.TOP + 124, 'In the tank', vol(tank.l) + ' ' + u + ' of ' + vol(tankSize()) + ' ' + u + (tank.live ? '' : ' (not from the car)'), tank.live ? t.text : t.dim);
+                const from = Date.now() - DAY;
+                const pts = (r && r.demo ? demoHistory(from) : history.since(from)).map((pt) => [(pt[0] - Date.now()) / HOUR, pt[1]]);
+                if (pts.length) {
+                    const ys = pts.map((pt) => pt[1]);
+                    line(G.TOP + 164, 'Last 24 hours', 'E' + Math.round(Math.min.apply(null, ys)) + ' to E' + Math.round(Math.max.apply(null, ys)));
+                } else line(G.TOP + 164, 'Last 24 hours', 'no readings yet', t.dim);
+                G.chart(cv, t, 816, G.TOP + 188, 744, q.y + q.h - G.TOP - 200, {
+                    xMin: -24, xMax: 0, yMin: 0, yMax: 100, xStep: 6, yStep: 25,
+                    xFmt: (v) => (v === 0 ? 'now' : -v + ' h'), yFmt: (v) => 'E' + v,
+                    marks: [{ y: target, label: 'target', color: t.accent }],
+                    series: [{ pts, color: t.accent, fill: 0.16, width: 2.5 }], empty: 'No readings in the last 24 hours',
+                });
+            }
+
+            /* ---------- Fill-up ---------- */
+            function drawFill(cv, t) {
+                const r = reading(), tank = tankNow(), size = tankSize(), u = unit(), pn = pumpName();
+                const pnIn = pn === PUMP_NAMES.pump ? 'pump fuel' : pn;          // within a sentence
+                const nowE = r ? r.value : num('manualE', 10), target = num('target', 30);
+                const e85 = num('e85Share', 85), pump = num('pumpShare', 10);
+                // how much the tank holds once filled: full, to an amount, or what's in it plus an amount (in the unit shown;
+                // not limited to the tank's size: what you choose is what's planned)
+                const mode = ['to', 'add'].indexOf(settings.get('fillMode')) >= 0 ? settings.get('fillMode') : 'full';
+                const amount = num('fillAmount', 10), nowU = toUnit(tank.l, u), sizeU = toUnit(size, u);
+                const endU = mode === 'to' ? amount : mode === 'add' ? nowU + amount : sizeU;
+                // (planned in the unit shown: its rounding is the unit's)
+                const res = endU > nowU + 0.05 ? plan({ tank: endU, nowL: nowU, nowE, target, e85, pump, pumpName: pnIn })
+                    : { room: 0, why: 'already ' + nowU.toFixed(u.dec) + ' ' + u.name + ' in the tank' };
+                const bottom = G.pageBottom(cv);
+                const step = (k, by, lo, hi, d) => () => { settings.set(k, Math.max(lo, Math.min(hi, num(k, d) + by))); return render(); };
+                const row = (y, label, value, unit, sub, minus, plus, key) => {
+                    cv.text(label, 44, y + 30, 24, t.text, { font: 'bold' });
+                    if (sub) cv.text(sub, 44, y + 56, 18, t.dim);
+                    cv.text(unit, 536, y + 38, 26, t.dim);
+                    cv.text(String(value), 524, y + 38, 40, t.text, { font: 'num', align: 'right' });
+                    if (minus) G.button(cv, t, 590, y + 4, 64, 52, '-', minus, { key: key + '-' });
+                    if (plus) G.button(cv, t, 666, y + 4, 64, 52, '+', plus, { key: key + '+' });
+                };
+                G.panel(cv, t, 24, G.TOP, 744, bottom - G.TOP - 8, 'The tank now');
+                const src = tankSource();
+                const of = ', of ' + vol(size) + ' ' + u.name + (src === 'learned' ? ' (learned)' : '');
+                const stepL = toLitres(u.step, u);
+                row(G.TOP + 50, 'Fuel in the tank', vol(tank.l), u.name, (tank.demo ? 'sample data' : tank.live ? 'from the car' : 'set by hand (the car sent none)') + of,
+                    tank.live ? null : () => { handL = Math.max(0, tank.l - stepL); return render(); },
+                    tank.live ? null : () => { handL = Math.min(size, tank.l + stepL); return render(); }, 'fill-l');
+                const byHand = !r || r.manual;
+                row(G.TOP + 140, 'Ethanol in it now', Math.round(nowE), '%', r && !r.manual ? (r.demo ? 'sample data' : 'measured, ' + byKey(r.source).short) : 'set by hand' + (r ? '' : ' (no reading)'),
+                    byHand ? step('manualE', -1, 0, 100, 10) : null, byHand ? step('manualE', 1, 0, 100, 10) : null, 'fill-e');
+                row(G.TOP + 230, 'Target', target, '%', 'E' + target + ' = ' + target + ' % ethanol, once filled', step('target', -5, 0, 100, 30), step('target', 5, 0, 100, 30), 'fill-target');
+                row(G.TOP + 320, 'E85 at the station', e85, '%', 'often 70 - 85 %, less in winter: see the pump\'s label', step('e85Share', -5, 50, 85, 85), step('e85Share', 5, 50, 85, 85), 'fill-e85');
+                cv.text(pn + ': ' + pump + ' % ethanol (Settings)', 44, G.TOP + 418, 18, t.dim);
+                const tankText = 'Tank ' + vol(size) + ' ' + u.name + (src === 'learned' ? ', learned from the car'
+                    : src === 'set' ? ', set in Settings' : ', from Settings until learned: open the app after filling up');
+                cv.text(tankText, 44, G.TOP + 444, 18, src === 'waiting' ? t.warn : t.dim);
+                if (src === 'learned') {
+                    G.button(cv, t, 620, G.TOP + 406, 128, 48, 'Relearn', () => { learner.forget(); return render(); }, { key: 'tank-forget', confirm: true });
+                }
+
+                const amt = (x) => x.toFixed(u.dec) + ' ' + u.name;
+                const title = mode === 'to' ? 'Fill to ' + amt(amount) : mode === 'add' ? 'Add ' + amt(amount) : 'Fill up';
+                G.panel(cv, t, 784, G.TOP, 792, bottom - G.TOP - 8, title + (res.room > 0 && mode !== 'add' ? ' (adding ' + amt(res.room) + ')' : ''));
+                // full tank / fill to / add, and the amount: here, and in Settings
+                const MODES = ['full', 'to', 'add'], NAMES = { full: 'Full tank', to: 'Fill to', add: 'Add' };
+                G.button(cv, t, 1176, G.TOP + 6, 196, 48, NAMES[mode], () => { settings.set('fillMode', MODES[(MODES.indexOf(mode) + 1) % 3]); return render(); }, { key: 'fill-mode' });
+                if (mode !== 'full') {
+                    const by = (d) => () => { settings.set('fillAmount', Math.max(1, Math.min(200, Math.round((amount + d) * 10) / 10))); return render(); };
+                    G.button(cv, t, 1384, G.TOP + 6, 80, 48, '-', by(-u.step), { key: 'fill-amt-' });
+                    G.button(cv, t, 1472, G.TOP + 6, 80, 48, '+', by(u.step), { key: 'fill-amt+' });
+                }
+                if (res.room <= 0) { cv.text(res.why || 'the tank is full', 808, G.TOP + 120, 28, t.dim, { font: 'bold' }); return; }
+                cv.text('E85', 808, G.TOP + 100, 26, t.dim, { font: 'bold', spacing: 1.5 });
+                const w1 = cv.text(res.e85L.toFixed(1), 808, G.TOP + 186, 84, t.text, { font: 'num' });
+                cv.text(u.name, 818 + w1, G.TOP + 186, 32, t.dim);
+                cv.text(pn.toUpperCase(), 1180, G.TOP + 100, 26, t.dim, { font: 'bold', spacing: 1.5 });
+                const w2 = cv.text(res.pumpL.toFixed(1), 1180, G.TOP + 186, 84, t.text, { font: 'num' });
+                cv.text(u.name, 1190 + w2, G.TOP + 186, 32, t.dim);
+                cv.text('Ends at ' + res.result + ' % ethanol', 808, G.TOP + 250, 28, res.reachable ? t.text : t.warn, { font: 'bold' });
+                if (!res.reachable) cv.text(res.why, 808, G.TOP + 282, 20, t.warn);
+                if (endU > sizeU + 0.05) cv.text('That is more than the tank\'s ' + amt(sizeU) + ': check the amount.', 808, G.TOP + 320, 18, t.warn);
+                else cv.text('Put the E85 in first: it mixes as you fill the rest.', 808, G.TOP + 320, 18, t.dim);
+                cv.fillRect(808, G.TOP + 344, 744, 1, withAlpha(t.tick, 0.3));
+                cv.text((mode === 'full' ? 'Full' : 'Filled') + ' with E85 only', 808, G.TOP + 384, 22, t.dim, { font: 'bold' });
+                cv.text('E' + Math.round(res.e85Only), 1552, G.TOP + 384, 26, t.text, { align: 'right', font: 'bold' });
+                cv.text((mode === 'full' ? 'Full' : 'Filled') + ' with ' + pnIn + ' only', 808, G.TOP + 422, 22, t.dim, { font: 'bold' });
+                cv.text('E' + Math.round(res.pumpOnly), 1552, G.TOP + 422, 26, t.text, { align: 'right', font: 'bold' });
+            }
+
+            /* ---------- History ---------- */
+            function drawHistory(cv, t) {
+                const days = num('historyDays', 30), from = Date.now() - days * DAY, r = reading(), target = num('target', 30);
+                const pts = (r && r.demo ? demoHistory(from) : history.since(from)).map((pt) => [(pt[0] - Date.now()) / DAY, pt[1]]);
+                const bottom = G.pageBottom(cv);
+                const p = G.panel(cv, t, 24, G.TOP, 1552, bottom - G.TOP - 8, 'Ethanol, last ' + (days === 1 ? '24 hours' : days + ' days') + (r && r.demo ? ' (sample data)' : ''));
+                if (pts.length) {
+                    const ys = pts.map((pt) => pt[1]);
+                    const stats = [['Lowest', 'E' + Math.round(Math.min.apply(null, ys))], ['Highest', 'E' + Math.round(Math.max.apply(null, ys))],
+                        ['Now', r ? 'E' + Math.round(r.value) : '--'], ['Readings', String(pts.length)]];
+                    stats.forEach((s, i) => {
+                        const x = 48 + i * 300;
+                        cv.text(s[0].toUpperCase(), x, G.TOP + 76, 18, t.dim, { font: 'bold', spacing: 1.5 });
+                        cv.text(s[1], x, G.TOP + 112, 32, t.text, { font: 'bold' });
+                    });
+                }
+                const xStep = days <= 1 ? 1 / 4 : days <= 7 ? 1 : days <= 30 ? 5 : days <= 90 ? 15 : 60;
+                G.chart(cv, t, 40, G.TOP + 130, 1520, p.y + p.h - G.TOP - 140, {
+                    xMin: -days, xMax: 0, yMin: 0, yMax: 100, xStep, yStep: 25,
+                    xFmt: (v) => (v === 0 ? 'now' : days <= 1 ? Math.round(-v * 24) + ' h' : Math.round(-v) + ' d'), yFmt: (v) => 'E' + v,
+                    marks: [{ y: target, label: 'target E' + target, color: t.accent }],
+                    series: [{ pts, color: t.accent, fill: 0.16, width: 2.5 }],
+                    empty: 'No readings yet: they are kept while the app is open',
+                });
+            }
+
+            /* ---------- Source ---------- */
+            function drawSource(cv, t) {
+                const bottom = G.pageBottom(cv), p = G.panel(cv, t, 24, G.TOP, 1552, bottom - G.TOP - 8, 'Where E% comes from');
+                const linkText = link.available ? 'Diagnostic link ready' : link.error ? 'No diagnostic link: ' + link.error : 'Diagnostic link: waiting';
+                cv.text(linkText, 48, G.TOP + 76, 22, link.available ? t.text : t.warn, { font: 'bold', literal: true });
+                const using = reader.using ? byKey(reader.using).label : 'none yet';
+                const setting = sourceSet(), setText = setting === 'auto' ? 'Auto' : setting === 'manual' ? 'By hand (' + Math.round(num('manualE', 10)) + ' %)' : byKey(setting).label;
+                cv.text('Using: ' + (manual() ? 'your setting, by hand' : using) + '  ·  setting: ' + setText, 48, G.TOP + 108, 20, t.dim);
+                G.button(cv, t, 1300, G.TOP + 52, 252, 56, 'Check again', () => { reader.reprobe(); link.wake(DME); if (timer) clearTimeout(timer); timer = setTimeout(tick, 0); return render(); }, { key: 'probe' });
+
+                const step = 96;
+                SOURCES.forEach((s, i) => {
+                    const y = G.TOP + 140 + i * step, res = reader.results[s.key];
+                    cv.fillRect(48, y - 18, 1504, 1, withAlpha(t.tick, 0.3));
+                    cv.text(s.label, 48, y + 14, 26, t.text, { font: 'bold' });
+                    const req = (s.sid < 16 ? '0' : '') + s.sid.toString(16).toUpperCase() + ' ' + s.data.map((b) => (b < 16 ? '0' : '') + b.toString(16).toUpperCase()).join(' ');
+                    cv.text('asks the DME (0x12): ' + req, 48, y + 46, 18, t.dim, { literal: true });
+                    let state = demo() ? 'not asked (demo data)' : 'not asked yet', col = t.dim;
+                    if (res) {
+                        if (res.state === 'ok') { state = 'answers ' + res.value + ' %'; col = t.ok || t.text; }
+                        else if (res.state === 'refused') { state = 'refused: ' + (NRC[res.nrc] || 'NRC ' + res.nrc); col = t.warn; }
+                        else if (res.state === 'none') { state = 'no answer'; col = t.warn; }
+                        else if (res.state === 'mismatch') { state = 'copies disagree: ' + res.first + ' / ' + (res.copy === null ? 'no %' : res.copy); col = t.warn; }
+                        else if (res.state === 'raw') { state = 'answers: set its type (below)'; col = t.text; }
+                        else { state = 'unexpected reply'; col = t.warn; }
+                    }
+                    if (s.copy) {
+                        const c = !res || res.copy === undefined ? 'not compared yet' : res.state === 'mismatch' ? 'reply ' + res.copyRaw + ': not the same, so neither is used'
+                            : res.copy === null ? 'no answer' : res.copy + ' %, agrees';
+                        cv.text('second copy at ' + hex(s.copy.address) + ': ' + c, 48, y + 74, 17, res && res.state === 'mismatch' ? t.warn : t.dim, { literal: true });
+                    } else if (s.ram && res && res.candidates) {
+                        // every way the bytes could be a percentage: the one matching the flex gauge is bm3_ram.js's type
+                        const list = res.candidates.map((c) => c.type + ' ' + c.value + '%').join('  ·  ');
+                        cv.text('could be: ' + (list || 'no reading in 0-100 %') + (s.type ? '  (type: ' + s.type + ')' : ''), 48, y + 74, 17, t.dim, { literal: true });
+                    }
+                    cv.text(state, 1552, y + 14, 26, col, { align: 'right', font: 'bold' });
+                    if (res) cv.text((res.raw ? 'reply ' + res.raw + '  ·  ' : '') + ago(Date.now() - res.at), 1552, y + 46, 18, t.dim, { align: 'right', literal: true });
+                    if (s.key === 'OBD52') {
+                        const sup = reader.support;
+                        const says = !sup ? 'not asked yet' : sup.state === 'ok' ? (sup.pid52 ? 'yes' : 'no (the tune may not have it on)')
+                            : sup.state === 'refused' ? 'refused' : sup.state === 'none' ? 'no answer' : 'unexpected reply';
+                        cv.text('Listed by the DME as supported (01 40): ' + says + (sup && sup.raw ? '  ·  reply ' + sup.raw : ''), 48, y + 74, 18,
+                            sup && sup.state === 'ok' && sup.pid52 ? t.text : t.dim, { literal: true });
+                    }
+                });
+                if (!RAM) {
+                    // finding E% in bootmod3's memory
+                    const y = G.TOP + 140 + SOURCES.length * step + 6, st = finder.status();
+                    cv.fillRect(48, y - 18, 1504, 1, withAlpha(t.tick, 0.3));
+                    cv.text('Find E% in bootmod3\'s memory', 48, y + 14, 26, t.text, { font: 'bold' });
+                    const head = st.state === 'error' ? st.why : st.state === 'not yet' ? (settings.get('source') === 'manual'
+                        ? 'set By hand to your flex gauge now (- then + if it already is): a look 15 s later' : 'set Read E% from to By hand, then to what your flex gauge shows')
+                        : st.state === 'none' ? 'no place matched every value: Start again'
+                        : st.state === 'one' ? 'one place left: confirmed by your next fill-up\'s value'
+                        : st.count + ' places match: your next fill-up\'s value narrows them';
+                    cv.text(head, 1552, y + 14, 22, st.state === 'error' || st.state === 'none' ? t.warn : t.dim, { align: 'right', font: 'bold' });
+                    const where = (st.rom ? 'bootmod3 build ' + st.rom : 'build not read yet') + (st.base !== null && st.base !== undefined ? '  ·  block ' + hex(st.base) : '')
+                        + (st.scans ? '  ·  ' + st.scans + ' looks, E' + Math.round(st.span) + ' apart' : '')
+                        + (st.sample.length ? '  ·  e.g. ' + st.sample.slice(0, 3).map((c) => hex(c.address) + ' ' + c.type + ' ' + c.value + '%').join(', ') : '');
+                    cv.text(where, 48, y + 46, 17, t.dim, { literal: true });
+                    if (st.scans || st.state === 'error') G.button(cv, t, 1352, y + 30, 200, 40, 'Start again', findAgain, { key: 'find-forget', confirm: true });
+                }
+                cv.text('Reading only, nothing is written. Ignition on: the DME doesn\'t answer while the car sleeps. Close the app while flashing the DME.', 48, p.y + p.h - 20, 18, t.dim);
+            }
+
+            /* ---------- Find: bootmod3's candidates, live, to pick the one that follows the flex gauge ---------- */
+            function drawFind(cv, t) {
+                const bottom = G.pageBottom(cv), st = finder.status();
+                const p = G.panel(cv, t, 24, G.TOP, 1552, bottom - G.TOP - 8, 'Find E% in bootmod3\'s memory');
+                const pick = (key) => () => {
+                    const f = finder.pick(key);
+                    if (f) { useRam(); settings.set('source', 'auto'); log.info('E% picked in bootmod3\'s memory at ' + hex(f.address)); }
+                    return render();
+                };
+                const found = st.found, foundKey = found && st.base !== null && st.base !== undefined ? (found.address - st.base) + ':' + found.type : null;
+                if (RAM) {
+                    const how = !found ? '' : found.picked ? ', picked by you' : found.auto ? ', found by itself' : ', confirmed across fill-ups';
+                    const r = reader.results.RAM, off = ramOff();
+                    cv.text(off ? off + ' Find again looks for the new place.' : 'Reading E% from ' + RAM.label + ' (' + (RAM.type || 'type not set') + ')' + how
+                        + (r && r.state === 'ok' ? ': ' + r.value + ' % now' : ''), 48, G.TOP + 76, 20, off ? t.warn : t.ok || t.text, { font: 'bold', literal: true });
+                    G.button(cv, t, 1352, G.TOP + 6, 200, 44, instead() || setAt === null ? 'Start again' : 'Find again', findAgain, { key: 'find-reset', confirm: true });
+                } else {
+                    const head = st.state === 'error' ? st.why : st.count === null ? 'Set Read E% from to By hand, then to what your flex gauge shows (- then + if it already does).'
+                        : 'Picked by itself when exactly one moves like a sensor (about a minute with the app open). Or Use the one that follows your gauge.';
+                    cv.text(head, 48, G.TOP + 76, 18, st.state === 'error' ? t.warn : t.dim, { literal: true });
+                }
+                // looked for instead of the address in bm3_ram.js: the way back to it
+                if (instead()) G.button(cv, t, 1072, G.TOP + 6, 264, 44, 'Use ' + hex(setAt), backToSet, { key: 'find-back', confirm: true });
+                if (st.count) {
+                    cv.text('bootmod3 build ' + st.rom + '  ·  block ' + hex(st.base) + '  ·  ' + st.count + ' places'
+                        + (typeof finder.s.e === 'number' ? ' read like E' + Math.round(finder.s.e) : ' match') + ', their values now', 48, G.TOP + 104, 17, t.dim, { literal: true });
+                }
+                // every candidate, two to a row, value now, live or steady; Use until one is found. More than fit:
+                // the list scrolls (a finger dragged on it or the controller turned on it: ctx.onScroll below)
+                // the one being read first, then the rest in the finder's order
+                const all = finder.ranked(), list = all.filter((c) => c.key === foundKey).concat(all.filter((c) => c.key !== foundKey)), H = 50, y0 = G.TOP + 124, hBox = bottom - 16 - y0, rows = Math.ceil(list.length / 2);
+                findBox = { h: hBox, total: rows * H };
+                findScroll = Math.max(0, Math.min(Math.max(0, findBox.total - hBox), findScroll));
+                cv.clip(24, y0, 1552, hBox);
+                const first = Math.floor(findScroll / H);
+                list.slice(first * 2, (first + Math.ceil(hBox / H) + 1) * 2).forEach((c, k) => {
+                    const i = first * 2 + k, x = 48 + (i % 2) * 764, y = y0 + 4 + Math.floor(i / 2) * H - findScroll, mine = c.key === foundKey;
+                    if (!cv.own && (y < y0 || y + H > y0 + hBox)) return;     // drawn in software: no clip, so no cut rows
+                    cv.fillRect(x, y, 740, 1, withAlpha(t.tick, 0.3));
+                    cv.text(hex(c.address) + ' ' + c.type, x, y + 32, 19, mine ? t.ok || t.text : t.text, { font: 'bold', literal: true });
+                    cv.text(typeof c.now === 'number' ? c.now.toFixed(2) + ' %' : '--', x + 380, y + 32, 21, t.text, { align: 'right', font: 'bold' });
+                    const how = mine ? 'reading this' : c.moves ? 'live: ' + c.min + ' to ' + c.max : c.fraction ? 'steady, a fraction' : 'steady';
+                    cv.text(how, x + 396, y + 32, 15, mine || c.moves ? t.text : t.dim);
+                    // a Use button only where it shows whole (no tap on a half-hidden one)
+                    if (!RAM && y + 5 >= y0 && y + 45 <= y0 + hBox) G.button(cv, t, x + 636, y + 5, 100, 40, 'Use', pick(c.key), { key: 'pick-' + c.key, confirm: true });
+                });
+                cv.noclip();
+                if (findBox.total > hBox) {
+                    const bh = Math.max(40, hBox * hBox / findBox.total), by = y0 + (hBox - bh) * (findScroll / (findBox.total - hBox));
+                    const bar = { x: 1580, y: by, w: 6, h: bh };
+                    cv.roundRect(bar.x, bar.y, bar.w, bar.h, 3, withAlpha('#ffffff', 0.3));
+                    const shownTo = Math.min(list.length, Math.floor((findScroll + hBox) / H) * 2);
+                    cv.text((first * 2 + 1) + '-' + shownTo + ' of ' + list.length + ', drag or turn to scroll', 1552, G.TOP + 104, 15, t.dim, { align: 'right', literal: true });
+                    cv.scroll = { y: y0, bar };
+                }
+            }
+
+            /* ---------- Pulls (Pull Guard) ---------- */
+            const LEVEL = { ok: 'OK', watch: 'WATCH', stop: 'STOP', unknown: 'NO VERDICT' };
+            function drawPulls(cv, t) {
+                const bottom = G.pageBottom(cv), pulls = demo() ? demoPulls() : guard.history, last = pulls[0];
+                const col = (lv) => (lv === 'stop' ? t.crit : lv === 'watch' ? t.warn : lv === 'ok' ? '#2fd27a' : t.dim);
+                G.panel(cv, t, 24, G.TOP, 740, bottom - G.TOP - 8, guard.active ? 'Reading the pull' : 'Last pull');
+                if (guard.active) {
+                    cv.text('READING', 48, G.TOP + 170, 96, t.accent, { font: 'bold' });
+                    cv.text('keep it pinned · ' + (guard.pull ? guard.pull.frames.length : 0) + ' readings so far', 48, G.TOP + 220, 24, t.dim);
+                } else if (!last) {
+                    cv.text('No pull yet', 48, G.TOP + 130, 40, t.text, { font: 'bold' });
+                    ['With this screen open, floor it above 2000 rpm (full-load torque),', 'in 3rd or 4th on a clear road, then lift: the engine unit is read', 'through the pull and the verdict shows here: knock, a cylinder',
+                        'pulling timing, lean, rail and low pressure fuel, overboost, heat.',
+                        settings.get('pullGuard') === false ? 'Pull Guard is off (Settings).' : link.available ? '' : 'Waiting for the diagnostic link.']
+                        .forEach((l, i) => cv.text(l, 48, G.TOP + 180 + i * 32, 21, i === 4 ? t.warn : t.dim, { literal: true }));
+                } else {
+                    cv.text(LEVEL[last.level] || last.level, 48, G.TOP + 168, 104, col(last.level), { font: 'bold' });
+                    const d = new Date(last.at), p2 = (n) => String(n).padStart(2, '0');
+                    cv.text(last.rpm0 + '-' + last.rpm1 + ' rpm  ·  ' + (isNum(last.e) ? 'E' + last.e : 'E?') + '  ·  ' + (last.ms / 1000).toFixed(1) + ' s  ·  '
+                        + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '  ·  ' + last.n + ' readings', 48, G.TOP + 210, 22, t.dim, { literal: true });
+                    const rs = last.reasons.length ? last.reasons : [{ level: 'ok', text: 'nothing past its limit' }];
+                    rs.slice(0, 5).forEach((r, i) => {
+                        const y = G.TOP + 262 + i * 40;
+                        cv.roundRect(48, y - 18, 10, 10, 5, col(r.level));
+                        cv.text(r.text, 72, y - 6, 24, i === 0 && r.level !== 'ok' ? t.text : t.dim, { literal: true });
+                    });
+                }
+                // the charts and the history: only when stopped (reading while driving: the verdict alone)
+                const P = G.panel(cv, t, 788, G.TOP, 788, bottom - G.TOP - 8, 'Boost and lambda against target');
+                if (parked.moving()) { cv.text('The charts and earlier pulls show when the car stops', 812, G.TOP + 120, 22, t.dim); return; }
+                const tr = last ? last.trace : [];
+                const xMin = tr.length ? Math.floor(Math.min.apply(null, tr.map((x) => x.rpm)) / 1000) * 1000 : 2000;
+                const xMax = tr.length ? Math.ceil(Math.max.apply(null, tr.map((x) => x.rpm)) / 1000) * 1000 : 7000;
+                const ser = (k, f) => tr.filter((x) => isNum(x[k])).map((x) => [x.rpm, f(x[k])]);
+                const hpaBar = (v) => (v - 1013) / 1000;
+                const cH = 140;
+                cv.text('measured', 1400, P.y + 30, 18, t.accent, { literal: true });
+                cv.text('target', 1500, P.y + 30, 18, t.dim, { literal: true });
+                cv.text('boost', 812, G.TOP + 62, 17, t.dim);
+                cv.text('lambda', 812, G.TOP + 62 + cH + 26, 17, t.dim);
+                G.chart(cv, t, 800, G.TOP + 70, 760, cH, { xMin, xMax, yMin: 0, yMax: 2, xStep: 1000, yStep: 0.5, xFmt: (v) => v / 1000 + 'k', yFmt: (v) => v + ' bar',
+                    series: [{ pts: ser('boostT', hpaBar), color: t.dim, width: 2 }, { pts: ser('boost', hpaBar), color: t.accent, width: 3 }], empty: 'No pull yet' });
+                G.chart(cv, t, 800, G.TOP + 70 + cH + 26, 760, cH, { xMin, xMax, yMin: 0.7, yMax: 1.1, xStep: 1000, yStep: 0.1, xFmt: (v) => v / 1000 + 'k', yFmt: (v) => v.toFixed(1),
+                    series: [{ pts: ser('lamT', (v) => v), color: t.dim, width: 2 }, { pts: ser('lam', (v) => v), color: t.accent, width: 3 }], empty: '' });
+                // earlier pulls
+                const y0 = P.y + P.h - 24 - Math.min(3, Math.max(0, pulls.length - 1)) * 30;
+                pulls.slice(1, 4).forEach((q, i) => {
+                    const d = new Date(q.at), p2 = (n) => String(n).padStart(2, '0');
+                    cv.text(p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '  ' + (LEVEL[q.level] || q.level) + '  '
+                        + (isNum(q.e) ? 'E' + q.e : '') + (q.reasons[0] ? '  ' + q.reasons[0].text : ''), 812, y0 + i * 30, 19, col(q.level), { literal: true });
+                });
+            }
+
+            /* ---------- Stations (Station Truth, stations.js) ---------- */
+            function drawStations(cv, t) {
+                const bottom = G.pageBottom(cv), isDemo = demo(), D = isDemo ? demoStations() : null;
+                const log_ = isDemo ? D.log : stations, f = log_.pending(), u = unit();
+                const at = (ms) => { const d = new Date(ms), p2 = (n) => String(n).padStart(2, '0'); return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+                const P = G.panel(cv, t, 24, G.TOP, 744, bottom - G.TOP - 8, 'Last fill-up');
+                if (!f) {
+                    ['After a fill-up of ' + vol(ST.MIN_ADD) + ' ' + u.name + ' or more of one fuel, the app works out how much', 'ethanol that fuel really had: from the E% before and after and the litres',
+                        'the car saw going in. Open Flex Fuel before you fill up (for the reading before),', 'pick the station here after, then drive a few minutes with it open.', '',
+                        'No fill-up seen yet' + (learner.state().lastL === null ? ' (the car hasn\'t sent its fuel level).' : '.')]
+                        .forEach((l, i) => cv.text(l, 48, G.TOP + 80 + i * 32, 20, i === 5 ? t.text : t.dim, { literal: true }));
+                } else {
+                    const set = (o) => () => { if (!isDemo) stations.set(f.id, o); return render(); };
+                    cv.text(at(f.at) + '   ' + vol(f.from) + ' to ' + vol(f.to) + ' ' + u.name + '  (+' + vol(f.to - f.from) + ' ' + u.name + ')', 48, G.TOP + 76, 22, t.text, { font: 'bold', literal: true });
+                    cv.text(f.before ? 'Before: E' + Math.round(f.before.e) + ' (' + at(f.before.at) + ')' : 'No E% reading from before this fill-up', 48, G.TOP + 108, 19, f.before ? t.dim : t.warn, { literal: true });
+                    cv.text(f.auto ? 'GPS: a station you used before, picked by itself' : f.pos ? 'GPS: a new place, pick the brand once' : 'No GPS fix at this fill-up: pick the station',
+                        400, G.TOP + 108, 19, f.auto ? t.ok || t.text : t.dim, { literal: true });
+                    // the station: brand and number, and what went in
+                    const bi = Math.max(0, ST.BRANDS.indexOf(f.brand || ''));
+                    cv.text('STATION', 48, G.TOP + 160, 16, t.dim, { font: 'bold', spacing: 1.5 });
+                    G.button(cv, t, 48, G.TOP + 172, 56, 48, '<', set({ brand: ST.BRANDS[(bi + ST.BRANDS.length - 1) % ST.BRANDS.length] }), { key: 'st-brand-prev' });
+                    cv.text(f.brand || 'pick one', 192, G.TOP + 205, 26, f.brand ? t.text : t.warn, { font: 'bold', align: 'center', literal: true });
+                    G.button(cv, t, 280, G.TOP + 172, 56, 48, '>', set({ brand: f.brand ? ST.BRANDS[(bi + 1) % ST.BRANDS.length] : ST.BRANDS[0] }), { key: 'st-brand-next' });
+                    G.button(cv, t, 372, G.TOP + 172, 48, 48, '-', set({ n: f.n - 1 }), { key: 'st-n-minus' });
+                    cv.text('no. ' + f.n, 470, G.TOP + 205, 24, t.text, { align: 'center' });
+                    G.button(cv, t, 520, G.TOP + 172, 48, 48, '+', set({ n: f.n + 1 }), { key: 'st-n-plus' });
+                    cv.text('FUEL', 48, G.TOP + 252, 16, t.dim, { font: 'bold', spacing: 1.5 });
+                    [['e85', 'E85'], ['pump', pumpName()], ['mixed', 'Both']].forEach((k, i) => {
+                        G.button(cv, t, 48 + i * 196, G.TOP + 264, 184, 48, k[1], set({ kind: k[0] }), { key: 'st-kind-' + k[0], primary: f.kind === k[0] });
+                    });
+                    // the result
+                    const y = G.TOP + 360;
+                    if (f.state === 'done') {
+                        cv.text('E' + Math.round(f.e), 48, y + 30, 84, t.accent, { font: 'bold' });
+                        cv.text('± ' + Math.max(1, Math.round(f.err)) + ' %  ·  the ' + (f.kind === 'e85' ? 'E85' : pumpName()) + ' you added', 260, y + 4, 22, t.dim, { literal: true });
+                        cv.text('(after: E' + Math.round(f.after.e) + ', ' + at(f.after.at) + ')', 260, y + 34, 18, t.dim, { literal: true });
+                    } else if (f.state === 'waiting') {
+                        const left = Math.max(0, Math.ceil((ST.DRIVE_MS - f.driven) / 60000));
+                        cv.text('Measuring', 48, y + 10, 40, t.text, { font: 'bold' });
+                        cv.text(left > 0 ? 'drive about ' + left + ' min more for the new fuel to reach the sensor,' : 'waiting for the readings to settle,', 48, y + 46, 20, t.dim, { literal: true });
+                        cv.text('with Flex Fuel open (that is when it reads E%)', 48, y + 74, 20, t.dim, { literal: true });
+                    } else cv.text(f.why || STATE[f.state] || '', 48, y + 20, 21, t.warn, { literal: true });
+                    if (!f.brand && f.state !== 'nobefore') cv.text('Pick the station: the fill-up is kept under it.', 48, P.y + P.h - 22, 18, t.warn);
+                }
+                // every station
+                const Q = G.panel(cv, t, 784, G.TOP, 792, bottom - G.TOP - 8, 'Your stations');
+                const here = isDemo ? D.here : position.fix(60000);
+                const list = log_.stations(isDemo ? D.pulls : guard.history, here);
+                if (!list.length) { cv.text('The stations you pick after fill-ups show here, with what they really sell.', 808, G.TOP + 90, 20, t.dim); return; }
+                ['STATION', 'REALLY', 'FILLS', 'TIMING'].forEach((h, i) => cv.text(h, [808, 1060, 1230, 1330][i], G.TOP + 76, 15, t.dim, { font: 'bold', spacing: 1.5 }));
+                const rows = Math.max(1, Math.floor((Q.y + Q.h - G.TOP - 110) / 62));
+                list.slice(0, rows).forEach((s, i) => {
+                    const y = G.TOP + 118 + i * 62;
+                    cv.text(s.name, 808, y, 24, t.text, { font: 'bold', literal: true });
+                    const away = isNum(s.m) ? (s.m <= ST.NEAR_M ? '  ·  here' : s.m < 1000 ? '  ·  ' + s.m + ' m' : '  ·  ' + (s.m / 1000).toFixed(s.m < 10000 ? 1 : 0) + ' km') : '';
+                    cv.text((s.kind === 'e85' ? 'E85' : s.kind === 'pump' ? pumpName() : 'both') + away, 808, y + 26, 17, isNum(s.m) && s.m <= ST.NEAR_M ? t.accent : t.dim, { literal: true });
+                    cv.text(isNum(s.e) ? 'E' + Math.round(s.e) : '--', 1060, y, 28, isNum(s.e) && s.kind === 'e85' && s.e < 70 ? t.warn : t.text, { font: 'bold' });
+                    if (isNum(s.e)) cv.text('±' + Math.max(1, Math.round(s.err)) + (s.measured > 1 ? '  (E' + Math.round(s.lo) + '-' + Math.round(s.hi) + ')' : ''), 1060, y + 26, 16, t.dim, { literal: true });
+                    cv.text(s.measured + ' / ' + s.fills, 1230, y, 22, t.text);
+                    cv.text('measured', 1230, y + 26, 16, t.dim);
+                    if (s.timing) {
+                        const d = s.timing.d;
+                        cv.text((d >= 0 ? '+' : '-') + Math.abs(d).toFixed(1) + '°', 1330, y, 24, d <= -1 ? t.warn : t.text, { font: 'bold', literal: true });
+                        cv.text(s.timing.pulls + ' pulls · knock ' + s.timing.knock.toFixed(1) + '°', 1330, y + 26, 16, t.dim, { literal: true });
+                    } else cv.text('--', 1330, y, 24, t.dim);
+                    // E85 measured: the Fill-up page can plan with it
+                    if (s.kind === 'e85' && isNum(s.e)) {
+                        const v = Math.max(50, Math.min(90, Math.round(s.e)));
+                        G.button(cv, t, 1468, y - 26, 92, 44, num('e85Share', 85) === v ? 'In use' : 'Use', () => { settings.set('e85Share', v); return render(); },
+                            { key: 'st-use-' + s.key, primary: num('e85Share', 85) === v });
+                    }
+                });
+                cv.text('Timing: the DME\'s ignition angle in Pull Guard\'s pulls on that fuel, against your other pulls at a similar E%.', 808, Q.y + Q.h - 20, 16, t.dim, { literal: true });
+            }
+
+            /* ---------- Ready (Send Check) ---------- */
+            function drawReady(cv, t) {
+                const bottom = G.pageBottom(cv), st = sendFeed().state();
+                const green = '#2fd27a', col = (lv) => (lv === 'wait' ? t.warn : lv === 'watch' ? t.warn : lv === 'ok' ? green : t.dim);
+                const P = G.panel(cv, t, 24, G.TOP, 744, bottom - G.TOP - 8, 'Ready for a hard pull?');
+                const word = st.level === 'ready' ? 'READY' : st.level === 'wait' ? 'WAIT' : 'NO DATA';
+                cv.text(word, 48, G.TOP + 190, 124, st.level === 'ready' ? green : st.level === 'wait' ? t.warn : t.dim, { font: 'bold' });
+                cv.text(st.head || (st.level === 'ready' ? 'every check passes' : ''), 52, G.TOP + 240, 28, st.level === 'ready' && !st.head ? t.dim : t.text, { literal: true });
+                cv.text('Engine protection for the track and the drag strip: it never asks for a pull,', 52, P.y + P.h - 52, 18, t.dim);
+                cv.text('only says whether the engine is ready. Checks read while this screen shows.', 52, P.y + P.h - 26, 18, t.dim);
+                // the checks and the lessons: when stopped (the word alone while driving)
+                const Q = G.panel(cv, t, 784, G.TOP, 792, bottom - G.TOP - 8, 'The checks');
+                if (parked.moving()) { cv.text('The checks and what your pulls taught show when the car stops', 808, G.TOP + 120, 22, t.dim); return; }
+                st.gates.forEach((g, i) => {
+                    const y = G.TOP + 80 + i * 34;
+                    cv.roundRect(808, y - 14, 14, 14, 7, col(g.level));
+                    cv.text(g.label, 836, y, 22, g.level === 'unknown' ? t.dim : t.text, { literal: true });
+                    cv.text(g.value, 1100, y, 22, col(g.level), { font: 'bold', literal: true });
+                    if (g.why && g.level !== 'ok') cv.text(g.why, 1240, y, 16, t.dim, { literal: true });
+                });
+                const L = SC.lessons(demo() ? demoLessonPulls() : guard.history), y0 = G.TOP + 80 + st.gates.length * 34 + 10;
+                cv.text('WHAT YOUR PULLS SAY', 808, y0, 15, t.dim, { font: 'bold', spacing: 1.5 });
+                if (!L.rows.length) {
+                    cv.text(L.n < SC.LESSON_MIN ? 'Learning: ' + L.n + ' of ' + SC.LESSON_MIN + ' pulls with the checks kept so far' : 'No pull yet made with a check failing', 808, y0 + 32, 19, t.dim, { literal: true });
+                    return;
+                }
+                const pct = (x) => (x.n ? Math.round(x.bad / x.n * 100) + ' %' : '--');
+                L.rows.slice(0, Math.max(1, Math.floor((Q.y + Q.h - y0 - 14) / 28))).forEach((r, i) => {
+                    cv.text(r.fail + ': ' + r.off.bad + ' of ' + r.off.n + ' pulls went WATCH or STOP (' + pct(r.off) + '); otherwise ' + pct(r.on),
+                        808, y0 + 30 + i * 28, 18, r.off.n && r.off.bad / r.off.n > (r.on.n ? r.on.bad / r.on.n : 0) + 0.25 ? t.warn : t.text, { literal: true });
+                });
+            }
+
+            return { ethanol: drawEthanol, fill: drawFill, history: drawHistory, source: drawSource, find: drawFind, ready: drawReady, pulls: drawPulls, stations: drawStations };
+        })();
+
+        /* ---------- the modern theme's pages ---------- */
         /** a number setting on a slider: the finger moves it, kept once lifted */
         const drags = {};
         const sval = (k, d) => (k in drags ? drags[k] : num(k, d));
@@ -844,7 +1326,7 @@ mgu.run({
         // the Find page's list, when it holds more than fit (drawFind sets the box)
         let findScroll = 0, findBox = { h: 0, total: 0 };
         if (ctx.onScroll) ctx.onScroll((dy) => {
-            if (page !== 'source' || sourceView !== 'find') return false;
+            if (!onFind()) return false;
             const max = Math.max(0, findBox.total - findBox.h), was = findScroll;
             findScroll = Math.max(0, Math.min(max, findScroll + dy));
             if (findScroll !== was) redraw();
@@ -853,15 +1335,16 @@ mgu.run({
         async function render() {
             const t = ctx.theme();
             const cv = G.page(ctx.canvas(W, H), t);
-            if (pages().indexOf(page) < 0) page = 'ethanol';
-            if (page === 'ethanol') drawEthanol(cv, t);
+            settle();
+            if (!modern()) classic[page](cv, t);
+            else if (page === 'ethanol') drawEthanol(cv, t);
             else if (page === 'fill') drawFill(cv, t);
             else if (page === 'history') drawHistory(cv, t);
             else if (page === 'pulls') drawPulls(cv, t);
             else if (page === 'stations') drawStations(cv, t);
             else if (sourceView === 'find') drawFind(cv, t);
             else drawSource(cv, t);
-            G.frame(cv, t, pages().map((k) => PAGES[k]), pages().indexOf(page), [demo() && { text: 'DEMO' }]);
+            G.frame(cv, t, pages().map((k) => names()[k]), pages().indexOf(page), [demo() && { text: 'DEMO' }]);
             await ui.image('MAIN_GFX', cv);
         }
         function redraw() { if (shown) render().catch((e) => log.error('render', e)); }
@@ -883,7 +1366,9 @@ mgu.run({
             else if (page === 'source') sourceView = next(['source', 'find'], sourceView);
             return render();
         });
-        if (ctx.hideButton) ['BTN_VIEW', 'BTN_PROBE'].forEach((b) => ctx.hideButton(b));
+        // (the classic theme has no views, and Check sources again in the bar)
+        if (ctx.hideButton) { ctx.hideButton('BTN_VIEW'); ctx.hideButton('BTN_PROBE', modern); }
+        if (ctx.showButton) ctx.showButton('BTN_VIEW', modern);
         ui.onClick('BTN_PROBE', () => { reader.reprobe(); link.wake(DME); if (timer) clearTimeout(timer); timer = setTimeout(tick, 0); });
         ctx.onTab((i) => { page = pages()[i] || page; return render(); });
         if (ctx.onLayout) ctx.onLayout(redraw);

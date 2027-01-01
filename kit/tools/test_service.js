@@ -77,7 +77,6 @@ async function start(hint, set) {
         tab: (i) => tab(i),
         show: async (on) => { visible = on; vis.forEach((f) => f('MAIN', on)); await new Promise((r) => setTimeout(r, 0)); },
         subs,
-        select: () => clicks.BTN_SELECT(),
         details: async () => { clicks.BTN_DETAILS(); await new Promise((r) => setTimeout(r, 0)); await frame(); return texts; },
         logs,
     };
@@ -99,18 +98,17 @@ const hasQ = (texts) => texts.some((x) => {
     let t = await s.render();
     assert(!hasQ(t), 'nothing drawn as "?": ' + t.join(' | '));
     for (const want of ['Engine oil', 'Brake fluid', 'Exhaust emissions test', 'Service item 64']) assert(has(t, want), want + ' in ' + t.join(' | '));
-    for (const want of ['September 2027', 'November 2026', 'May 2028', 'March 2027']) assert(t.includes(want), want);
+    for (const want of ['09/2027', '11/2026', '05/2028', '03/2027']) assert(t.includes(want), want);
     assert(t.filter((x) => x === 'Engine oil').length >= 2, 'the summary names the item too (it came before the list)');
     assert(s.logs.some((l) => /shown by id: 1 \\uc5d4\\uc9c4/.test(l)), 'the log keeps what the car sent');
-    s.select(); s.select();                                    // (the most urgent first: brake fluid, then the oil by its date)
     t = await s.details();
     const line = t.find((x) => x.indexOf('Engine oil:') === 0) || '';
     assert(/12,300 km\s+09\/2027$/.test(line) && !/\?/.test(line), 'details: no Hangul hint, the numbers stay: ' + line);
 
     // a car that sends the lost characters as "?" already, and an empty slot
     s = await start({ cBSServiceHint: { cBSServiceHint: '???? ??', cBSServiceWay: '', cBSServiceDate: '09/2027' } });
-    s.feed('cbsDataServiceList', [item(1, '?? ??', '12.300 km', 'September 2027'), item(0x64, '?? ??', '9,800 km', '11/2027'), item(0, '')]);
-    s.feed('cbsDataSBA', summary('?? ??', '12.300 km', 'September 2027'));
+    s.feed('cbsDataServiceList', [item(1, '?? ??', '12,300 km', '09/2027'), item(0x64, '?? ??', '9,800 km', '11/2027'), item(0, '')]);
+    s.feed('cbsDataSBA', summary('?? ??', '12,300 km', '09/2027'));
     t = await s.render();
     assert(!hasQ(t), 'no "??": ' + t.join(' | '));
     assert(has(t, 'Engine oil') && has(t, 'Vehicle check') && !has(t, 'Service item 0'), 'names by id, empty slot left out');
@@ -119,10 +117,10 @@ const hasQ = (texts) => texts.some((x) => {
 
     // texts the fonts can draw are shown as the car sends them (English, German with its umlauts spelt out)
     s = await start({ cBSServiceHint: { cBSServiceHint: 'Change engine oil', cBSServiceWay: '12,300 km', cBSServiceDate: '09/2027' } });
-    s.feed('cbsDataServiceList', [item(1, 'Motoröl', '12.300 km', 'September 2027'), item(4, 'Microfilter', '', '03/2027'), item(7, 'Spark plugs', '40,000 km')]);
-    s.feed('cbsDataSBA', summary('Motoröl', '12.300 km', 'September 2027'));
+    s.feed('cbsDataServiceList', [item(1, 'Motoröl', '12.300 km', '09.2027'), item(4, 'Microfilter', '', '03/2027'), item(7, 'Spark plugs', '40,000 km')]);
+    s.feed('cbsDataSBA', summary('Motoröl', '12.300 km', '09.2027'));
     t = await s.render();
-    for (const want of ['Motoroel', 'Microfilter', 'Spark plugs', '12.300 km', 'September 2027']) assert(has(t, want), want + ' in ' + t.join(' | '));
+    for (const want of ['Motoroel', 'Microfilter', 'Spark plugs', '12.300 km', '09.2027']) assert(has(t, want), want + ' in ' + t.join(' | '));
     assert(!has(t, 'Engine oil') && !has(t, 'Service item'), 'no English name where the car\'s own can be drawn');
     t = await s.details();
     assert(t.some((x) => x.indexOf('Change engine oil') >= 0), 'details: the car\'s hint');
@@ -134,7 +132,7 @@ const hasQ = (texts) => texts.some((x) => {
     uds = (target, sid, data) => (sid === 0x22 && data[0] === 0x10 && data[1] === 0x01 && answers[target]
         ? [0x62, 0x10, 0x01].concat(answers[target]) : [0x7F, sid, 0x31]);
     s = await start(null, { diagPage: true });
-    s.feed('cbsDataServiceList', [item(1, 'Engine oil', '12.300 km', 'September 2027'), item(3, 'Brake fluid', '', '11/2026', 'YELLOW')]);
+    s.feed('cbsDataServiceList', [item(1, 'Engine oil', '12,300 km', '09/2027'), item(3, 'Brake fluid', '', '11/2026', 'YELLOW')]);
     await s.render();
     // (the read-only link paces its requests, 25 ms apart: the scan takes a moment)
     await new Promise((r) => setTimeout(r, 500));
@@ -142,6 +140,7 @@ const hasQ = (texts) => texts.some((x) => {
     assert(has(t, 'Engine oil') && has(t, 'Brake fluid'), 'the HMI items stay: ' + t.join(' | '));
     // UDS-only records (unverified for the car) stay off the list since Service 1.4.21; still on Diagnostics
     assert(!has(t, 'Particulate filter (OPF/DPF) [UDS]') && !t.includes('UDS / UNVERIFIED'), 'a DME-only record is not listed: ' + t.join(' | '));
+    assert(t.some((x) => x.indexOf('UDS candidate: KOMBI, counter 3, availability 83') === 0), 'the chosen item\'s own record in a line: ' + t.join(' | '));
     s.tab(7);    // Diagnostics: after Service, Engine and the own pages (Intervals, Wheels, Battery, Garage, How it works)
     t = await s.render();
     for (const want of ['KOMBI [0x60] 22 1001: ok', '0x01 Engine oil', 'remaining=27510 km; due=06/2028; status=OK',

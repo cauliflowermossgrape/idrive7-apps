@@ -21,6 +21,7 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const { modern } = require('./kit/design');
 const K = require('./kit/look');
 const { qrLogSheet } = require('./kit/qrlog');
 const Car = require('./kit/car');
@@ -174,11 +175,158 @@ mgu.run({
         }, () => { pull = null; recent.length = 0; live = { power: null, state: 'idle' }; });
 
         /* ---------- drawing ---------- */
-        const PAGES = { dyno: 'Dyno', runs: 'Saved runs' };
-        const pages = () => Object.keys(PAGES);
+        const PAGES = ['dyno', 'runs'];
+        const pageNames = () => [modern() ? 'Dyno' : 'Virtual dyno', 'Saved runs'];
         let page = 'dyno', top = 0;      // top: the first saved run on the list
         const more = () => settings.get('runDetails') === true;
         const nice = (x, step) => Math.max(step, Math.ceil(x / step) * step);
+        /* ---------- the classic theme's pages (design.js) ---------- */
+        const classic = (() => {
+            let sel = 0, rows = 8;      // the saved run picked; rows: the saved runs the list shows
+
+            function plot(cv, t, x, y, w, h, runs) {
+                const rMin = 1000, rMax = engine.value('maxRpm', { diesel: 6000, petrol: 8000 });
+                const all = runs.filter(Boolean).reduce((a, r) => a.concat(r.curve), []);
+                const pMax = nice(Math.max(150, ...all.map((c) => pw(c.p) * 1.12)), 50);
+                const tMax = nice(Math.max(tUnit()[3], ...all.map((c) => Math.max(tq(c.t), tq(c.ecu) || 0) * 1.12)), tUnit()[4]);
+                const X = (r) => x + (G.clamp(r, rMin, rMax) - rMin) / (rMax - rMin) * w;
+                const YP = (v) => y + h - (v / pMax) * h, YT = (v) => y + h - (v / tMax) * h;
+                for (let i = 0; i <= 5; i++) {
+                    const yy = y + (i / 5) * h;
+                    cv.fillRect(x, yy, w, 1, withAlpha(t.tick, 0.3));
+                    cv.text(String(Math.round(pMax * (1 - i / 5))), x - 10, yy + 7, 20, t.accent, { align: 'right' });
+                    cv.text(String(Math.round(tMax * (1 - i / 5))), x + w + 10, yy + 7, 20, t.accent2);
+                }
+                for (let r = 1000; r <= rMax; r += 1000) {
+                    cv.fillRect(X(r), y, 1, h, withAlpha(t.tick, 0.2));
+                    cv.text(String(r / 1000), X(r), y + h + 26, 20, t.dim, { align: 'center' });
+                }
+                cv.text(pU(), x - 10, y - 14, 22, t.accent, { align: 'right', font: 'bold', spacing: 0.3 });
+                cv.text(tU(), x + w + 10, y - 14, 22, t.accent2, { font: 'bold', spacing: 0.3 });
+                cv.text('x1000 RPM', x + w / 2, y + h + 52, 20, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+                const line = (run, key, Y, conv, col, width) => {
+                    const pts = run.curve.filter((c) => G.isNum(c[key])).map((c) => [X(c.rpm), Y(conv(c[key]))]);
+                    if (pts.length > 1) cv.polyline(pts, width, col);
+                    return pts;
+                };
+                const [cur, base] = runs;
+                if (base && base !== cur) {
+                    line(base, 'p', YP, pw, withAlpha(t.dim, 0.7), 2.5);
+                    line(base, 't', YT, tq, withAlpha(t.dim, 0.5), 2);
+                }
+                if (cur) {
+                    const pp = line(cur, 'p', YP, pw, t.accent, 4);
+                    if (pp.length > 1) cv.fillUnder(pp, y + h, withAlpha(t.accent, 0.12));
+                    line(cur, 't', YT, tq, t.accent2, 3);
+                    if (settings.get('ecuTorque')) line(cur, 'ecu', YT, tq, withAlpha(t.text, 0.55), 2);
+                    const pk = [X(cur.peakPrpm), YP(pw(cur.peakP))], tk = [X(cur.peakTrpm), YT(tq(cur.peakT))];
+                    cv.circle(pk[0], pk[1], 8, t.text); cv.circle(pk[0], pk[1], 5, t.accent);
+                    cv.circle(tk[0], tk[1], 8, t.text); cv.circle(tk[0], tk[1], 5, t.accent2);
+                } else {
+                    cv.text('No pull yet', x + w / 2, y + h / 2 - 10, 32, t.dim, { align: 'center', font: 'bold' });
+                    cv.text('Full throttle in 3rd gear from ~2000 rpm to the limiter, on a flat road', x + w / 2, y + h / 2 + 26, 22, t.dim, { align: 'center' });
+                    cv.text('Hold a steady speed for 3 s first: that measures the road\'s slope', x + w / 2, y + h / 2 + 58, 22, t.dim, { align: 'center' });
+                }
+            }
+
+            /** A big number with its unit; dec: decimals (0 unless given), also for the change against the baseline. */
+            function bigStat(cv, t, x, y, label, val, unit, sub, col, delta, dec) {
+                dec = dec || 0;
+                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                const vs = G.fmt(val, dec);
+                const vw = cv.text(vs, x, y + 82, 96, G.isNum(val) ? col : t.dim, { font: 'num' });
+                cv.text(unit, x + vw + 10, y + 82, 26, t.dim);
+                if (sub) cv.text(sub, x, y + 114, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                if (G.isNum(delta) && Math.abs(delta) >= 0.5 / Math.pow(10, dec)) {
+                    const s = (delta > 0 ? '+' : '') + delta.toFixed(dec);
+                    cv.text(s, x + 330, y + 82, 32, delta > 0 ? GO : t.crit, { align: 'right', font: 'num' });
+                }
+            }
+
+            function drawMain(cv, t) {
+                const st = store();
+                const cur = cleared ? null : lastRun && st.runs.indexOf(lastRun) >= 0 ? lastRun : st.runs[0];
+                const base = st.baseline;
+                // ex: how much lower the panels reach where the screen has room below the page (else 0); the plot takes all of it
+                const sh = G.panel(cv, t, 24, 44, 1120, 468, 'Dyno sheet'), ex = sh.y + sh.h - G.BOTTOM;
+                plot(cv, t, 104, 135, 960, 294 + G.toMargin(ex, 31), [cur, base]);     // (its axis labels G.MARGIN over the bottom)
+                if (base) {
+                    cv.fillRect(600, 74, 26, 4, withAlpha(t.dim, 0.7));
+                    cv.text('Baseline ' + Math.round(pw(base.peakP)) + ' ' + pU(), 634, 84, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                }
+                if (settings.get('ecuTorque') && cur && cur.curve.some((c) => G.isNum(c.ecu))) {
+                    cv.fillRect(880, 74, 26, 3, withAlpha(t.text, 0.55));
+                    cv.text('ECU torque', 914, 84, 22, t.dim, { font: 'bold', spacing: 0.3 });
+                }
+
+                G.panel(cv, t, 1168, 44, 408, 468, live.state === 'pull' ? 'Recording' : 'Peak');
+                // Reset: the power and torque shown go blank until the next pull (saved runs stay)
+                if (live.state !== 'pull') G.button(cv, t, 1576 - 20 - 120, 56, 120, 40, 'Reset', () => { cleared = true; lastRun = null; return render(); }, { key: 'reset', busy: !cur, confirm: true });
+                const now = Date.now();
+                if (live.state === 'pull') {
+                    cv.circle(1540, 84, 9, Math.floor(now / 300) % 2 ? t.crit : withAlpha(t.crit, 0.3));
+                    bigStat(cv, t, 1192, 131, 'Power now', pw(live.power), pU(), null, t.accent);
+                    const d = car.data();
+                    cv.text(G.fmt(d.rpm, 0) + ' rpm  ·  ' + G.fmt(d.gLong, 2) + ' g', 1192, 280, 26, t.text, { font: 'bold' });
+                    cv.text('keep it pinned...', 1192, 327, 22, t.dim);
+                } else {
+                    bigStat(cv, t, 1192, 131, 'Power', cur ? pw(cur.peakP) : null, pU(), cur ? '@ ' + cur.peakPrpm + ' RPM' + (cur.gear ? '  ·  gear ' + cur.gear : '') : null, t.accent,
+                        cur && base && cur !== base ? pw(cur.peakP) - pw(base.peakP) : null);
+                    bigStat(cv, t, 1192, 299 + Math.round(ex / 2), 'Torque', cur ? tq(cur.peakT) : null, tU(), cur ? '@ ' + cur.peakTrpm + ' RPM' : null, t.accent2,
+                        cur && base && cur !== base ? tq(cur.peakT) - tq(base.peakT) : null, tUnit()[2]);
+                    // a dyno sheet shows power at the wheels too: the same pull without the drivetrain loss
+                    // how it was measured: the correction to standard air, the road, what the engine unit's torque implies
+                    if (cur && cur.method === 2) {
+                        const how = [cur.corr ? cur.corr.toUpperCase() + ' x' + cur.cf.toFixed(3) : 'uncorrected',
+                            cur.accel === 'sensor' ? 'as before 1.7' : cur.slopeKnown ? 'slope ' + (cur.slope >= 0 ? '+' : '') + (cur.slope / 9.80665 * 100).toFixed(1) + '%' : 'flat (slope ?)',
+                            G.isNum(cur.ecuLoss) ? 'ECU: ' + Math.round(cur.ecuLoss) + '% loss' : null].filter(Boolean).join(' · ');
+                        cv.text(how, 1192, 458 + ex, 18, t.dim, { literal: true });
+                    }
+                    let msg = cur ? 'crank (' + cur.loss + ' % loss)  ·  wheels ' + Math.round(pw(cur.peakP * (1 - cur.loss / 100))) + ' ' + pU() : 'waiting for a pull';
+                    let col = t.dim;
+                    if (live.state === 'done' && now < live.until) { msg = 'New run recorded'; col = GO; }
+                    if (live.state === 'short' && now < live.until) { msg = 'pull too short'; col = t.warn; }
+                    cv.text(msg, 1192, 486 + ex, 22, col, { font: 'bold', spacing: 0.3 });
+                }
+            }
+
+            function drawRuns(cv, t) {
+                const st = store();
+                const sh = G.panel(cv, t, 24, 44, 1552, 468, 'Saved runs');
+                // another row where the panel reaches lower on screen and it fits whole
+                rows = 8 + Math.floor((sh.y + sh.h - G.BOTTOM) / 41);
+                if (sel >= rows) { sel = rows - 1; lastRun = st.runs[sel] || null; }     // (that row went: the room is gone)
+                const cols = [48, 320, 560, 800, 1050, 1430];
+                ['When', 'Peak power', 'Peak torque', 'Speed range', 'Setup', ''].forEach((h, i) => cv.text(h, cols[i], 127, 22, t.dim, { font: 'bold', spacing: 0.3 }));
+                cv.text('Gear', 1000, 127, 22, t.dim, { align: 'center', font: 'bold', spacing: 0.3 });
+                if (!st.runs.length) cv.text('No runs yet.', 48, 210, 26, t.dim);
+                st.runs.slice(0, rows).forEach((r, i) => {
+                    const y = 174 + i * 41, d = new Date(r.at), p = (n) => String(n).padStart(2, '0');
+                    const isBase = st.baseline && st.baseline.at === r.at, isSel = i === sel;
+                    if (isSel) cv.roundRect(36, y - 28, 1528, 38, 6, withAlpha(t.accent, 0.18));
+                    // a run tapped (or pressed with the controller) is the one the dyno sheet shows
+                    if (cv.own) cv.target(36, y - 28, 1528, 38, () => { sel = i; lastRun = r; cleared = false; return render(); }, 'run' + i, 6);
+                    cv.text(p(d.getDate()) + '.' + p(d.getMonth() + 1) + '. ' + p(d.getHours()) + ':' + p(d.getMinutes()), cols[0], y, 24, t.text);
+                    cv.text(Math.round(pw(r.peakP)) + ' ' + pU() + ' @ ' + r.peakPrpm, cols[1], y, 24, t.accent, { font: 'bold' });
+                    cv.text(G.fmt(tq(r.peakT), tUnit()[2]) + ' ' + tU() + ' @ ' + r.peakTrpm, cols[2], y, 24, t.accent2, { font: 'bold' });
+                    cv.text(Math.round(r.v0) + '-' + Math.round(r.v1) + ' km/h', cols[3], y, 24, t.text);
+                    cv.text(r.gear ? String(r.gear) : '-', 1000, y, 24, r.gear ? t.text : t.dim, { align: 'center' });
+                    cv.text(r.weight + ' kg · ' + r.loss + '%  ·  wheels ' + Math.round(pw(r.peakP * (1 - r.loss / 100))) + ' ' + pU()
+                        + (r.method === 2 && r.calc === 'full' ? '  ·  1.7 model' : '') + (r.method === 2 && r.corr ? '  ·  ' + r.corr.toUpperCase() : ''), cols[4], y, 22, t.dim);
+                    if (isBase) cv.text('Baseline', cols[5], y, 22, t.text, { font: 'bold', spacing: 0.3 });
+                });
+            }
+
+            /** The bar's button: the next saved run, or the run shown as the baseline (again: none). */
+            function action() {
+                const st = store();
+                if (page === 'runs') { if (st.runs.length) sel = (sel + 1) % Math.min(rows, st.runs.length); lastRun = st.runs[sel] || null; return render(); }
+                return pinRun(lastRun && st.runs.indexOf(lastRun) >= 0 ? lastRun : st.runs[0]);
+            }
+            return { drawMain, drawRuns, action, first() { sel = 0; } };
+        })();
+
+        /* ---------- the modern theme's pages ---------- */
         const shownRun = () => { const st = store(); return cleared ? null : lastRun && st.runs.indexOf(lastRun) >= 0 ? lastRun : st.runs[0] || null; };
         const isBase = (r) => { const b = store().baseline; return !!(r && b && b.at === r.at); };
         const powerMax = () => nice(Math.max(settings.get('powerUnit') === 'kw' ? 300 : 400, ...store().runs.slice(0, 5).map((r) => pw(r.peakP) * 1.08)), 100);
@@ -202,9 +350,13 @@ mgu.run({
             dot(cur.peakTrpm, tk(cur.peakT), tc); dot(cur.peakPrpm, pw(cur.peakP), pc);
         }
 
-        /** What is what on the chart: a short line in its colour, then its name. */
+        /** What is what on the chart: a short line in its colour, its name, and a note in its own colour where it fits. */
         function legend(cv, t, x, y, list) {
-            list.forEach(([name, c]) => { cv.roundRect(x, y - 9, 26, 5, 2, c); x += 36 + K.text(cv, name, x + 36, y, 21, t.dim) + 30; });
+            list.forEach(([name, c, note, nc]) => {
+                cv.roundRect(x, y - 9, 26, 5, 2, c); x += 36 + K.text(cv, name, x + 36, y, 21, t.dim);
+                if (note && x + 12 + cv.textWidth(note, 21, { font: 'bold' }) <= 1556) x += 12 + cv.text(note, x + 12, y, 21, nc, { font: 'bold' });
+                x += 30;
+            });
         }
 
         function drawMain(cv, t) {
@@ -247,7 +399,7 @@ mgu.run({
             }
             const k = tqScale() > 1 ? ' x10' : '', full = more() && cur && !rec;
             legend(cv, t, 524, 140, [[K.fill('Power ({n})', { n: pU() }), G.hue(t)], [K.fill('Torque ({n})', { n: tU() + k }), TORQUE]]
-                .concat(settings.get('ecuTorque') ? [['ECU torque', t.warn]] : [], cmp ? [['Baseline', withAlpha('#ffffff', 0.38)]] : []));
+                .concat(settings.get('ecuTorque') ? [['ECU torque', t.warn]] : [], cmp ? [[K.fill('Baseline', {}) + ' ' + Math.round(pw(cmp.peakP)) + ' ' + pU(), withAlpha('#ffffff', 0.38), cur ? delta(dP, pU(), 0) : null, dP >= 0 ? GO : t.crit]] : []));
             drawCurves(cv, t, 500, 156, 1076, 356 + ex - (full ? 34 : 0), cur, cmp);
             // how it was measured: power at the wheels, the correction to standard air, the road, the engine unit's torque
             if (full) {
@@ -287,24 +439,26 @@ mgu.run({
             });
         }
 
-        /** The run shown becomes the one the others are compared with; pressed on it, none is. */
-        function pin() {
-            const st = store(), r = shownRun();
+        /** r becomes the run the others are compared with; if it is that already, none is. */
+        function pinRun(r) {
+            const st = store();
             if (!r) return null;
             st.baseline = isBase(r) ? null : r;
             if (st === saved) save();
             log.info(st.baseline ? 'baseline pinned' : 'baseline cleared');
             return render();
         }
+        const pin = () => pinRun(shownRun());
 
         function header(cv, t) {
-            G.frame(cv, t, pages().map((k) => PAGES[k]), pages().indexOf(page), [car.data().demo && { text: 'DEMO' }]);
+            G.frame(cv, t, pageNames(), PAGES.indexOf(page), [car.data().demo && { text: 'DEMO' }]);
         }
 
         async function render() {
             const t = ctx.theme();
             const cv = G.page(ctx.canvas(W, H), t);
-            (page === 'dyno' ? drawMain : drawRuns)(cv, t);
+            const P = modern() ? { drawMain, drawRuns } : classic;
+            (page === 'dyno' ? P.drawMain : P.drawRuns)(cv, t);
             header(cv, t);
             await ui.image('MAIN_GFX', cv);
         }
@@ -312,13 +466,14 @@ mgu.run({
         /* ---------- buttons ---------- */
         let rows = 5;               // the saved runs the list shows
         const labels = () => ui.text('BTN_ACTION', page === 'runs' ? 'Next run' : 'Baseline');
-        const go = (i) => { page = pages()[i]; top = 0; labels(); return render(); };
+        const go = (i) => { page = PAGES[i]; top = 0; classic.first(); labels(); return render(); };
         ui.onClick('BTN_PAGE', () => go(page === 'dyno' ? 1 : 0));
         ui.onClick('BTN_PREV', () => go(page === 'dyno' ? 1 : 0));
-        ctx.onTab((i) => pages()[i] !== page && go(i));
+        ctx.onTab((i) => PAGES[i] !== page && go(i));
         // the bar's Baseline / Next run: where the HMI draws the bar (the page has both itself)
         ctx.hideButton('BTN_ACTION');
         ui.onClick('BTN_ACTION', () => {
+            if (!modern()) return classic.action();
             const st = store();
             if (page === 'dyno') return pin();
             if (st.runs.length) { lastRun = st.runs[(st.runs.indexOf(shownRun()) + 1) % st.runs.length]; cleared = false; }

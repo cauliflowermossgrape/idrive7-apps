@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Engine Config - native live tweaks for the BMW MGU (iDrive 7), one tab each (drawn by ui.js, look.js):
+ * Engine Config - native live tweaks for the BMW MGU (iDrive 7), one tab each (drawn by ui.js and look.js, in the classic theme by ui_classic.js):
  *   Exhaust Flap - BMW's own 0x60FD on the DME, or MHD's flap setting with MHD picked (controller.js + adapters), always there;
  *   Engine Map / Burbles / Max Cooling / Active Sound / Valet - the tune picked in Settings
  *   ("Tuning software": Off, BM3, MHD, MG Flasher) gets its own tabs (tune.js). Off sends nothing;
@@ -28,7 +28,8 @@
 const mgu = require('./kit/mgu');
 const G = require('./kit/gauges');
 const { Canvas } = require('./kit/canvas');
-const UI = require('./ui');
+const MODERN = require('./ui'), CLASSIC = require('./ui_classic');      // (design.js: the theme picked)
+const { modern } = require('./kit/design');
 const { Controller, REFRESH_KEYS } = require('./controller');
 const { TuneControl } = require('./tune');
 const { XDriveControl } = require('./xdrive');
@@ -57,6 +58,11 @@ const RPM_STALE_MS = 5000;          // the Close rpm guard: an engine speed olde
 /** The tabs this car gets: the picked tune's pages, Exhaust Flap always, xDrive when switched on, xDrive live with it or
  * on a car that showed it has xDrive, Data Log always. */
 function pagesFor(f, xdrive, live) {
+    // (the classic theme's order: the flap first)
+    if (!modern()) {
+        return ['Exhaust Flap'].concat(f.map ? ['Engine Map'] : [], f.cooling ? ['Max Cooling'] : [], f.burbles ? ['Burbles'] : [], f.asd ? ['Active Sound'] : [],
+            f.valet ? ['Valet'] : [], xdrive ? ['xDrive'] : [], xdrive || live ? ['xDrive live'] : [], ['Data Log']);
+    }
     return [].concat(f.map ? ['Engine Map'] : [], f.burbles ? ['Burbles'] : [], f.cooling ? ['Max Cooling'] : [], ['Exhaust Flap'],
         f.asd ? ['Active Sound'] : [], f.valet ? ['Valet'] : [], xdrive ? ['xDrive'] : [], xdrive || live ? ['xDrive live'] : [], ['Data Log']);
 }
@@ -270,10 +276,10 @@ async function runEngineConfig(ctx) {
                 v.xdrive.wheel = hold.view();
                 if (v.page === 'xDrive live') v.xlive = xlive.view();
             }
-            const m = motion.step(v, now, open, settings.get('carAnim') !== false);
-            v.fx = m.fx; v.angle = m.fx.angle; soon = m.soon || !!v.names || !!(v.log && v.log.rec);
+            const m = motion.step(v, now, open, !modern() || settings.get('carAnim') !== false);
+            v.fx = m.fx; v.angle = m.fx.angle; soon = m.soon || !!v.names || !!(v.log && v.log.rec) || (!modern() && v.page === 'Exhaust Flap');     // (the classic page's smoke)
             const t = ctx.theme();
-            const cv = ctx.canvas(UI.W, UI.H) || new Canvas(UI.W, UI.H);
+            const UI = modern() ? MODERN : CLASSIC, cv = ctx.canvas(UI.W, UI.H) || new Canvas(UI.W, UI.H);
             UI.draw(cv, G, t, v, acts);
             await ui.image('MAIN_GFX', cv);
             return soon ? 0 : LIVE_PAGES.indexOf(v.page) >= 0 ? LIVE_MS : STILL_MS;

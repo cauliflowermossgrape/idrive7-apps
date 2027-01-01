@@ -1,7 +1,7 @@
 'use strict';
 // Fault Scanner: nothing on the car's buses while nobody is on its page. The diagnostic link opens when the page is
-// first shown; Check Control, the report's values and Plausibility are read, and
-// their watches and checks run, only while the page shows; and a scan left half way
+// first shown, the Check Control watches (CheckControlMaster, the cluster's KombiInterface_2) and the Plausibility
+// tab's watches and checks (with its setting at the default, on) run only while it shows, and a scan left half way
 // skips what comes after the request under way. No SDK or car needed; Node 8 too:
 //   node kit/tools/test_dtc_idle.js
 const fs = require('fs');
@@ -45,7 +45,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 5));
     const timers = new Set(), setI = global.setInterval, clearI = global.clearInterval;
     global.setInterval = function () { const h = setI.apply(this, arguments); timers.add(h); return h; };
     global.clearInterval = function (h) { timers.delete(h); return clearI.apply(this, arguments); };
-    const vis = [], clicks = {}, onChange = [];
+    const vis = [], clicks = {};
     let visible = false;
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const def = {}; spec.settings.forEach((s) => { if (s.key) def[s.key] = s.default; });
@@ -53,7 +53,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 5));
     const noop = () => {};
     const ctx = {
         log: { info: noop, warn: noop, error: noop }, dataDir: dir,
-        settings: { get: (k) => def[k], onChange: (f) => onChange.push(f) },
+        settings: { get: (k) => def[k], onChange: noop },
         signals: {
             watch: async (iface) => { counts.set(iface, (counts.get(iface) || 0) + 1); watched.push(iface); return { shutdown: async () => { counts.set(iface, counts.get(iface) - 1); } }; },
         },
@@ -82,7 +82,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 5));
     ok(watching.size === 0 && watching.total() === 0, 'page left: the watches shut down (the cluster\'s interface and Plausibility\'s too)');
     ok(timers.size === 0, 'page left: the Plausibility timer stopped');
     await show(true); await show(false); await show(true);
-    ok(watching.size === 6 && watching.total() === 6 && timers.size === 1 && diags === 1, 'shown again: watched again (Check Control, the cluster, CDS and the other three for Plausibility), one timer, the link opened once (' + watching.size + ', ' + watching.total() + ', ' + timers.size + ', ' + diags + ')');
+    ok(watching.size === 6 && watching.total() === 7 && timers.size === 1 && diags === 1, 'shown again: watched again (Check Control, the cluster, CDS for the health report and Plausibility, its other three), one timer, the link opened once (' + watching.size + ', ' + watching.total() + ', ' + timers.size + ', ' + diags + ')');
 
     // a scan, the page left during the fault memory read: no info memory, no identifying
     sent.length = 0; fnHold = [];

@@ -134,4 +134,4 @@ function values(cv, G, o, act, run) {
     });
 }
 
-module.exports = { draw };
+module.exports = { draw, clock, when, qrLayer };

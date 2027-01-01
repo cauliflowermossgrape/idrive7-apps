@@ -432,7 +432,7 @@ async function main() {
     // (the app's drawing uses the kit as the built app has it: ./kit = kit/runtime)
     const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'live-data-app-'));
     fs.symlinkSync(kit, path.join(stage, 'kit'), 'dir');
-    ['picker.js', 'screens.js', 'units.js'].forEach((f) => fs.copyFileSync(path.join(ROOT, 'apps', 'live_data', f), path.join(stage, f)));
+    ['picker_classic.js', 'screens.js', 'units.js'].forEach((f) => fs.copyFileSync(path.join(ROOT, 'apps', 'live_data', f), path.join(stage, f)));
     process.on('exit', () => fs.rmSync(stage, { recursive: true, force: true }));
     const SCR = require(path.join(stage, 'screens'));
     const lids = SCR.LAYOUTS.map((l) => l.id);
@@ -589,7 +589,7 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(!aspec.settings.some((x) => /UAH/.test(String(x.default))), 'no local currency as a default');
 
     /* ---------- the value picker (picker.js) ---------- */
-    const PICK = require(path.join(stage, 'picker'));
+    const PICK = require(path.join(stage, 'picker_classic'));
     const picked = [];
     let lay = 'dial2', removed = 0;
     const groups = () => [
@@ -597,33 +597,27 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
             { key: 'sig:oil', fav: { sig: 'oil', name: 'Engine oil' }, name: 'Engine oil', text: () => ({ text: '90 °C' }) }] },
         { name: 'Engine unit: Oil', items: [{ key: '18:useful:Oil pressure', fav: { addr: 18, useful: 'Oil pressure' }, name: 'Oil pressure', text: () => ({ text: '...', dim: true }) }] },
     ];
-    const pick = (cur) => PICK.valueSheet({ title: 'Gauge 1', groups, current: cur, choose: (c) => picked.push(c) });
+    const pick = (cur, opts) => PICK.valueSheet(Object.assign({ title: 'Gauge 1', groups, current: cur, choose: (c) => picked.push(c),
+        layouts: SCR.LAYOUTS, layout: lay, setLayout: (id) => { lay = id; }, remove: () => { removed++; } }, opts || {}));
     let ps = pick('sig:oil');
-    assert.ok(ps.group === 0 && ps.sub === 1 && ps.listed().length === 2, 'opens on the value the gauge has, its group\'s values listed (to be read)');
-    ps.move(-1); assert.strictEqual(ps.sub, 1, 'the first click of the knob shows where it is');
+    assert.strictEqual(ps.focus, 1, 'opens on the group the gauge has');
+    assert.strictEqual(ps.press(), null, 'press: the group opens');
+    assert.ok(ps.open && ps.sub === 1 && ps.listed().length === 2, 'on the value the gauge has, the values listed (to be read)');
     ps.move(-1);
     assert.strictEqual(ps.press(), 'close', 'press: taken');
     assert.deepStrictEqual(picked.pop(), ['sig:rpm', { sig: 'rpm', name: 'Engine speed' }], 'the key and what is kept with it');
-    ps = pick(null); ps.move(1); ps.move(1);
-    assert.ok(ps.press() === 'close' && picked.pop()[0] === 'sig:oil', 'an empty gauge: the first group\'s values, a few turns and a press');
-    ps = pick('sig:rpm'); ps.move(1); ps.move(-1);
-    assert.ok(ps.press() === 'close' && picked.length === 0, 'above the values: Close');
-    ps.move(-1);
-    assert.ok(ps.press() === 'close' && picked.pop() === null, 'and Empty gauge');
-    ps = pick('sig:rpm'); ps.move(1);
-    assert.strictEqual(ps.back(), null, 'back: from the values to the groups');
+    ps = pick(null);
+    assert.ok(ps.focus === 0 && ps.press() === 'close' && picked.pop() === null, 'None: an empty gauge');
+    ps = pick('sig:rpm');
+    ps.press(); assert.strictEqual(ps.back(), null, 'back: from the values to the groups');
+    assert.ok(ps.open === null && ps.back() === 'close', 'back again: closed');
+    ps = pick('sig:rpm'); ps.move(2); ps.press();
     ps.move(1); ps.press();
-    assert.ok(ps.press() === 'close' && picked.pop()[0] === '18:useful:Oil pressure', 'the next group\'s first value');
-    ps = pick('sig:rpm'); ps.press(); ps.back(); assert.strictEqual(ps.back(), 'close', 'back again: closed');
-    const layoutSheet = (opts) => PICK.layoutSheet(Object.assign({ title: 'Screen layout', layouts: SCR.LAYOUTS, boxes: SCR.boxes, layout: lay, setLayout: (id) => { lay = id; }, remove: () => { removed++; } }, opts || {}));
-    let ls = layoutSheet();
-    ls.move(1);
-    assert.ok(ls.press() === 'close' && lay === SCR.LAYOUTS[1].id, 'the layout: chosen from its picture');
-    ls = layoutSheet({ layout: SCR.LAYOUTS[0].id }); ls.move(-2);
-    assert.ok(ls.press() === null && !removed, 'remove: once marks it');
-    assert.ok(ls.press() === 'close' && removed === 1, 'again: removed');
-    ls = layoutSheet({ remove: null }); ls.move(-9);
-    assert.strictEqual(ls.focus, -1, 'a new screen: no removal');
+    assert.strictEqual(lay, SCR.LAYOUTS[1].id, 'the layout: chosen from its list');
+    ps = pick('sig:rpm'); ps.move(3);
+    assert.ok(ps.press() === null && !removed, 'remove: once marks it');
+    assert.ok(ps.press() === 'close' && removed === 1, 'again: removed');
+    assert.strictEqual(pick('sig:rpm', { remove: null }).rows().length, 1 + 2 + 1, 'a new screen: no removal');
     const price = { p: 1.8 }, prs = PICK.priceSheet({ price: () => price.p, nudge: (d) => { price.p = Math.round((price.p + d) * 100) / 100; }, keep() {}, currency: () => 'EUR' });
     prs.move(2);
     assert.ok(Math.abs(price.p - 2.0) < 1e-9 && prs.press() === 'close', 'fuel price: the knob 0.10 a step, press keeps it');
@@ -658,15 +652,7 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     let ended = drive(TR.END_MS / 1000 + 2, { running: 'off', speed: 0 }).ended;
     assert.ok(ended && !tq.cur && Math.abs(ended.km - 61) < 0.1 && ended.src === 'signal+engine unit' && ended.odo0 === 1000 && ended.odo1 === 1061 && ended.tank0 === 40,
         'engine off 10 min: the trip is kept ' + JSON.stringify(ended));
-    assert.ok(Math.abs(TR.per100(ended) - 10) < 0.05 && ended.lIdle > 0.015 && TR.per100({ km: 0.5, l: 1 }) === null, 'l/100 km from 1 km, the minute standing not in it: ' + TR.per100(ended));
-    {
-        const st = new TR.Trips(null); let at = tnow;
-        const go = (secs, speed, lph) => { for (let k = 0; k < secs * 2; k++) st.feed(at += 500, { running: 'running', speed, lph }); };
-        go(600, 60, 6); const was = TR.per100(st.cur);
-        go(600, 0, 1.5); go(60, 4, 2);
-        assert.ok(Math.abs(TR.per100(st.cur) - was) < 0.1 && Math.abs(TR.per100(st.total('all', at)) - was) < 0.1, 'ten minutes standing and creeping: the average stays');
-        assert.ok(st.cur.l > 1.25, 'the fuel used counts it');
-    }
+    assert.ok(Math.abs(TR.per100(ended.km, ended.l) - ended.l / ended.km * 100) < 1e-9 && TR.per100(0.5, 1) === null, 'l/100 km from 1 km');
     // the head unit asleep longer: the next start ends the old trip at its last sign of life
     drive(1, { running: 'running', speed: 0 }); drive(600, { running: 'running', speed: 30, lph: 3 });
     const saved = JSON.parse(JSON.stringify(tq)); tq = new TR.Trips(saved); tnow += 3 * 3600000;
@@ -781,13 +767,7 @@ assert.strictEqual(SCR.MAX_SLOTS, 6, 'a screen holds up to 6 gauges');
     assert.ok(/u\.res\[row\.key\] = r;\s*if \(r\.ok\) countFeed\(u, row\);/.test(appSrc), 'totals fed from each reading');
     assert.strictEqual((appSrc.match(/countFeed\(/g) || []).length, 2, 'countFeed: defined and called from record only');
     assert.ok(/if \(r\.started\) driveReset\(/.test(appSrc) && /if \(started && !tripsOn\(\)\) driveReset\(/.test(appSrc), 'a new drive resets the totals');
-    assert.ok(/name: 'Reset drive totals', run: \(\) => driveReset\('by hand', true\)/.test(appSrc), 'the Engine page resets them by hand');
-
-    // the pages beyond Gauges, Trips and Engine are switched on in Settings: off, and nothing of them runs
-    ['allValues', 'energyPage', 'logPage', 'signalsPage', 'unitsPage', 'details'].forEach((k) => {
-        const s = aspec.settings.find((x) => x.key === k);
-        assert.ok(s && s.default === false && s.group === 'More pages and data', k + ': an option, off');
-    });
+    assert.ok(/label: 'Reset drive totals', run: \(\) => driveReset\('by hand', true\)/.test(appSrc), 'the Engine page resets them by hand');
 
     console.log('live data tests passed');
 }

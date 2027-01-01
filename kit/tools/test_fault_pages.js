@@ -1,4 +1,5 @@
 'use strict';
+process.env.MGU_APP_THEME = 'modern';      // (the modern theme's pages)
 // Fault Scanner's pages: the faults with the most important first, "New" and "Came back" marks, one unit's faults alone,
 // Clear all asking first, no faults, the control units, and the pages that are off until switched on. A page nobody
 // touches draws nothing, and what can be pressed lies on the page without overlapping. No SDK or car needed:
@@ -42,7 +43,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 20));
 
 (async () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    const S = {}; spec.settings.forEach((s) => { S[s.key] = s.default; }); S.autoScan = false; S.demo = 'off';
+    const S = {}; spec.settings.forEach((s) => { S[s.key] = s.default; }); S.autoScan = false; S.demo = 'off'; S.plausibility = false;
     const noop = () => {}, clicks = {}, vis = [], onChange = [];
     let loopFn = null, tab = null, scrollBy = null, cv = null, texts = [], frames = 0, sheet = null, own = true;
     await impl.start({

@@ -122,7 +122,8 @@ function screens(cv, G, items, right) {
 
 /* ------------------------------------------------------------------- trips -- */
 /**
- * v.nav the periods; v.price { label, value, run }; then either v.table { cols: [{ label, w, align }], rows } or
+ * v.nav the periods; v.price { label, value, run }; then either v.table { cols: [{ label, w, align, more }], rows }
+ * (a cell: its text or { text, more }; more: small and dim under it) or
  * v.big [{ label, value, unit }] (the first two the largest) with v.small [[label, value]] under them; v.when, v.note, v.empty
  */
 function trips(cv, G, v) {
@@ -140,8 +141,13 @@ function trips(cv, G, v) {
         let cx = x;
         v.table.cols.forEach((c, k) => {
             const ax = c.align === 'right' ? cx + c.w - 10 : cx + 10;
-            T(cv, c.label, ax, TOP + 30, 23, DIM, { align: c.align || 'left', max: c.w - 14 });
-            v.table.rows.forEach((r, i) => T(cv, r[k], ax, TOP + 48 + i * rh + rh / 2 + 9, z, k ? WHITE : SOFT, { lit: true, bold: !!k, align: c.align || 'left', max: c.w - 14 }));
+            T(cv, c.label, ax, TOP + (c.more ? 20 : 30), 23, DIM, { align: c.align || 'left', max: c.w - 14 });
+            if (c.more) T(cv, c.more, ax, TOP + 40, 17, DIM, { align: c.align || 'left', max: c.w - 8 });
+            v.table.rows.forEach((r, i) => {
+                const two = r[k] && r[k].more !== undefined, y = TOP + 48 + i * rh + rh / 2 + 9;
+                T(cv, two ? r[k].text : r[k], ax, y - (two ? 7 : 0), z, k ? WHITE : SOFT, { lit: true, bold: !!k, align: c.align || 'left', max: c.w - 14 });
+                if (two) T(cv, r[k].more, ax, y + 15, 19, DIM, { lit: true, align: c.align || 'left', max: c.w - 14 });
+            });
             cx += c.w;
         });
         v.table.rows.forEach((r, i) => hair(cv, x, TOP + 48 + i * rh, w, 0.3));
@@ -172,11 +178,13 @@ function trips(cv, G, v) {
 
 /* ------------------------------------------------------------------- units -- */
 const UCOLS = 4, USHOWN = UCOLS * 10;
-/** v: { title, words, buttons, busy (seconds) or null, units: [{ name, sub, ok, on, run, key }], empty: [line, line] } */
+/** v: { title, words, buttons, busy (seconds) or null, units: [{ name, sub, ok, on, run, key }], empty: [line, line],
+ * few: those lines too, under the units } */
 function units(cv, G, v) {
     head(cv, G, v.title, v.words, v.buttons);
     if (v.busy != null) L.spin(cv, X1 - 250, 85, 11, v.busy, WHITE);
-    if (!v.units.length) { v.empty.forEach((s, i) => T(cv, s, 800, 290 + i * 44, i ? 24 : 32, i ? DIM : SOFT, { align: 'center', max: 1300 })); return; }
+    if (!v.units.length || v.few) v.empty.forEach((s, i) => T(cv, s, 800, 290 + i * 44, i ? 24 : 32, i ? DIM : SOFT, { align: 'center', max: 1300 }));
+    if (!v.units.length) return;
     const cw = (X1 - X0) / UCOLS, UROW = Math.min(54, (G.pageBottom(cv) - 8 - HEAD) / Math.ceil(Math.min(USHOWN, v.units.length) / UCOLS));
     v.units.slice(0, USHOWN).forEach((u, i) => {
         const x = X0 + (i % UCOLS) * cw, y = HEAD + 4 + Math.floor(i / UCOLS) * UROW, cy = y + UROW / 2;

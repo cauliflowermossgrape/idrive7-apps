@@ -147,11 +147,12 @@ const BAND_TXT = { cold: '< 40 °C', cool: '40 - 70 °C', warm: '70 - 90 °C', h
 
 function coldPage(cv, t, s) {
     const shifts = (s.shifts || []).filter((x) => isNum(x.gb) && isNum(x.ms)), kicks = (s.kicks || []).filter((k) => isNum(k.gb) && isNum(k.doneMs));
-    if (!shifts.length && !kicks.length) { empty(cv, t, isNum(s.gb) ? 'No shifts measured yet' : 'The car sends no gearbox oil temperature', 'Pull through the gears'); return; }
+    const now = () => { if (isNum(s.gb)) K.text(cv, K.fill('Gearbox now {n}', { n: s.gb + ' °C' }), 1552, 96, 28, t.text, { align: 'right', bold: true }); };
+    if (!shifts.length && !kicks.length) { empty(cv, t, isNum(s.gb) ? 'No shifts measured yet' : 'The car sends no gearbox oil temperature', 'Pull through the gears'); now(); return; }
     const up = byBand(shifts, 'ms'), kb = byBand(kicks, 'doneMs'), warm = up.find((b) => b.band === 'warm'), cold = up.find((b) => isNum(b.avgMs) && b.band !== 'warm');
     const more = warm && isNum(warm.avgMs) && cold ? Math.round((cold.avgMs / warm.avgMs - 1) * 100) : null;
     head(cv, t, more === null ? 'Shift time by oil temperature' : more > 4 ? K.fill('Cold oil: shifts take {n} % longer', { n: more }) : 'Cold oil makes no difference', 'Upshifts and kickdowns at each gearbox temperature');
-    if (isNum(s.gb)) K.text(cv, K.fill('Gearbox now {n}', { n: s.gb + ' °C' }), 1552, 96, 28, t.text, { align: 'right', bold: true });
+    now();
     const max = hundred(up.concat(kb).map((b) => b.avgMs), 300), ex = room(cv);
     // every upshift: a dot in its gear's colour; a line for each band's average
     const c = G.chart(cv, t, 40, 150, 760, 350 + ex, { padLeft: 56, xMin: 0, xMax: 120, xStep: 20, xUnit: '°C', yMin: 0, yMax: hundred(shifts.map((x) => x.ms), 300), series: [],

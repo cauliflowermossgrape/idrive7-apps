@@ -1,7 +1,6 @@
 'use strict';
 // Fault Scanner: each scan is compared with the one before. Faults new since then are marked, faults gone are listed, the
-// scan before is kept over a restart, and units silent in either scan don't count. A fault cleared here that shows up again
-// came back; a unit that refused the clear has none. No SDK or car needed:
+// scan before is kept over a restart, and units silent in either scan don't count. No SDK or car needed:
 //   node kit/tools/test_scan_compare.js
 const fs = require('fs');
 const os = require('os');
@@ -11,13 +10,12 @@ const ROOT = path.resolve(__dirname, '..', '..'), KIT = path.join(ROOT, 'kit', '
 const APP = path.join(ROOT, 'apps', 'dtc_scanner');
 
 // the car: what each unit answers to 19 02 (code bytes, status), changed between scans
-let answers = {}, clearing = [];
+let answers = {};
 class FakeDiag {
     constructor() { this.available = true; }
     async init() { return this; }
     async functional(sid, params) {
         const m = new Map();
-        if (sid === 0x14) { clearing.forEach((a) => m.set(a, [0x54])); return m; }
         if (params[0] !== 0x02) return m;
         Object.keys(answers).forEach((a) => m.set(Number(a), [0x59, 0x02, 0xFF].concat(...answers[a])));
         return m;
@@ -58,7 +56,6 @@ async function app() {
     await tick();
     return {
         scan: async () => { clicks.BTN_SCAN(); await tick(80); },
-        clear: async () => { clicks.BTN_CLEAR(); clicks.BTN_CLEAR(); await tick(1700); },
         text: () => rows.find((r) => r.label === 'Faults as QR').open().contents().map((b) => b.toString()).join('\n'),
     };
 }
@@ -83,20 +80,6 @@ async function app() {
     await a.scan();
     t = a.text();
     ok(!/ NEW/.test(t) && !/Gone since/.test(t), 'the same faults again: nothing new, nothing gone');
-    // a clear 0x12 confirms and 0x44 does not (silent), then the scan after it, which finds nothing in 0x12
-    clearing = [0x12];
-    const later = answers[0x44];
-    answers = { 0x12: [], 0x40: [], 0x44: later };
-    await a.clear();
-    ok(/440021 ACTIVE(?! CAME)/.test(a.text()) && !/CAME BACK/.test(a.text()), 'after a clear: a unit that did not clear has nothing that came back');
-    a = await app();
-    answers = { 0x12: [C('120308', 0x2F), C('1B2003', 0x08)], 0x40: [], 0x44: later };
-    await a.scan();
-    t = a.text();
-    ok(/\n120308 ACTIVE CAME BACK/.test(t), 'a cleared fault in a later scan, after a restart: came back');
-    ok(/\n1B2003 STORED NEW/.test(t), 'one never cleared is only new');
-    await a.scan();
-    ok(/\n120308 ACTIVE CAME BACK/.test(a.text()) && !/ NEW/.test(a.text()), 'and it still says so in the next scan');
     console.log('scan compare: ' + checks + ' checks, ' + fails + ' failed');
     process.exit(fails ? 1 : 0);
 })().catch((e) => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });

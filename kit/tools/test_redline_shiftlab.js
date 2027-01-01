@@ -13,7 +13,7 @@ const { Recorder } = require(path.join(KIT, 'record'));
 const themes = require(path.join(KIT, 'themes'));
 const { ShiftLog, perGear, pullCurves, pct, MAX } = require(path.join(APP, 'shiftlab'));
 const { KickLog, byMode, byBand, bandOf, torqueAt } = require(path.join(APP, 'kickdown'));
-const Pages = require(path.join(APP, 'shiftpages'));
+const Pages = require(path.join(APP, 'shiftpages_classic'));
 const shiftDemo = require(path.join(APP, 'shiftdemo'));
 
 const tally = TH.counter(), ok = tally.ok;
@@ -147,40 +147,46 @@ function page(which, s) {
 const dm = shiftDemo.make(Date.now());
 const demo = { shifts: dm.shifts, ratios: dm.ratios, curves: pullCurves(dm.pull), perGear: perGear(dm.shifts), kicks: dm.kicks, gb: 82 };
 let p = page('times', demo);
-ok(/Shifts in \d+ ms/.test(p) && /1 - 2/.test(p) && /-\d \d+ rpm/.test(p) && /Last shifts/.test(p), 'demo Shift times: the average, a bar per change, the last ones');
+ok(/RPM drop at each change/.test(p) && /1 > 2/.test(p) && /average/.test(p) && /Counted: upshifts under load \(over 150 Nm/.test(p), 'demo Shift times: the bars, the table, what is counted');
 p = page('pull', demo);
-ok(/Strongest in gear 1/.test(p) && /Most g in each gear/.test(p) && /0\.63 g/.test(p), 'demo Pull: one line per gear and the best of each');
-// an 8- or 10-speed's gears stay on the page, each with its line's colour; no '1000' on the '0.0' (#300)
+ok(/Higher line: the car pushes you harder/.test(p) && /gear 6/.test(p) && /117\.2/.test(p), 'demo Pull: one line per gear and the best of each');
+// an 8- or 10-speed's legend stays in its panel, clear of 'Strongest pull'; '1k' and the g unit clear of the axis labels (#300)
 [8, 10].forEach((n) => {
     const curves = {};
     for (let g = 1; g <= n; g++) curves[g] = [[1500, 0.05 * g], [3000, 0.07 * g], [5500, 0.09 * g]];
     const cv = new Recorder(1600, 520), text = cv.text.bind(cv), rect = cv.roundRect.bind(cv), at = [], keys = [];
     cv.text = function (x, tx, ty, size) { at.push({ s: String(x), x: tx, y: ty, size }); return text.apply(null, arguments); };
-    cv.roundRect = function (x, y, w, h) { if (x === 1176 && w === 8) keys.push(y); return rect.apply(null, arguments); };
+    cv.roundRect = function (x, y, w, h) { if (y === 76 && w === 16) keys.push(x); return rect.apply(null, arguments); };
     Pages.draw(cv, TH_THEME, 'pull', { minTorque: 150, shifts: [], ratios: {}, curves, perGear: [], kicks: [], gb: null });
-    ok(keys.length === n && Math.max.apply(null, keys) + 22 <= 512, n + ' gears: every one listed, on the page');
-    ok(!at.some((a) => a.s === '1000') && at.some((a) => a.s === '2000'), n + ' gears: no "1000" on the "0.0"');
+    const legend = at.filter((a) => a.y === 90 && /^(gear )?\d+$/.test(a.s));
+    const right = Math.max.apply(null, legend.map((a) => a.x + cv.textWidth(a.s, a.size)));
+    const title = 24 + 18 + cv.textWidth('How hard the car pulls in each gear', 26, { font: 'bold' });
+    ok(keys.length === n && legend.length === n && right <= 1110 && Math.min.apply(null, keys) > title + 8,
+        n + ' gears: the legend between the title and the panel edge (' + legend.map((a) => a.s).join(',') + ' to ' + Math.round(right) + ')');
+    if (n === 10) ok(legend.every((a) => /^\d+$/.test(a.s)), '10 gears: only the numbers');
+    ok(!at.some((a) => a.s === '1k') && at.some((a) => a.s === '2k'), n + ' gears: no "1k" on the "0.0"');
+    const g = at.find((a) => a.s === 'g'), topLabel = at.filter((a) => /^\d\.\d$/.test(a.s) && a.x < 100).sort((a, b) => a.y - b.y)[0];
+    ok(g && topLabel && g.y < topLabel.y - 16, n + ' gears: the g unit above the top label (' + (g && g.y) + ' / ' + (topLabel && topLabel.y) + ')');
 });
 p = page('kick', demo);
-ok(/Sport drops a gear fastest/.test(p) && /Kept the gear \d+x/.test(p) && /\d+ kickdowns, \d+ held the gear/.test(p) && /Stayed in/.test(p), 'demo Kickdown: per mode, the last ones');
+ok(/drops a gear in \d+ ms on average/.test(p) && /held the gear/.test(p) && /Newest: /.test(p) && /kick/.test(p) && /Revs up/.test(p), 'demo Kickdown: per mode, the newest as a timeline, the table');
 p = page('cold', demo);
-ok(/Cold oil: shifts take \d+ % longer/.test(p) && /Upshift/.test(p) && /Kickdown/.test(p) && /70 - 90 °C/.test(p), 'demo Cold vs hot: the bands');
+ok(/Each dot is an upshift under load/.test(p) && /upshifts take \d+ % longer than warm/.test(p) && /kickdown \(/.test(p), 'demo Cold vs hot: the scatter and the bands');
 const none = { shifts: [], ratios: {}, curves: {}, perGear: [], kicks: [], gb: null };
-ok(/No shifts measured yet/.test(page('times', none)) && /No pull measured yet/.test(page('pull', none)), 'Shift times, Pull empty: say what to do');
+ok(/No shifts measured yet/.test(page('times', none)), 'Shift times empty: says what to do');
 const emptyKick = page('kick', none);
 ok(/No kickdown seen yet/.test(emptyKick) && !/pedal/.test(emptyKick), 'Kickdown empty: says what to do, without the pedal Redline does not read');
-ok(/sends no gearbox oil temperature/.test(page('cold', none)), 'Cold vs hot empty: plain words');
-ok(Pages.PAGES.length === 4 && Pages.WHICH.length === 4, 'four pages');
+ok(/has not sent a gearbox oil temperature/.test(page('cold', none)), 'Cold vs hot empty: plain words');
+ok(Pages.PAGES.length === 4 && Pages.WHICH.length === 4, 'four pages after HUD looks');
 
 // main.js: fed in the live branch of the sample loop (never the demo drive), the tabs and the setting
 const src = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
 ok(/if \(!car\.data\(\)\.demo\) \{[\s\S]{0,800}feedLab\(d, t, tq\);/.test(src), 'main.js feeds the shift timing from live data only');
-ok(Pages.WHICH.every((k) => new RegExp(k + ": '" + k + "Page'").test(src)), 'main.js: each page an option');
+ok(/concat\(ShiftClassic\.PAGES\)/.test(src) && /concat\(ShiftClassic\.WHICH\)/.test(src), 'main.js: the four tabs after HUD looks');
 ok(/writeAtomic\(LAB_FILE/.test(src), 'main.js: shiftlab.json written whole (temp file and rename)');
 ok(/!lab\.changed && !kick\.changed && Date\.now\(\) - labSavedAt < LAB_PULL_MS/.test(src) && /LAB_PULL_MS = 5 \* 60000/.test(src), 'main.js: the pull alone saved every 5 minutes, a shift or kick within 30 s');
 ok(/known: \(g\) => shiftMap\.ratio\(g\)/.test(src) && /new KickLog\(\{ fullTorque \}\)/.test(src), 'main.js: the shift map\'s ratios and full-load torque');
 const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-ok(['timesPage', 'pullPage', 'kickPage', 'coldPage'].every((k) => spec.settings.some((x) => x.key === k && x.default === false)), 'settings: the four pages, off by default');
 ok(spec.settings.some((x) => x.key === 'labMinTorque' && x.default === 150), 'setting: Shift times: under load from (150 Nm)');
 
 console.log('redline shift timing: ' + tally.checks + ' checks, ' + tally.fails + ' failed');

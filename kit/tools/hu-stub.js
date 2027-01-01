@@ -67,7 +67,14 @@ function headUnit(stage, o) {
         isVisible: (n) => !!process.env.MGU_RENDERD_FILE && n === shown, onVisible: () => {}, comp: () => ({}),
     };
     if (live) ui._image = (name, cv) => o.image(name, cv);
-    const themeFn = () => require(path.join(kitDir, 'themes')).theme(settings.get('theme'));
+    // the app's theme, as mgu.js (an older app's kit has one look only)
+    let design = null;
+    try { design = require(path.join(kitDir, 'design')); } catch (e) { /* none */ }
+    if (design) {
+        design.set(settings.get(design.KEY));
+        settings.onChange((k, v) => { if (k === design.KEY) { design.set(v); display.relaid(); } });
+    }
+    const themes = require(path.join(kitDir, 'themes')), themeFn = () => (themes.of ? themes.of(settings) : themes.theme(settings.get('theme')));
     const { Display } = require(path.join(kitDir, 'display'));
     settings.onChange = settings.onChange || (() => {});
     display = hu.display = new Display(ui, log, spec, settings, themeFn);
@@ -90,7 +97,8 @@ function headUnit(stage, o) {
         sheet: (sh) => display.openSheet(sh),
         // as mgu.js: the app's own rows at the bottom of the drawn settings
         settingsRow(row) { if (row && row.label) hu.settingsRows.push(row); },
-        hideButton(id) { display.hideButton(id); },
+        hideButton(id, when) { display.hideButton(id, when); },
+        showButton(id, when) { display.showButton(id, when); },
         onScroll(fn) { display.onScroll = fn; },
         onLayout(fn) { display.onLayout(fn); },
         controller: { grab(on) { display.grab(on); }, onInput(fn) { display.onCcu = fn; } },
@@ -154,9 +162,11 @@ function headUnit(stage, o) {
 function wireSettings(src, kitDir, spec, rows) {
     const m = src.match(/function wireSettings[\s\S]*?\n}\n/);
     if (!m) return () => {};
+    let design = null;
+    try { design = require(path.join(kitDir, 'design')); } catch (e) { /* an older kit */ }
     // (its QR log row: the app's log as mgu.js keeps it, in the data folder, the emulator's working folder)
-    return new Function('listSheet', 'SPEC', 'settingsRows', 'qrLogSheet', 'LOG_FILE', m[0] + '\nreturn wireSettings;')(
-        require(path.join(kitDir, 'sheet')).listSheet, spec, rows || [], require(path.join(kitDir, 'qrlog')).qrLogSheet, path.join(process.cwd(), spec.id + '.log'));
+    return new Function('listSheet', 'SPEC', 'settingsRows', 'qrLogSheet', 'LOG_FILE', 'design', m[0] + '\nreturn wireSettings;')(
+        require(path.join(kitDir, 'sheet')).listSheet, spec, rows || [], require(path.join(kitDir, 'qrlog')).qrLogSheet, path.join(process.cwd(), spec.id + '.log'), design);
 }
 
 /**

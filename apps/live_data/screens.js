@@ -1,7 +1,7 @@
 'use strict';
 /**
- * screens.js - the Gauges pages: screens of your own (up to 6 gauges each), a layout of gauges (kit/look.js in the app,
- * kit/gauges.js on the widget), each showing one value (a car signal, the trip computer's or the engine
+ * screens.js - the Gauges pages: screens of your own (up to 6 gauges each), a layout of gauges (kit/look.js in the app's
+ * modern theme, else kit/gauges.js), each showing one value (a car signal, the trip computer's or the engine
  * unit's). Drawn full screen in the app and, the one Settings > Home-screen widget names, on the
  * home-screen widget (a picture of about 384 x 256).
  *
@@ -12,6 +12,7 @@
  *   DEFAULTS the screens a new install starts with: made of car signals only, so they work on any car
  */
 const UNITS = require('./units');
+const { modern } = require('./kit/design');
 const LOOK = require('./kit/look');
 
 const LAYOUTS = [
@@ -162,7 +163,7 @@ function boxes(L, x, y, w, h, small) {
 
 /**
  * Draws a screen. slots: what each gauge shows - { empty } or { name, text, dim, warn, n (number or
- * null), u, d, sc (scale), peak, hist } - in the layout's order; hl = the gauge to mark (browsing) or -1.
+ * null), u, d, sc (scale), peak, hist, more ({ label, text }: a second figure, small, modern theme) } - in the layout's order; hl = the gauge to mark (browsing) or -1.
  * fit(cv, text, size, width, opt) shortens a text to a width. -> true while a gauge full screen still moves.
  */
 function draw(cv, t, G, L, slots, box, small, hl, fit) {
@@ -172,7 +173,7 @@ function draw(cv, t, G, L, slots, box, small, hl, fit) {
         // a text (gear 'D4', 'standing' ...) shows as a number would, whatever the gauge
         // every cylinder's misfires: their cells, whatever the gauge
         const kind = s.empty ? 'empty' : s.cyls && isNum(s.n) ? 'cyls' : !isNum(s.n) && s.text && !s.dim ? 'num' : L.slots[i];
-        (small ? SMALL : FULL)[kind](cv, t, G, s, b, fit, i);
+        (small ? SMALL : modern() ? FULL : CLASSIC)[kind](cv, t, G, s, b, fit, i);
         if (i === hl) cv.strokeRoundRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 8, 3, t.sel || t.accent);
     });
     return moving;
@@ -196,7 +197,7 @@ function cylCells(cv, t, G, s, x, y, w, h, small) {
     });
 }
 /*
- * Full screen (kit/look.js): each gauge stands open in the room, a corner of light around it. Its number and arc glide to
+ * Full screen in the modern theme (kit/look.js): each gauge stands open in the room, a corner of light around it. Its number and arc glide to
  * the value; while one still does, draw() says so (true), else nothing on the page moves.
  */
 let moving = false;
@@ -226,6 +227,12 @@ function figure(cv, s, x, y, w, size, align) {
     const x0 = align === 'center' ? x - Math.min(w, wide(size)) / 2 : x;
     const nw = LOOK.text(cv, v, x0, y, size, text && s.warn ? LOOK.ORANGE : text && s.dim ? LOOK.DIM : colourOf(s, LOOK.WHITE), { bold: true, lit: !text, max: w });
     if (s.u && !text) LOOK.text(cv, s.u, x0 + nw + size * 0.1, y, size * 0.34, LOOK.DIM, { lit: true });
+}
+/** the second figure a gauge may have, small and dim: its label over it, right-aligned at x; its width */
+const MORE_W = 126;
+function second(cv, s, x, y) {
+    LOOK.text(cv, s.more.label, x, y - 30, 18, LOOK.DIM, { align: 'right', max: MORE_W - 6 });
+    LOOK.text(cv, s.more.text, x, y, 28, LOOK.DIM, { lit: true, align: 'right', max: MORE_W - 6 });
 }
 const FULL = {
     empty(cv, t, G, s, b) {
@@ -257,13 +264,15 @@ const FULL = {
         LOOK.text(cv, (s.sc.max / div).toFixed(d), cx + e + 2, cy + e + 32, 22, LOOK.DIM, { lit: true, align: 'center' });
         figure(cv, isNum(s.n) ? Object.assign({}, s, { u: '' }) : s, cx, cy + r * 0.17, r * 1.4, r * 0.56, 'center');
         if (isNum(s.n) && s.u) LOOK.text(cv, s.u, cx, cy + r * 0.45, 27, LOOK.DIM, { lit: true, align: 'center' });
+        if (s.more) LOOK.text(cv, LOOK.pieces(s.more.label) + ' ' + s.more.text, cx, cy + r * 0.45 + 28, 20, LOOK.DIM, { lit: true, align: 'center', max: r * 1.2 });
         name(cv, s, b, cx, cy + e + 32, { align: 'center', max: Math.max(120, 2 * e - 70) });
     },
     bar(cv, t, G, s, b, fit, i) {
         LOOK.tile(cv, b.x, b.y, b.w, b.h);
         const x = b.x + SIDE, w = b.w - 2 * SIDE, y = b.y + b.h - 66, h = 18, v = glide(G, 'liveGauge:' + i + ':' + s.name, valueOf(s));
         name(cv, s, b, x, b.y + 42);
-        figure(cv, s, x, y - 26, w, Math.min(92, b.h - 140));
+        figure(cv, s, x, y - 26, w - (s.more ? MORE_W : 0), Math.min(92, b.h - 140));
+        if (s.more) second(cv, s, b.x + b.w - SIDE, y - 26);
         cv.roundRect(x, y, w, h, 4, LOOK.white(0.08));
         ((s.sc && s.sc.zones) || []).forEach((z) => { const a = share(s, z.from), e = share(s, z.to); cv.fillRect(x + a * w, y + h + 4, (e - a) * w, 3, z.color === 'crit' ? LOOK.RED : LOOK.ORANGE); });
         if (v !== null) {
@@ -290,21 +299,70 @@ const FULL = {
         LOOK.tile(cv, b.x, b.y, b.w, b.h);
         const x = b.x + SIDE, w = b.w - 2 * SIDE, h = (s.hist || []).filter(isNum), trace = h.length > 2 && b.h > 150 && isNum(s.n), size = Math.min(104, b.h * 0.44);
         name(cv, s, b, x, b.y + 42, trace ? { max: w - 100 } : null);
-        figure(cv, s, x, b.y + 58 + size * 0.86, w, size);
+        figure(cv, s, x, b.y + 58 + size * 0.86, w - (s.more ? MORE_W : 0), size);
+        if (s.more) second(cv, s, b.x + b.w - 12, b.y + 58 + size * 0.86);
         if (!trace) return;
         LOOK.text(cv, 'last 5 min', b.x + b.w - 12, b.y + 40, 18, LOOK.DIM, { align: 'right' });
         // the last 5 minutes as a line, their lowest and highest at its end
         const lo = Math.min.apply(null, h), hi = Math.max.apply(null, h), top = b.y + 58 + size + 14, room = b.y + b.h - 16 - top, th = Math.min(110, room);
         if (th < 18) return;
-        const y = top + (room - th) / 2, tw = w - 110, f = (v) => y + th - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * th;
-        cv.polyline(h.map((v, k) => [x + k / (h.length - 1) * tw, f(v)]), 2.5, LOOK.white(0.5));
-        LOOK.glow(cv, x + tw, f(h[h.length - 1]), 18, LOOK.C.line, 0.6); cv.circle(x + tw, f(h[h.length - 1]), 4, LOOK.WHITE);
-        LOOK.text(cv, LOOK.pieces('max') + ' ' + numText({ n: hi, d: s.d }), b.x + b.w - 12, y + 12, 20, LOOK.DIM, { lit: true, align: 'right' });
-        if (hi > lo && th > 34) LOOK.text(cv, LOOK.pieces('min') + ' ' + numText({ n: lo, d: s.d }), b.x + b.w - 12, y + th + 2, 20, LOOK.DIM, { lit: true, align: 'right' });
+        // too low for both at its end: the lowest before it, the highest after it
+        const low = th <= 34, x0 = low ? x + 110 : x;
+        const y = top + (room - th) / 2, tw = w - 110 - (x0 - x), f = (v) => y + th - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * th;
+        cv.polyline(h.map((v, k) => [x0 + k / (h.length - 1) * tw, f(v)]), 2.5, LOOK.white(0.5));
+        LOOK.glow(cv, x0 + tw, f(h[h.length - 1]), 18, LOOK.C.line, 0.6); cv.circle(x0 + tw, f(h[h.length - 1]), 4, LOOK.WHITE);
+        LOOK.text(cv, LOOK.pieces('max') + ' ' + numText({ n: hi, d: s.d }), b.x + b.w - 12, y + (th > 34 ? 12 : th / 2 + 7), 20, LOOK.DIM, { lit: true, align: 'right' });
+        if (low) LOOK.text(cv, LOOK.pieces('min') + ' ' + numText({ n: lo, d: s.d }), x, y + th / 2 + 7, 20, LOOK.DIM, { lit: true });
+        else LOOK.text(cv, LOOK.pieces('min') + ' ' + numText({ n: lo, d: s.d }), b.x + b.w - 12, y + th + 2, 20, LOOK.DIM, { lit: true, align: 'right' });
     },
 };
 
-/** the widget's: no light (the home screen draws the widget's background), small labels */
+/** full screen in the classic theme: kit/gauges.js panels */
+const CLASSIC = {
+    empty(cv, t, G, s, b, fit, i) {
+        G.panel(cv, t, b.x, b.y, b.w, b.h, 'Gauge ' + (i + 1));
+        cv.text(fit(cv, 'Tap or press here to choose its value', 22, b.w - 40), b.x + b.w / 2, b.y + b.h / 2 + 20, 22, t.dim, { align: 'center' });
+    },
+    dial(cv, t, G, s, b, fit) {
+        G.panel(cv, t, b.x, b.y, b.w, b.h, fit(cv, s.name, 26, b.w - 36, { font: 'bold' }));
+        const r = Math.max(60, Math.min(b.w / 2 - 40, (b.h - 70) / 2 - 8));
+        G.radial(cv, t, b.x + b.w / 2, b.y + 60 + (b.h - 60) / 2, r, {
+            value: valueOf(s), min: s.sc.min, max: s.sc.max, zones: s.sc.zones, decimals: s.d, peak: s.peak, showPeak: false,
+            unit: s.u, tickDiv: s.sc.div, tickDecimals: s.sc.div ? 0 : s.sc.max - s.sc.min < 5 ? 1 : 0, limit: s.sc.red,
+        });
+    },
+    bar(cv, t, G, s, b, fit) {
+        const step = G.niceStep(s.sc.max - s.sc.min, 8);
+        G.segBar(cv, t, b.x, b.y, b.w, b.h, {
+            label: fit(cv, s.name, 26, b.w - 360, { font: 'bold' }), value: valueOf(s), unit: s.u, decimals: s.d, min: s.sc.min, max: s.sc.max,
+            step: step / 2, scale: { every: step, div: s.sc.div, decimals: s.sc.div ? 0 : step % 1 ? 1 : 0 }, peak: s.peak,
+            ramp: 'hot', limit: s.sc.red !== undefined ? s.sc.red : s.sc.max,
+        });
+    },
+    // the total big, a cell per cylinder below it
+    cyls(cv, t, G, s, b, fit) {
+        G.panel(cv, t, b.x, b.y, b.w, b.h, fit(cv, s.name, 26, b.w - 36, { font: 'bold' }));
+        const ch = Math.max(44, Math.min(150, b.h * 0.42)), big = Math.max(34, Math.min(110, b.h - ch - 90));
+        const tw = cv.text(numText(s), b.x + 18, b.y + 52 + big * 0.8, big, s.n === 0 ? t.text : s.cyls.some((c) => standsOut(c, s.cyls)) ? t.warn : t.text, { font: 'num' });
+        if (b.w - tw > 180) cv.text('total', b.x + 30 + tw, b.y + 52 + big * 0.8, 24, t.dim);
+        cylCells(cv, t, G, s, b.x + 18, b.y + b.h - 16 - ch, b.w - 36, ch, false);
+    },
+    num(cv, t, G, s, b, fit) {
+        const name = fit(cv, s.name, 26, b.w - 36, { font: 'bold' });
+        if (isNum(s.n)) {
+            const h = (s.hist || []).filter(isNum), lo = h.length ? Math.min.apply(null, h) : null, hi = h.length ? Math.max.apply(null, h) : null;
+            const sub = h.length > 2 && b.h > 150 ? 'last 5 min  ·  min ' + numText({ n: lo, d: s.d }) + '  max ' + numText({ n: hi, d: s.d }) : null;
+            G.stat(cv, t, b.x, b.y, b.w, b.h, { label: name, value: s.n, unit: s.u, decimals: s.d, history: s.hist, zones: s.sc && s.sc.zones, sub });
+            return;
+        }
+        G.panel(cv, t, b.x, b.y, b.w, b.h, name);
+        // a text the value has (gear 'D4') big; what there is instead ('no data', 'calibrating') smaller
+        const size = s.dim || s.warn ? 30 : Math.min(80, b.h * 0.36);
+        cv.text(fit(cv, s.text, size, b.w - 36, { font: 'bold' }), b.x + 18, b.y + 52 + Math.min(80, b.h * 0.36) * 0.85, size, s.warn ? t.warn : s.dim ? t.dim : t.text, { font: 'bold' });
+    },
+};
+
+/** the widget's (both themes): no light (the home screen draws the widget's background), small labels */
 // (letter spacing isn't in the measured width: 15 % kept for it)
 // (bright: over the home screen's background the theme's dim grey is hard to read)
 const label = (cv, t, G, s, x, y, w, fit, align) => cv.text(fit(cv, short(s), 13, w * 0.85, { font: 'bold' }), x, y, 13, G.withAlpha(t.text, 0.78), { align: align || 'left', font: 'bold', spacing: 0.3 });

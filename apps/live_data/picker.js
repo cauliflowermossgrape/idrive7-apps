@@ -200,6 +200,8 @@ function priceSheet(o) {
             T(r, o.currency() + ' a litre', 800, 278, 26, DIM, { align: 'center' });
             steps.forEach(([d, label], i) => button(r, targets, x0 + i * (bw + gap), 318, bw, 60, label, false, () => { o.nudge(d); return null; }));
             button(r, targets, 670, 404, 260, 60, 'Keep', false, keep, true);
+            const k = knob();
+            T(r, 'Knob: ±' + (k < 1 ? k.toFixed(2) : k) + '  ·  press: keep  ·  this trip, and trips that had no price, follow it; the others keep theirs', 800, 500, 20, DIM, { align: 'center', max: 1480 });
             return targets;
         },
         move(d) { o.nudge(d * knob()); },

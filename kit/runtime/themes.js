@@ -46,5 +46,10 @@ const THEMES = {
 Object.keys(THEMES).forEach((id) => { THEMES[id].id = id; });
 function theme(id) { return THEMES[id] || THEMES.m_tricolour; }
 const ids = () => Object.keys(THEMES);
+/** The colour theme an app's settings pick (the default where they offer none now). */
+function of(settings) {
+    const s = settings.item && settings.item('theme');
+    return theme(s && settings.shown && !settings.shown(s) ? s.default : settings.get('theme'));
+}
 
-module.exports = { THEMES, theme, ids };
+module.exports = { THEMES, theme, ids, of };

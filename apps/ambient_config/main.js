@@ -2,7 +2,17 @@
 /**
  * Ambient config - any colour on the car's ambient light, animations, and a look for each driving mode.
  *
- * Tabs:
+ * Tabs in the classic theme:
+ *   Colour         the colour ring (and white) for the whole car, the upper lights or the lower ones, the
+ *                  brightness, and the car from above lit as the car is; Original colour gives the light back
+ *   Animations     Solid, Breathing, Rainbow, Smooth fade, Colour wave, how fast, shown moving on the car picture;
+ *                  Turn signal glow (that side's door lines blink green with it), Open door red (its line blinking) and
+ *                  Hazard red (every light pulses red while the hazards are on), each off until switched on
+ *   Driving modes  for each driving mode the car has (Sport Plus and Sport Individual once the car has sent them): Choose colour (the Colour and Animations tabs change that mode's
+ *                  look until Done), the animation button stepping through them, or Original colour (BMW's); with
+ *                  nothing chosen, the Colour tab's colour; welcome sweep, Sport pulse, Redline's shift flash
+ *   Favourites     six saved looks: tap to put one on
+ * Tabs in the modern theme (Settings > App theme, kit/runtime/design.js):
  *   Colour         ten colours one tap each, the shades between them and the brightness as sliders, for the whole car,
  *                  the upper lights or the lower ones; beside them the cabin lit as the car is (carview.js)
  *   Animations     Solid, Breathing, Rainbow, Smooth fade, Colour wave, how fast, shown moving in the cabin
@@ -23,6 +33,7 @@
 const mgu = require('./kit/mgu');
 const G = require('./kit/gauges');
 const K = require('./kit/look');
+const { modern } = require('./kit/design');
 const { withAlpha } = require('./kit/canvas');
 const { Diag } = require('./kit/diag');
 const Car = require('./kit/car');
@@ -39,6 +50,7 @@ const { drawSequencer, drawStealth } = require('./seqview');
 const { Lever, Beams, leverLog, pullsOf, holdOf, HOLDS } = require('./lever');
 const { SpeedWatch } = require('./speed_watch');
 const { t: translate } = require('./kit/i18n');
+const { legendMark } = require('./cabin');
 const { drawCarView } = require('./carview');
 const { drawCarPlan, MAX_PITCH, MAX_ROLL } = require('./carplan');
 const { sample } = require('./lin');
@@ -50,6 +62,10 @@ const MODE_NAMES = { sport: 'Sport', comfort: 'Comfort', eco: 'Eco Pro', adaptiv
     sportPlus: 'Sport Plus', sportInd: 'Sport Individual', m1: 'M1', m2: 'M2' };
 const QUICK = [['Red', [255, 0, 0]], ['Orange', [255, 100, 0]], ['Amber', [255, 170, 0]], ['Yellow', [255, 235, 0]], ['Green', [0, 255, 60]],
     ['Cyan', [0, 230, 255]], ['Blue', [0, 70, 255]], ['Violet', [120, 60, 255]], ['Pink', [255, 40, 170]], ['White', [255, 255, 255]]];
+// the classic Colour tab's ring and dial; its Driving modes buttons that are on until switched off
+const RING = { cx: 290, cy: 288, R: 186, r: 136 }, DIAL = { cx: 655, cy: 400, R: 54, r: 43 };
+const ON_BY_DEFAULT = ['follow', 'flashAlerts'];
+// the modern one's shades
 const HUES = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'];
 
 const MOVE_DRAW_MS = 250;            // a moving scene's picture: at most 4 a second
@@ -222,18 +238,12 @@ async function background(bg) {
         VehicleCondition: onCondition('VehicleCondition'),
         vehicleConditionNoCrc: onCondition('vehicleConditionNoCrc'),
     }, log).catch((e) => log.warn('vehicle state: ' + (e && e.message || e)));
-    // the speed, only while something goes by it: the strobe, light show and Stealth (off until switched on), a car whose
-    // lights take no writes while driving or stopped answering this start (lights.js _silent), a car that has not said
-    // its state
-    let silent = false, settled = false;
-    const car = new SpeedWatch({ signals, log, onSpeed: (kmh) => { if (kmh > 1 && kmh < 400) active(); },
-        wanted: () => settings.get('strobe') === true || lights.quietDriving || silent || (settled && !stateSeen) });
+    // the speed: a car driven is in use, a car whose lights take no writes while driving is learned by it (lights.js),
+    // and the strobe's checks go by it
+    const car = new SpeedWatch({ signals, log, wanted: () => true, onSpeed: (kmh) => { if (kmh > 1 && kmh < 400) active(); } });
     lights.speed = () => car.speed();
-    lights.on('silent', () => { silent = true; car.look(); });
     car.look();
     setInterval(() => {
-        settled = true;
-        car.look();
         if (stateSeen || control._away || Date.now() - activeT <= IDLE_MS) return;
         log.info('vehicle state: none from the car, not driven or used for ' + IDLE_MS / 60000 + ' min: parked');
         control.away(true);
@@ -364,7 +374,6 @@ async function background(bg) {
     };
     watchLever();
     settings.onChange((key) => {
-        if (key === 'strobe') car.look();
         if (key === 'strobe') { if (settings.get('strobe') === true) findStrobe(); else strobe.stop(); }
         if (key === 'stealth') { if (settings.get('stealth') === true) findStrobe(); else if (strobe.running === 'stealth') strobe.stop(); }
         if (key === 'strobeLever') watchLever();
@@ -464,7 +473,8 @@ mgu.run({
         // the car picture: the lights as the car shows them (the car's own colour: grey)
         const carNow = (l) => (lights.scene ? lights.at(l) : null);
 
-        /* ---- the two pages that change the look: what to choose at the left, the cabin at the right ---- */
+        /* ---- the modern theme's pages (the classic ones: below) ----
+           the two pages that change the look: what to choose at the left, the cabin at the right ---- */
         const CAB = { x: 700, y: 44, w: 878 };              // the cabin's picture (its height: carview.js RATIO)
         // the whole car, the rear lights too, and how a finger has turned it: leaned back (pitch), rolled about its length
         const PLAN = { x: 800, y: 60, w: 678, h: 380 }, turned = { pitch: 0, roll: 0 };
@@ -472,7 +482,7 @@ mgu.run({
         const cabin = (cv, t, colourOf) => (planOn() ? drawCarPlan(cv, t, PLAN, shown(), colourOf, Object.assign({ rhd: rhd() }, turned))
             : drawCarView(cv, t, CAB, shown(), colourOf, { rhd: rhd() }));
         let hold = null;                                    // the finger on the car: where it went down, how the car stood
-        if (ctx.onTouch) ctx.onTouch((phase, x, y) => {
+        function planTouch(phase, x, y) {
             if (phase === 1) {
                 hold = planOn() && page <= 1 && x >= PLAN.x && x < PLAN.x + PLAN.w && y >= PLAN.y && y < PLAN.y + PLAN.h ? { x, y, at: 0, r: turned.roll, p: turned.pitch } : null;
                 return !!hold;
@@ -483,7 +493,7 @@ mgu.run({
             if (phase === 3 || Date.now() - hold.at > 60) { hold.at = Date.now(); redraw(); }
             if (phase === 3) hold = null;
             return true;
-        });
+        }
         const COL = { x: 40, w: 600 };                      // the column of choices
         const SWATCHES = QUICK;
 
@@ -509,6 +519,11 @@ mgu.run({
             cv.text(MODE_NAMES[editing], x, 84, 28, t.text, { font: 'bold' });
             return G.button(cv, t, x + COL.w - 150, 54, 150, 44, 'Done', done, { primary: true, key: 'done' });
         }
+        // the lights the car reports as faulty, by name: not each of them is in the cabin's picture (the rear's are not)
+        function faulty(cv, t, x, y) {
+            const bad = lights.lights.filter((q) => q.fault).map((q) => translate(q.name)), more = bad.length - 3;
+            if (bad.length) K.text(cv, K.fill('{n} faulty', { n: bad.slice(0, 3).join(', ') + (more > 0 ? ' +' + more : '') }), x, y, 19, t.warn, { lit: true, max: 620 });
+        }
         // under the cabin: what is on, and what stands in its way
         function foot(cv, t, l) {
             const x = CAB.x + 60, y = 500;
@@ -516,16 +531,17 @@ mgu.run({
             const up = nearest(l.upper.rgb), lo = nearest(l.lower.rgb), at = (v) => ' ' + v.bright + '%';
             if (editing || lights.state === 'ours') {
                 let a = x;
-                const bad = lights.lights.filter((q) => q.fault).length, n = lights.lights.length;
+                const n = lights.lights.length;
                 if (!editing) {
                     const s = lights.error || (lights.blind ? 'One colour on all lights' : K.fill('{n} lights', { n })), w = cv.text(s, x, y - 34, 19, lights.error ? t.warn : t.dim, { max: 760 });
-                    if (bad && !lights.error) cv.text(K.fill('{n} faulty', { n: bad }), x + w + 24, y - 34, 19, t.warn);
+                    if (lights.error) faulty(cv, t, x, y - 62); else faulty(cv, t, x + w + 24, y - 34);
                 }
                 const dot = (rgb, s) => { cv.circle(a + 9, y - 8, 9, rgb); a += 28; a += cv.text(s, a, y, 22, t.text) + 34; };
                 dot(l.upper.rgb, 'Upper: ' + translate(up) + at(l.upper)); dot(l.lower.rgb, 'Lower: ' + translate(lo) + at(l.lower));
                 if (l.kind !== 'solid') cv.text(S.NAMES[l.kind], a, y, 22, t.dim);
                 return null;
             }
+            faulty(cv, t, x, y - 34);
             return status(cv, t, x, y);
         }
 
@@ -579,6 +595,9 @@ mgu.run({
             // the picture shows the animation picked even before the car has answered
             cabin(cv, t, pictureOf((q) => (lights.scene ? lights.at(q) : control.on() ? S.lightAt(l, q, Date.now() - T0) : null), l));
             head(cv, t, 'Animation');
+            if (!editing) G.button(cv, t, x + COL.w - 190, 58, 190, 42, 'BMW\'s colour', () => { control.carColour(); return redraw(); }, { primary: !control.on(), key: 'car2' });
+            // (over the cabin's dark roof)
+            if (!others.comfort && lights.state === 'ours' && S.moves(lights.scene)) cv.text(lights.rate.toFixed(0) + ' writes a second, ' + lights.fps.toFixed(1) + ' frames a second', 1560, 82, 18, t.dim, { align: 'right' });
             const at = isOn() ? S.KINDS.indexOf(l.kind) : -1;
             K.rows(cv, S.KINDS.map((k) => ({ k: 'k-' + k, a: S.NAMES[k], b: KIND_SAYS[k], run: () => { setLook({ kind: k }); return redraw(); } })),
                 x, 106, COL.w, 300, { pos: Math.max(0, at), show: at < 0 ? 0 : 1, s: 0 });
@@ -602,15 +621,20 @@ mgu.run({
                 const name = m === 'sportPlus' && ambient.settings && ambient.settings.get('carKind') === 'hybrid' ? 'Sport Plus / XtraBoost' : MODE_NAMES[m];
                 const a = on ? 1 : 0.45, z = step > 60 ? 28 : 24, base = cy + z * 0.36;
                 cv.text(name, 72, base, z, K.white(a), { font: 'bold' });
-                const sub = m === 'sportPlus' || m === 'sportInd';
+                const sub = m === 'sportPlus' || m === 'sportInd', lever = m === 'm1' || m === 'm2', kind = ml ? ml.kind : 'solid';
                 if (ml) {
-                    cv.circle(480, cy, 15, ml.upper.rgb); cv.circle(506, cy, 15, ml.lower.rgb);
-                    cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ' · ' + translate(S.NAMES[ml.kind]) : ''), 540, base, z - 3, K.white(a));
+                    cv.circle(445, cy, 15, ml.upper.rgb); cv.circle(471, cy, 15, ml.lower.rgb);
+                    cv.text(nearest(ml.upper.rgb) + ((!on || !cv.own) && kind !== 'solid' ? ' · ' + translate(S.NAMES[kind]) : ''), 502, base, z - 3, K.white(a));
+                } else {        // what shows with nothing chosen
+                    cv.text(orig ? 'BMW\'s original colour' : sub ? 'Sport\'s colour' : lever ? 'The driving mode\'s colour' : 'The Colour tab\'s colour', 430, cy + 7, 20, K.white(a * 0.6));
                 }
                 if (!on) return;
-                const bh = Math.min(48, step - 8), n = ml ? 2 : orig ? 1 : 0;
-                G.segment(cv, t, 900, cy - bh / 2, 650, bh, [
-                    { label: sub ? 'As Sport' : 'Same as always', key: m + '-same', run: () => { control.setModeLook(m, null); return redraw(); } },
+                const bh = Math.min(lever ? 40 : 48, step - 8), n = ml ? 2 : orig ? 1 : 0;
+                // its animation, the next one each tap
+                G.button(cv, t, 650, cy - bh / 2, 136, bh, S.NAMES[kind], () => { control.setModeLook(m, Object.assign(ml || control.look(), { kind: S.KINDS[(S.KINDS.indexOf(kind) + 1) % S.KINDS.length] })); return redraw(); },
+                    { primary: kind !== 'solid', key: m + '-anim' });
+                G.segment(cv, t, 796, cy - bh / 2, 762, bh, [
+                    { label: sub ? 'As Sport' : lever ? 'The driving mode\'s colour' : 'Same as always', key: m + '-same', run: () => { control.setModeLook(m, null); return redraw(); } },
                     { label: 'BMW\'s colour', key: m + '-orig', run: () => { control.setModeLook(m, 'original'); return redraw(); } },
                     { label: 'Own colour', key: m + '-any', run: () => { editing = m; page = 0; return redraw(); } },
                 ].map((q, j) => Object.assign(q, { on: j === n })));
@@ -638,6 +662,226 @@ mgu.run({
                 G.button(cv, t, x + w - 128, y + 176, 118, 40, 'Delete', () => { control.dropFav(i); return redraw(); }, { key: 'del-' + i, confirm: true });
             }
         }
+
+        /* ---- the classic theme's pages (design.js): the colour ring, the car as a line drawing, the modes' buttons ---- */
+        const classic = (() => {
+            // the car's picture on the Colour and Animations tabs, and how a finger has turned it (carplan.js): leaned back
+            // (pitch) and turned about its length (roll), the nose always up
+            const CAR_BOX = [{ x: 790, y: 92, w: 330, h: 404 }, { x: 700, y: 92, w: 420, h: 404 }];
+            const carView = { pitch: 0, roll: 0 };
+            const carAt = (x, y) => page <= 1 && x >= CAR_BOX[page].x && x < CAR_BOX[page].x + CAR_BOX[page].w && y >= CAR_BOX[page].y && y < CAR_BOX[page].y + CAR_BOX[page].h;
+
+            function drawColour(cv, t) {
+                const l = look(), c = partColour(l), sel = nearest(c.rgb);
+                G.panel(cv, t, 24, 44, 736, 468, editing ? 'Colour for ' + MODE_NAMES[editing] : 'Colour');
+                cv.arc(RING.cx, RING.cy, RING.r, RING.R, 0, 360, '#ff0000', { ramp: ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'], rampFrom: 0, rampTo: 360 });
+                const h = S.hueOf(c.rgb), a = (90 - h) * Math.PI / 180, rm = (RING.R + RING.r) / 2;
+                const kx = RING.cx + Math.cos(a) * rm, ky = RING.cy - Math.sin(a) * rm;
+                cv.arc(kx, ky, 0, 22, 0, 360, '#ffffff'); cv.arc(kx, ky, 0, 16, 0, 360, S.hsv(h, 1, 1));
+                const shownRgb = c.rgb.map((x) => Math.round(x * (0.35 + 0.65 * c.bright / 100)));
+                cv.arc(RING.cx, RING.cy, 0, RING.r - 18, 0, 360, shownRgb);
+                cv.text(nearest(c.rgb), RING.cx, RING.cy + 4, 38, textOn(shownRgb), { align: 'center', font: 'bold' });
+                cv.text(part === 'all' ? 'Whole car' : part === 'upper' ? 'Upper lights' : 'Lower lights', RING.cx, RING.cy + 40, 20, textOn(shownRgb), { align: 'center' });
+                G.button(cv, t, 44, 446, 56, 48, '<', () => stepHue(-15), { key: 'h-' });
+                G.button(cv, t, 480, 446, 56, 48, '>', () => stepHue(15), { key: 'h+' });
+
+                cv.text('Colouring', 566, 92, 20, t.dim);
+                [['all', 'Whole car'], ['upper', 'Upper lights'], ['lower', 'Lower lights']].forEach(([k, n], i) => {
+                    G.button(cv, t, 566, 104 + i * 56, 176, 46, n, () => { part = k; return redraw(); }, { primary: part === k, key: 'part-' + k });
+                });
+                // the ring has every colour at its fullest: white is its own button
+                G.button(cv, t, 566, 272, 176, 46, 'White', () => setRgb([255, 255, 255]), { primary: isOn() && sel === 'White', key: 'white' });
+                cv.arc(DIAL.cx, DIAL.cy, DIAL.r, DIAL.R, -135, 135, withAlpha('#ffffff', 0.12), { round: true });
+                cv.arc(DIAL.cx, DIAL.cy, DIAL.r, DIAL.R, -135, -135 + 270 * c.bright / 100, S.hsv(h, 1, 1), { round: true });
+                cv.text(c.bright + '%', DIAL.cx, DIAL.cy + 6, 28, t.text, { align: 'center', font: 'bold' });
+                cv.text('Brightness', DIAL.cx, DIAL.cy + 32, 15, t.dim, { align: 'center' });
+                G.button(cv, t, 580, 464, 64, 44, '-', () => setBright(c.bright - 10), { key: 'b-' });
+                G.button(cv, t, 666, 464, 64, 44, '+', () => setBright(c.bright + 10), { key: 'b+' });
+
+                G.panel(cv, t, 776, 44, 800, 468, editing ? MODE_NAMES[editing] + ' will look' : 'In the car');
+                if (lights.state === 'none' && !editing) return drawBmwColours(cv, t);
+                drawCarPlan(cv, t, CAR_BOX[0], shown(), pictureOf(carNow, l), Object.assign({ rhd: rhd() }, carView));
+                const x = 1150;
+                legend(cv, t, x, l, true);
+                if (editing) return editBar(cv, t, x);
+                G.button(cv, t, x, 210, 268, 48, 'Original colour', () => { control.carColour(); return redraw(); }, { primary: !control.on(), key: 'car' });
+                G.button(cv, t, x, 270, 268, 48, 'Save favourite', () => { control.saveFav(); return redraw(); }, { key: 'save' });
+                status(cv, t, x, 352);
+                // one colour on all lights (the reads failed once, maybe with the ignition off): read again by hand (#347)
+                if (lights.blind && !others.comfort && lights.state !== 'finding') G.button(cv, t, x, 392, 268, 48, 'Look again', () => { lookAgain().catch((e) => log.warn('lights: ' + e)); return redraw(); }, { key: 'again-blind' });
+            }
+
+            // the key to the car's picture: each part's mark, its colour (and brightness), where its lights are
+            function legend(cv, t, x, l, bright) {
+                [['upper', 'Upper', l.upper, 'Dash and door lines'], ['lower', 'Lower', l.lower, 'Footwells, door pockets and handles']].forEach(([k, n, v, where], i) => {
+                    const y = 100 + i * 46;
+                    legendMark(cv, k, x, y + 12, v.rgb);
+                    cv.text(n + ': ' + nearest(v.rgb) + (bright ? ', ' + v.bright + '%' : ''), x + 40, y + 19, 20, t.text);
+                    cv.text(where, x + 40, y + 37, 15, t.dim);
+                });
+            }
+            // changing a driving mode's look: which mode, and Done back to the Driving modes tab
+            function editBar(cv, t, x) {
+                cv.text('Changing ' + MODE_NAMES[editing] + '\'s look', x, 222, 22, t.text, { font: 'bold' });
+                cv.text('It shows whenever ' + MODE_NAMES[editing] + ' is on.', x, 250, 18, t.dim);
+                G.button(cv, t, x, 280, 268, 48, 'Done', done, { primary: true, key: 'done' });
+            }
+
+            // the body controller did not answer: BMW's own colours, as BMW's menu has them
+            function drawBmwColours(cv, t) {
+                cv.text('Any colour needs the body module, which did not answer.', 796, 136, 20, t.warn);
+                cv.text('BMW\'s own colours meanwhile:', 796, 164, 20, t.dim);
+                const now = ambient.slot();
+                for (let i = 0; i < SLOTS; i++) {
+                    const n = i + 1;
+                    G.button(cv, t, 796 + (i % 4) * 132, 186 + Math.floor(i / 4) * 62, 120, 50, String(n), () => { ambient.setSlot(n); return redraw(); },
+                        { primary: n === now, busy: !ambient.available, key: 'slot-' + n });
+                }
+                G.button(cv, t, 796, 386, 0, 48, 'Look again', () => { lookAgain().catch((e) => log.warn('lights: ' + e)); return redraw(); }, { key: 'again' });
+                if (others.comfort) warnOthers(cv, t, 1346, 136, 214);
+            }
+
+            function drawAnimations(cv, t) {
+                const l = look();
+                G.panel(cv, t, 24, 44, 640, 468, editing ? 'Animation for ' + MODE_NAMES[editing] : 'Animation');
+                const kinds = [['solid', 'No animation, a steady colour'], ['breathing', 'Slowly brighter and dimmer'], ['rainbow', 'Every colour in turn'],
+                    ['fade', 'Upper colour to lower colour and back'], ['wave', 'Colour rolling from side to side']];
+                kinds.forEach(([k, d], i) => {
+                    const y = 92 + i * 66, on = isOn() && l.kind === k;
+                    G.button(cv, t, 44, y, 220, 50, S.NAMES[k], () => { setLook({ kind: k }); return redraw(); }, { primary: on, key: 'k-' + k });
+                    cv.text(d, 284, y + 32, 20, on ? t.text : t.dim);
+                });
+                cv.text('Speed', 44, 470, 20, t.dim);
+                G.segment(cv, t, 120, 440, 436, 48, [[1, 'Slow'], [2, 'Normal'], [3, 'Fast']]
+                    .map(([v, n]) => ({ label: n, run: () => { setLook({ speed: v }); return redraw(); }, on: (l.speed || 2) === v, key: 'sp-' + v })));
+
+                G.panel(cv, t, 678, 44, 898, 468, editing ? MODE_NAMES[editing] + ' will look' : 'In the car');
+                // the picture shows the animation picked even before the car has answered
+                const preview = (x) => (lights.scene ? lights.at(x) : control.on() ? S.lightAt(l, x, Date.now() - T0) : null);
+                drawCarPlan(cv, t, CAR_BOX[1], shown(), pictureOf(preview, l), Object.assign({ rhd: rhd() }, carView));
+                const x = 1150;
+                legend(cv, t, x, l, false);
+                cv.text('Colours: on the Colour tab', x, 214, 18, t.dim);
+                if (editing) return editBar(cv, t, x);
+                G.button(cv, t, x, 240, 0, 48, 'Original colour', () => { control.carColour(); return redraw(); }, { primary: !control.on(), key: 'car2' });
+                status(cv, t, x, 330);
+                // over every look, off until switched on: the turn signal's green glow, an open door's red, the hazards' red
+                // pulse. Under the other ambient app's warning (4 lines, to y 440) all three side by side, a little lower
+                const togs = others.comfort ? [[x, 460, 128, 40, 'Turn glow'], [x + 136, 460, 128, 40, 'Door red'], [x + 272, 460, 128, 40, 'Hazard red']]
+                    : [[x, 400, 400, 48], [x, 456, 194, 48], [x + 206, 456, 194, 48]];
+                [['turnGlow', 'Turn signal glow'], ['doorRed', 'Open door red'], ['hazardRed', 'Hazard red']].forEach(([k, n], i) => {
+                    const [bx, by, bw, bh, short] = togs[i];
+                    n = short || n;
+                    G.button(cv, t, bx, by, bw, bh, n, () => { settings.set(k, settings.get(k) !== true); return redraw(); }, { primary: settings.get(k) === true, key: 'tog-' + k });
+                });
+                if (!others.comfort && lights.state === 'ours' && S.moves(lights.scene)) cv.text(lights.rate.toFixed(0) + ' writes a second, ' + lights.fps.toFixed(1) + ' frames a second', x, 390, 18, t.dim);
+            }
+
+            function drawModes(cv, t) {
+                G.panel(cv, t, 24, 44, 1552, 468, 'By driving mode');
+                const mine = control.look();
+                const cur = control.modeKey();           // the row in use
+                const rows = ambient.modes(), step = rows.length <= 4 ? 72 : Math.floor(316 / rows.length);
+                const bh = Math.min(48, step - 4), dy = Math.round((48 - bh) / 2);      // (more than six rows: lower ones)
+                rows.forEach((m, i) => {
+                    const y = 92 + i * step, ml = control.modeLook(m);
+                    if (m === cur) cv.roundRect(40, y - (step < 72 ? 1 : 6), 1520, step < 72 ? step - 2 : 62, 10, withAlpha(t.accent, 0.14));
+                    const name = m === 'sportPlus' && ambient.settings && ambient.settings.get('carKind') === 'hybrid' ? 'Sport Plus / XtraBoost' : MODE_NAMES[m];
+                    cv.text(name, 60, y + 34 - dy, name.length > 18 ? 22 : 28, t.text, { font: 'bold' });
+                    const orig = control.modeOriginal(m), sub = m === 'sportPlus' || m === 'sportInd';
+                    if (ml) { cv.roundRect(320, y + 6 - (dy ? 3 : 0), 38, Math.min(38, bh - 6), 9, ml.upper.rgb); cv.text(nearest(ml.upper.rgb) + (ml.kind !== 'solid' ? ', ' + S.NAMES[ml.kind] : ''), 374, y + 33 - dy, 22, t.text); }
+                    else cv.text(orig ? 'BMW\'s original colour' : sub ? 'Sport\'s colour' : m === 'm1' || m === 'm2' ? 'The driving mode\'s colour' : 'The Colour tab\'s colour', 320, y + 33 - dy, 22, t.dim);
+                    // any colour: the Colour and Animations tabs change this mode's look
+                    G.button(cv, t, 760, y + 1, 250, bh, 'Choose colour', () => { editing = m; page = 0; return redraw(); }, { primary: !!ml, key: m + '-any' });
+                    // the animation, one tap each: Solid, Breathing, Rainbow, Smooth fade, Colour wave
+                    const kind = ml ? ml.kind : 'solid', next = S.KINDS[(S.KINDS.indexOf(kind) + 1) % S.KINDS.length];
+                    G.button(cv, t, 1026, y + 1, 250, bh, S.NAMES[kind], () => { control.setModeLook(m, Object.assign(ml || mine, { kind: next })); return redraw(); },
+                        { primary: !!ml && kind !== 'solid', key: m + '-anim' });
+                    // Original colour: BMW's colour in this mode; tapped again, the Colour tab's colour back
+                    G.button(cv, t, 1292, y + 1, 250, bh, 'Original colour', () => { control.setModeLook(m, orig ? null : 'original'); return redraw(); },
+                        { primary: orig, key: m + '-orig' });
+                });
+                const subRows = rows.filter((m) => m === 'sportPlus' || m === 'sportInd').map((m) => MODE_NAMES[m]).join(' and ');
+                cv.text('Nothing chosen: the Colour tab\'s colour' + (subRows ? ' (' + subRows + ': Sport\'s)' : '') + '. Tap Original colour again to undo it.', 60, step < 72 ? 422 : 412, 18, t.dim);
+                const tog = (key, label, x) => x + 16 + G.button(cv, t, x, 440, 0, 48, label, () => { settings.set(key, !settings.get(key)); return redraw(); },
+                    { primary: ON_BY_DEFAULT.indexOf(key) >= 0 ? settings.get(key) !== false : !!settings.get(key), key: 'tog-' + key });
+                let x = 60;
+                x = tog('follow', settings.get('follow') !== false ? 'Following driving mode' : 'Not following', x);
+                x = tog('welcome', 'Welcome sweep at start', x);
+                x = tog('sportPulse', 'Sport pulse', x);
+                tog('flashAlerts', 'Redline shift flash', x);
+            }
+
+            function drawFavs(cv, t) {
+                G.panel(cv, t, 24, 44, 1552, 468, 'Favourites');
+                const favs = control.favs(), mine = JSON.stringify(look());
+                for (let i = 0; i < 6; i++) {
+                    const x = 44 + (i % 3) * 512, y = 92 + Math.floor(i / 3) * 206, f = favs[i];
+                    const on = f && control.on() && JSON.stringify(f) === mine;
+                    cv.roundRect(x, y, 492, 190, 16, on ? withAlpha(t.accent, 0.22) : withAlpha('#ffffff', 0.06));
+                    if (!f) {
+                        cv.text('Empty', x + 246, y + 86, 26, t.dim, { align: 'center', font: 'bold' });
+                        cv.text('Tap to save the look on now', x + 246, y + 118, 20, t.dim, { align: 'center' });
+                        if (cv.target) cv.target(x, y, 492, 190, () => { control.saveFav(); return redraw(); }, 'fav-' + i);
+                        continue;
+                    }
+                    cv.roundRect(x + 24, y + 24, 120, 66, 14, f.upper.rgb);
+                    cv.roundRect(x + 24, y + 98, 120, 66, 14, f.lower.rgb);
+                    cv.text(nearest(f.upper.rgb) + (nearest(f.lower.rgb) !== nearest(f.upper.rgb) ? ' / ' + nearest(f.lower.rgb) : ''), x + 166, y + 60, 26, t.text, { font: 'bold' });
+                    cv.text(S.NAMES[f.kind] + ', ' + f.upper.bright + '%', x + 166, y + 94, 20, t.dim);
+                    if (cv.target) cv.target(x, y, 340, 190, () => { control.useFav(i); return redraw(); }, 'fav-' + i);
+                    G.button(cv, t, x + 360, y + 130, 116, 44, 'Delete', () => { control.dropFav(i); return redraw(); }, { key: 'del-' + i, confirm: true });
+                }
+            }
+
+            // the colour ring and the brightness dial under a finger (Colour tab): 'ring' or 'dial', else null
+            const ringAt = (x, y) => { const dx = x - RING.cx, dy = y - RING.cy, d = Math.sqrt(dx * dx + dy * dy); return d >= RING.r - 12 && d <= RING.R + 12; };
+            const dialAt = (x, y) => {
+                const ex = x - DIAL.cx, ey = y - DIAL.cy, e = Math.sqrt(ex * ex + ey * ey), a = Math.atan2(ex, -ey) * 180 / Math.PI;
+                return e >= DIAL.r - 14 && e <= DIAL.R + 14 && a >= -140 && a <= 140;
+            };
+            const hueAt = (x, y) => S.snapHue((Math.atan2(x - RING.cx, -(y - RING.cy)) * 180 / Math.PI + 360) % 360);
+            const brightAt = (x, y) => (Math.max(-135, Math.min(135, Math.atan2(x - DIAL.cx, -(y - DIAL.cy)) * 180 / Math.PI)) + 135) / 270 * 100;
+            // a finger on the ring or the dial: the colour or the brightness follows it while it moves, sent to the lights at
+            // most every DRAG_MS and once more where it lets go (a tap: there at once)
+            const DRAG_MS = 120;
+            let drag = null;                                    // { what: 'ring' | 'dial' | 'car', at, x, y, timer }
+            const dragApply = () => {
+                if (!drag) return null;
+                drag.at = Date.now(); clearTimeout(drag.timer); drag.timer = null;
+                if (drag.what === 'car') {
+                    // a finger across turns the car about its length, up and down leans it back; it stays as left
+                    carView.roll = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, drag.r0 + (drag.x - drag.x0) * 0.25));
+                    carView.pitch = Math.max(0, Math.min(MAX_PITCH, drag.p0 + (drag.y - drag.y0) * 0.25));
+                    return redraw();
+                }
+                return drag.what === 'ring' ? setRgb(S.hsv(hueAt(drag.x, drag.y), 1, 1)) : setBright(brightAt(drag.x, drag.y));
+            };
+            function touch(phase, x, y) {
+                if (phase === 1) {
+                    drag = null;
+                    // the car's picture, where it shows (not over the body module's colour buttons)
+                    if (carAt(x, y) && (page === 1 || lights.state !== 'none' || editing)) {
+                        drag = { what: 'car', at: 0, x, y, x0: x, y0: y, r0: carView.roll, p0: carView.pitch, timer: null };
+                        return true;
+                    }
+                    if (page !== 0) return false;
+                    const what = ringAt(x, y) ? 'ring' : dialAt(x, y) ? 'dial' : null;
+                    if (!what) return false;
+                    drag = { what, at: 0, x, y, timer: null };
+                    dragApply();
+                    return true;
+                }
+                if (!drag) return false;
+                drag.x = x; drag.y = y;
+                if (phase === 3) { dragApply(); drag = null; return true; }
+                const wait = drag.at + DRAG_MS - Date.now();
+                if (wait <= 0) dragApply(); else if (!drag.timer) drag.timer = setTimeout(dragApply, wait);
+                return true;
+            }
+
+            return { drawColour, drawAnimations, drawModes, drawFavs, touch };
+        })();
 
         /*
          * Strobe (only for use on private property): the high beams flashed through the headlight units or the body
@@ -814,7 +1058,8 @@ mgu.run({
         async function render() {
             const t = ctx.theme(), cv = G.page(ctx.canvas(W, H), t);
             if (page >= tabs().length) page = 0;
-            [drawColour, drawAnimations, drawModes, drawFavs, drawStrobe, drawSeq, drawStealthTab][page](cv, t);
+            const P = modern() ? { drawColour, drawAnimations, drawModes, drawFavs } : classic;
+            [P.drawColour, P.drawAnimations, P.drawModes, P.drawFavs, drawStrobe, drawSeq, drawStealthTab][page](cv, t);
             G.frame(cv, t, tabs(), page, []);
             dirty = false;
             await ui.image('MAIN_GFX', cv);
@@ -856,7 +1101,7 @@ mgu.run({
             return dirty || due || page >= 4 ? render() : null;
         };
 
-        // the colour ring and the brightness dial under a finger (Colour tab): 'ring' or 'dial', else null
+        if (ctx.onTouch) ctx.onTouch((phase, x, y) => (modern() ? planTouch : classic.touch)(phase, x, y));
         if (ctx.settingsRow) ctx.settingsRow({ label: 'Credits', value: '3D cabin', open: () => require('./kit/sheet').cardSheet({ title: 'Credits', heading: '2021 BMW M3 (G80)',
             subtitle: '3D car by twr422 · CC BY 4.0', rows: [['Rendered for this app; lights added, colours changed', '']] }) });
         ctx.onTab((i) => { page = i; if (i >= 2) editing = null; if (i >= 4) strobeSeen = Date.now(); pauseCheck(); return redraw(); });

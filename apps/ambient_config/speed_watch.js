@@ -1,7 +1,7 @@
 'use strict';
 /**
- * speed_watch.js - Ambient config: the car's speed, read only while something needs it. The car sends it about 50 times
- * a second, and every value wakes the app.
+ * speed_watch.js - Ambient config: the car's speed, and whether it drives. One watch, switched on and off as wanted
+ * (main.js: always wanted).
  *
  *   const w = new SpeedWatch({ signals, log, wanted: () => bool, onSpeed: (kmh) => {} });
  *   w.look()     what is wanted looked at again: the speed read from now on, or let go

@@ -60,27 +60,39 @@ jobs:
       - run: node kit/tools/test_dids.js
       - run: node kit/tools/test_engine.js
       - run: node kit/tools/test_edrive.js
+      - run: node kit/tools/test_edrive_modern.js
       - run: node kit/tools/test_linkqueue.js
       - run: node kit/tools/test_fastkw.js
       - run: node kit/tools/test_widget_fixes.js
       - run: node kit/tools/test_warmup.js
+      - run: node kit/tools/test_warmup_modern.js
       - run: node kit/tools/test_draggy.js
+      - run: node kit/tools/test_draggy_modern.js
       - run: node kit/tools/test_dyno.js
       - run: node kit/tools/test_brake_test.js
+      - run: node kit/tools/test_brake_test_modern.js
       - run: node kit/tools/test_gforce.js
       - run: node kit/tools/test_gforce_recorder.js
       - run: node kit/tools/test_gforce_recordings.js
+      - run: node kit/tools/test_gforce_recordings_modern.js
       - run: node kit/tools/test_results_qr.js
       - run: node kit/tools/test_service.js
+      - run: node kit/tools/test_service_modern.js
       - run: node kit/tools/test_service_engine.js
+      - run: node kit/tools/test_service_engine_modern.js
       - run: node kit/tools/test_service_more.js
+      - run: node kit/tools/test_service_more_modern.js
       - run: node kit/tools/test_car_vitals.js
+      - run: node kit/tools/test_car_vitals_modern.js
       - run: node kit/tools/test_car_vitals_tpms.js
       - run: node kit/tools/test_blend.js
       - run: node kit/tools/test_flex_fuel.js
       - run: node kit/tools/test_car_gear.js
       - run: node kit/tools/test_dtc_idle.js
+      - run: node kit/tools/test_fault_pages.js
+      - run: node kit/tools/test_dtc_idle_modern.js
       - run: node kit/tools/test_faults_plausibility.js
+      - run: node kit/tools/test_faults_plausibility_modern.js
       - run: node kit/tools/test_dev_report.js
       - run: node kit/tools/test_dtc_texts.js
       - run: node kit/tools/test_signal_hunter.js
@@ -89,7 +101,9 @@ jobs:
       - run: node kit/tools/test_redline_dmegear.js
       - run: node kit/tools/test_vitals_program.js
       - run: node kit/tools/test_twin_dme.js
+      - run: node kit/tools/test_twin_dme_modern.js
       - run: node kit/tools/test_redline_hud.js
+      - run: node kit/tools/test_redline_hud_modern.js
       - run: node kit/tools/test_redline_m_mode.js
       - run: node kit/tools/test_hud_claim.js
       - run: node kit/tools/test_redline_running.js
@@ -100,6 +114,7 @@ jobs:
       - run: node kit/tools/test_redline_features.js
       - run: node kit/tools/test_redline_fuel.js
       - run: node kit/tools/test_redline_iat.js
+      - run: node kit/tools/test_redline_iat_modern.js
       - run: node kit/tools/test_redline_mirror.js
       - run: node kit/tools/test_diag_sleep_guard.js
       - run: node kit/tools/test_edrive_battery_control.js
@@ -108,6 +123,7 @@ jobs:
       - run: node kit/tools/test_redline_powerlog.js
       - run: node kit/tools/test_redline_shareshift.js
       - run: node kit/tools/test_redline_shiftlab.js
+      - run: node kit/tools/test_redline_shiftlab_modern.js
       - run: node kit/tools/test_redline_meter_draw.js
       - run: node kit/tools/test_redline_meter_m.js
       - run: node kit/tools/test_redline_hud_cache.js
@@ -127,11 +143,17 @@ jobs:
       - run: node kit/tools/test_widget_unicode.js
       - run: node kit/tools/test_faults_qr.js
       - run: node kit/tools/test_scan_compare.js
+      - run: node kit/tools/test_scan_compare_modern.js
       - run: node kit/tools/test_health_report.js
+      - run: node kit/tools/test_health_report_modern.js
       - run: node kit/tools/test_fault_context.js
+      - run: node kit/tools/test_fault_context_modern.js
       - run: node kit/tools/test_safe_boot.js
       - run: node kit/tools/test_panic.js
       - run: node kit/tools/test_engine_config.js
+      - run: node kit/tools/test_live_data_modern.js
+      - run: node kit/tools/test_engine_config_classic.js
+      - run: node kit/tools/test_app_theme.js
       - run: node kit/tools/test_appmem.js
       # The run above loads the English catalog, so it skips the glyph check: test_zh.js has to run on zh-CN stages for
       # that (--preview-only needs no SDK). dtc_scanner has its own run because it ships diagnostic-zh-CN.json as its atlas.

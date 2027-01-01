@@ -21,6 +21,7 @@ const mgu = require('./kit/mgu');
 const { Program } = require('./program');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
+const { modern } = require('./kit/design');
 const { t: translate } = require('./kit/i18n');
 const Demo = require('./demo');
 const Engine = require('./kit/engine');
@@ -32,6 +33,8 @@ const TwinDme = require('./kit/twin_dme');
 const { watchCondition } = require('./kit/condition');
 
 const W = 1600, H = 520;
+// the pages in the theme picked (kit/design.js): the classic one has all of them, and its own name for the temperatures
+const CLASSIC = ['engine', 'thermal', 'fuel', 'chassis'];
 const PAGES = { engine: 'Engine', thermal: 'Temperatures', chassis: 'Chassis', fuel: 'Fuel & ignition', mix: 'Fuel mix' };
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
@@ -805,16 +808,17 @@ mgu.run({
 
         /* ---------- drawing ---------- */
         const fuelOn = () => settings.get('fuelPage') === true;
-        const pages = () => ['engine', 'thermal', 'chassis'].concat(fuelOn() ? ['fuel'] : [], mixOn() ? ['mix'] : []);
-        const startPage = () => Math.max(0, pages().indexOf(settings.get('page')));
-        let page = 0;
+        const pages = () => (modern() ? ['engine', 'thermal', 'chassis'].concat(fuelOn() ? ['fuel'] : []) : CLASSIC).concat(mixOn() ? ['mix'] : []);
+        const pageName = (k) => (k === 'thermal' && !modern() ? 'Thermals' : PAGES[k]);
+        const startPage = () => pages()[Math.max(0, pages().indexOf(settings.get('page')))];
+        let page = 'engine';
         const trail = [];
 
         const GO = '#2fd27a';
 
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
-            G.frame(cv, t, pages().map((k) => PAGES[k]), page, [usingDemo() && { text: 'DEMO' }]);
+            G.frame(cv, t, pages().map(pageName), pages().indexOf(page), [usingDemo() && { text: 'DEMO' }]);
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
@@ -837,15 +841,15 @@ mgu.run({
         /**
          * End of the torque bar. kgm: the "Torque gauge max (kgm only)" setting as it is (40 = a 0-40 kgm bar);
          * its default 100 is the Nm scale's end in kgm (900 Nm = 91.8 kgm, rounded up), as before this setting.
-         * Nm / lb-ft: the car's own maximum (carTop) or a higher peak, 900 Nm until the car has sent one, in the unit
-         * shown, rounded up (the setting is ignored).
+         * Nm / lb-ft: 900 Nm in the unit shown, rounded up (the setting is ignored); in the modern theme the car's own
+         * maximum (carTop) or a higher peak, once the car has sent one.
          */
         function tqScale() {
             if (settings.get('torqueUnit') === 'kgm') {
                 const m = settings.get('maxTorqueKgm') || 100;
                 return { max: m, niceMax: false, step: m <= 25 ? 5 : m <= 50 ? 10 : 20 };
             }
-            return { max: TQ(carTop.nm ? Math.max(carTop.nm, (usingDemo() ? demoPeak : peak).torque || 0) : 900), niceMax: true };
+            return { max: TQ(modern() && carTop.nm ? Math.max(carTop.nm, (usingDemo() ? demoPeak : peak).torque || 0) : 900), niceMax: true };
         }
 
         /**
@@ -1036,6 +1040,26 @@ mgu.run({
             cv.text('last 5 min', 1115, G.TOP + 6, 17, t.dim, { align: 'center' });
         }
 
+        /* ---------- the classic theme's Thermals page: a tile per temperature ---------- */
+        const classic = (() => {
+            function drawThermal(cv, t, d) {
+                const oilWarn = settings.get('oilWarn'), unit = tU();
+                const tile = (k, label, zones, color, valueColor) => ({
+                    label, value: T(d[k]), unit, zones, color, valueColor, history: hist[k].map(T),
+                    sub: d[k] == null ? (usingDemo() ? 'no data' : k === 'egs' && !G.isNum(live.egs) ? fuelWhy('egs') : why(k)) : mm(hist[k], T, 0),
+                });
+                drawTiles(cv, t, [
+                    tile('coolant', 'Coolant', [{ from: T(112), to: 999, color: 'crit' }, { from: -99, to: T(60), color: 'cold' }]),
+                    tile('oil', 'Engine oil', [{ from: T(oilWarn), to: 999, color: 'crit' }, { from: -99, to: T(70), color: 'cold', tintOnly: true }], 'oil'),
+                    shown('gearbox') && tile('gearbox', 'Gearbox oil', [{ from: T(120), to: 999, color: 'warn' }, { from: -99, to: T(50), color: 'cold' }]),
+                    shown('egs') && tile('egs', 'Gearbox (EGS)', [{ from: T(120), to: 999, color: 'warn' }, { from: -99, to: T(50), color: 'cold' }]),
+                    tile('ambient', 'Ambient', [{ from: -99, to: T(3), color: 'cold' }], '#2fd27a', '#2fd27a'),
+                ].filter(Boolean));
+            }
+
+            return { drawThermal };
+        })();
+
         /** Misfires this driving cycle, or since Reset: the total big, each cylinder below (from OBD service 06). */
         function misfireTile(cv, t, x, y, w, h, raw) {
             const p = G.panel(cv, t, x, y, w, h, 'Misfires'), yb = p.y + p.h;       // (a bottom tile's panel goes on down)
@@ -1149,7 +1173,7 @@ mgu.run({
          * What is in the tank now and the target are kept in the settings; Filled in remembers the mix it reached.
          */
         const mixOn = () => settings.get('flexBlend') === true;
-        const pageCount = () => pages().length;
+        const turn = (by) => { const l = pages(); page = l[(l.indexOf(page) + by + l.length) % l.length]; return render(); };
         page = startPage();
         const num = (k, d) => (G.isNum(Number(settings.get(k))) ? Number(settings.get(k)) : d);
         function drawMix(cv, t) {
@@ -1346,16 +1370,16 @@ mgu.run({
         async function render() {
             const t = ctx.theme(), d = data();
             const cv = G.page(ctx.canvas(W, H), t);
-            if (page >= pageCount()) page = 0;
-            ({ engine: drawEngine, thermal: drawThermal, fuel: drawFuel, chassis: drawChassis, mix: drawMix })[pages()[page]](cv, t, d);
+            if (pages().indexOf(page) < 0) page = pages()[0];
+            ({ engine: drawEngine, thermal: modern() ? drawThermal : classic.drawThermal, fuel: drawFuel, chassis: drawChassis, mix: drawMix })[page](cv, t, d);
             header(cv, t);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
 
-        ui.onClick('BTN_PAGE', () => { page = (page + 1) % pageCount(); return render(); });
-        ui.onClick('BTN_PREV', () => { page = (page + pageCount() - 1) % pageCount(); return render(); });
-        ctx.onTab((i) => { page = i; return render(); });
+        ui.onClick('BTN_PAGE', () => turn(1));
+        ui.onClick('BTN_PREV', () => turn(-1));
+        ctx.onTab((i) => { page = pages()[i]; return render(); });
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         ctx.loop('MAIN', 10, render);
         settings.onChange((k) => {

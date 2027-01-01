@@ -40,11 +40,11 @@ require(path.join(ROOT, 'apps/brake_test/main'));
 Module._load = load;
 
 (async () => {
-    const clicks = {}, texts = [], dataDir = tmpDir('brake-');
+    const texts = [], dataDir = tmpDir('brake-');
     let render = null;
     const vals = { speedUnit: 'kmh', trigger: 0.4, distUnit: 'm', demo: 'off', theme: 'm_tricolour' };
     await app.start({
-        ui: { image: async () => {}, text() {}, onClick(id, fn) { clicks[id] = fn; } },
+        ui: { image: async () => {}, text() {}, onClick() {} },
         settings: { get: (k) => vals[k], onChange() {} },
         log: { info() {}, warn() {}, error() {} },
         spec: {}, dataDir,
@@ -145,7 +145,7 @@ Module._load = load;
         assert.strictEqual(saved.bestFlat['100-0'].m, up.flat['100-0'].m);
     });
     s0 = await screen();
-    await check('flat road: no slope shown as measured', () => assert(s0.includes('No slope read: as measured'), 'got ' + s0.filter((x) => /slope/i.test(x)).join(' | ')));
+    await check('flat road: no slope shown as measured', () => assert(s0.includes('No slope: shown as measured'), 'got ' + s0.filter((x) => /slope/i.test(x)).join(' | ')));
     vals.flat = false;
 
     // arming: the screen asks for the speed the code arms at (60-0 mph: 60 mph + 3 km/h = 61.9 mph)
@@ -153,9 +153,8 @@ Module._load = load;
     reset();
     live.speed = 0; live.gLong = 0;
     sample(Object.assign({}, live), 10000);
-    await clicks.BTN_ACTION();           // "Again": the last stop off the page
     let s = await screen();
-    await check('mph: GET ABOVE shows the arming speed', () => assert(s.join(' ').includes('62 mph'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
+    await check('mph: GET ABOVE shows the arming speed', () => assert(s.includes('Get above 62 mph'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
     live.speed = 62 * MPH;
     sample(Object.assign({}, live), 10100);
     s = await screen();
@@ -165,7 +164,7 @@ Module._load = load;
     live.speed = 0;
     sample(Object.assign({}, live), 20000);
     s = await screen();
-    await check('km/h: GET ABOVE 103 KM/H', () => assert(s.join(' ').includes('103 km/h'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
+    await check('km/h: GET ABOVE 103 KM/H', () => assert(s.includes('Get above 103 km/h'), 'got ' + s.filter((x) => /above/i.test(x)).join(' | ')));
     console.log(failed ? failed + ' failed' : 'brake_test: all ok');
     process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

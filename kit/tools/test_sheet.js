@@ -1,6 +1,7 @@
 'use strict';
 /* The settings drawn over an app's page (runtime/sheet.js): the controller, touch, and when it is drawn. */
 const assert = require('assert');
+process.env.MGU_APP_THEME = 'modern';
 const { listSheet } = require('../runtime/sheet');
 const { Recorder } = require('../runtime/record');
 const { THEMES } = require('../runtime/themes');

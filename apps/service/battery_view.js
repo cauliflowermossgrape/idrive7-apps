@@ -111,13 +111,17 @@ function history(cv, t, s) {
     G.panel(cv, t, 1040, 44, 536, 468, 'What it says');
     if (v.color === 'go') K.tick(cv, 1074, 134, 11, c); else cv.circle(1074, 134, 8, c);
     K.text(cv, v.word, 1098, 146, 34, c, { bold: true, max: 450 });
-    let y = 204;
-    v.lines.forEach((line) => {
-        const words = K.pieces(line).split(' '); let row = '';
-        const put = () => { if (row) { K.text(cv, row, 1064, y, 22, t.text, { lit: true }); y += 30; } row = ''; };
-        words.forEach((wd) => { if (cv.textWidth(row + ' ' + wd, 22, { font: 'label', literal: true }) > 480) put(); row = row ? row + ' ' + wd : wd; });
-        put(); y += 12;
+    // its lines, a little smaller where they would reach the note at the bottom
+    const ex = G.pageBottom(cv) - G.BOTTOM, rowsAt = (z) => v.lines.map((line) => {
+        const out = []; let row = '';
+        K.pieces(line).split(' ').forEach((wd) => { if (row && cv.textWidth(row + ' ' + wd, z, { font: 'label', literal: true }) > 480) { out.push(row); row = ''; } row = row ? row + ' ' + wd : wd; });
+        return row ? out.concat(row) : out;
     });
+    const endOf = (z) => 204 + rowsAt(z).reduce((a, r) => a + r.length * (z + 8) + z - 10, 0);
+    const z = [22, 20].find((q) => endOf(q) - 24 < 450 + ex) || 18;
+    let y = 204;
+    rowsAt(z).forEach((rows) => { rows.forEach((row) => { K.text(cv, row, 1064, y, z, t.text, { lit: true }); y += z + 8; }); y += z - 10; });
+    ['General guidance for a 12 V battery,', 'not BMW\'s own limits.'].forEach((s1, i) => K.text(cv, s1, 1064, 478 + ex + i * 22, 18, t.dim, { max: 490 }));
 }
 
 function draw(cv, t, view, s) {

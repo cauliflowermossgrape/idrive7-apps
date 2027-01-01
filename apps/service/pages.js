@@ -41,17 +41,24 @@ function service(cv, t, s) {
     const way = l && l.way, due = l && l.due;
     G.dial(cv, t, 250, 232 + ex / 3, 166, { label: 'Next service', value: l ? (l.frac === null ? 1 : l.frac) : null, min: 0, max: 1, ends: false, color: c,
         text: way ? way.text : due ? String(Math.abs(due.months)) : n && (n.way || n.date) || '--',
-        unit: way ? way.unit || 'km' : due ? (due.months < 0 ? 'months overdue' : 'months') : '' });
+        unit: way ? way.unit || 'km' : due ? (Math.abs(due.months) === 1 ? 'month' : 'months') + (due.months < 0 ? ' overdue' : '') : '' });
     if (n) {
         K.text(cv, n.text, 250, 404 + ex * 0.6, 32, '#ffffff', { align: 'center', bold: true, max: 410 });
         if (way && due) K.text(cv, due.text, 250, 436 + ex * 0.6, 22, t.dim, { align: 'center', lit: true });
     } else K.text(cv, 'Waiting for the car', 250, 404 + ex * 0.6, 26, t.dim, { align: 'center', max: 410 });
-    const red = car.filter((i) => i.colour === 1).length, soon = car.filter((i) => i.colour === 2 || i.colour === 4).length;
-    const all = !car.length ? '' : red ? 'due now' : soon ? 'due soon' : 'Nothing due', y = 494 + ex;
-    if (all) {
-        const line = red || soon ? (red || soon) + ' ' + K.pieces(all) : K.pieces(all), w = cv.textWidth(line, 24, { font: 'bold', literal: true }), tone = red ? t.crit : soon ? t.warn : GO;
-        if (red || soon) cv.circle(250 - w / 2 - 6, y - 8, 6, tone); else K.tick(cv, 250 - w / 2 - 8, y - 8, 8, tone);
-        K.text(cv, line, 250 + 10, y, 24, tone, { align: 'center', bold: true, lit: true });
+    // how many are due now and due soon, each in its colour; else that nothing is
+    const red = car.filter((i) => i.colour === 1).length, soon = car.filter((i) => i.colour === 2 || i.colour === 4).length, y = 494 + ex;
+    const say = [red && [red + ' ' + K.pieces('due now'), t.crit], soon && [soon + ' ' + K.pieces('due soon'), t.warn]].filter(Boolean);
+    if (car.length && !say.length) say.push([K.pieces('Nothing due'), GO]);
+    if (say.length) {
+        const GAP = 46, wide = (z) => say.map((q) => cv.textWidth(q[0], z, { font: 'bold', literal: true })), sum = (a) => a.reduce((p, q) => p + q, 0) + (a.length - 1) * GAP;
+        const z = Math.min(24, 24 * 390 / sum(wide(24))), ws = wide(z);
+        let x0 = 250 + 10 - sum(ws) / 2;
+        say.forEach(([line, tone], i) => {
+            if (tone === GO) K.tick(cv, x0 - 18, y - 8, 8, tone); else cv.circle(x0 - 16, y - 8, 6, tone);
+            K.text(cv, line, x0 + ws[i] / 2, y, z, tone, { align: 'center', bold: true, lit: true });
+            x0 += ws[i] + GAP;
+        });
     }
     /* every item */
     const list = s.items, x = 500, w = 1076;
@@ -61,7 +68,7 @@ function service(cv, t, s) {
     }
     const line = s.line, shown = perPage(cv, line), more = list.length > shown, first = G.clamp(s.first, 0, Math.max(0, list.length - shown));
     list.slice(first, first + shown).forEach((it, k) => {
-        const i = first + k, q = left(it), word = it.own ? 'Your own' + (it.colour === 1 ? ', due' : it.colour === 2 ? ', soon' : '') : WORD[it.colour];
+        const i = first + k, q = left(it), word = it.own ? 'Your own' + (it.colour === 1 ? ', due' : it.colour === 2 ? ', soon' : '') : it.native ? WORD[it.colour] : 'UDS / unverified';
         G.item(cv, t, x, TOP + k * ROW, w - (more ? 22 : 0), ROW, { name: it.name, sub: word, subColor: it.own && it.colour !== 1 && it.colour !== 2 ? 'dim' : COL[it.colour], frac: it.own ? it.left : q.frac,
             color: COL[it.colour] === 'dim' ? null : COL[it.colour], value: it.way || (q.due ? q.due.text : it.date) || '--', more: it.way ? (q.due ? q.due.text : it.date) : q.due ? q.due.left : '',
             on: !cv.own && i === s.sel, last: k === shown - 1, run: () => s.open(i), key: 'item' + (it.native ? it.id : it.key) });

@@ -1,12 +1,13 @@
 'use strict';
 /**
- * bbview.js - G-Force's recordings, drawn from what background() keeps. Three pages:
+ * bbview.js - G-Force's recordings, drawn from what background() keeps: the modern theme's three pages (the classic
+ * theme's: bbview_classic.js) and what both read a recording with.
  *
  *   Last minute     the last 60 s in memory as two charts, and what saves a recording, each with how close it is now
  *   How it works    the same in words and a timeline (an option in Settings)
- *   Recordings      on the left the saved ones and the
- * button that saves the last 60 s; on the right the chosen one: its best values, speed and g over time (0 s being the
- * moment it was saved for), and a player: Play, how fast, and a slider to go to any moment, whose values then show.
+ *   Recordings      on the left the saved ones and the button that saves the last 60 s; on the right the chosen one: its
+ *                   best values, speed and g over time (0 s being the moment it was saved for), and a player: Play, how
+ *                   fast, and a slider to go to any moment, whose values then show
  *
  *   live(cv, t, s)         s = { v, rows, busy, settings, kw, peakKw, powerStable, mph, on, now, save }
  *   help(cv, t, s)
@@ -203,4 +204,4 @@ function draw(cv, t, s) {
     cv.text(sec(r.pos), 1556, y + 34, 32, t.text, { align: 'right', font: 'num' });
 }
 
-module.exports = { draw, live, help, parseCsv, summary, rowAt, KIND, when };
+module.exports = { draw, live, help, parseCsv, summary, rowAt, KIND, WHY, when, isNum, isMph, spd, unit, above };

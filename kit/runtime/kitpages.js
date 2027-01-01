@@ -11,7 +11,8 @@
  *   banner(cv, t, o)    the red "Stopped by Stop all" strip over an app's page; o = { by, resume() }
  */
 const { withAlpha } = require('./canvas');
-const { list, pill } = require('./sheet');
+const { list, pill, ground } = require('./sheet');
+const D = require('./design');
 const K = require('./look');
 const G = require('./gauges');
 
@@ -57,12 +58,11 @@ function safeSheet(o) {
             if (this.child) {
                 return (this.child.draw(r, t) || []).map((q) => Object.assign({}, q, { act: () => Promise.resolve(q.act && q.act()).then((v) => { if (v === 'close') this.child = null; return null; }) }));
             }
-            K.stage(r, t);
+            ground(r, t);
             const last = o.last || {};
             // left: what happened
             const x = 40, y = TOP + 8, w = 980, h = BOTTOM - y - 4;
-            K.tile(r, x, y, w, h);
-            r.fillRect(x, y, 4, h, RED);
+            if (D.modern()) { K.tile(r, x, y, w, h); r.fillRect(x, y, 4, h, RED); } else { r.roundRect(x, y, w, h, 18, withAlpha('#ffffff', 0.05)); r.roundRect(x, y, 8, h, 4, RED); }
             r.text('SAFE MODE', x + 40, y + 58, 44, RED, { font: 'bold', spacing: 3 });
             wrap(r, (o.title || 'The app') + ' failed to start ' + (o.fails || 2) + ' times in a row, so it started with the basics only.', 26, w - 80, 2)
                 .forEach((l, i) => r.text(l, x + 40, y + 102 + i * 34, 26, t.text));
@@ -138,7 +138,7 @@ function historySheet(settings) {
             return out;
         },
         draw(r, t) {
-            K.stage(r, t);
+            ground(r, t);
             const rows = this.rows();
             this.focus = Math.min(this.focus, rows.length - 1);
             r.text(note || (rows.length > 1 ? 'The last ' + (rows.length - 1) + ' changes, newest first. Going back is kept here too, so it can be undone.'
@@ -176,7 +176,7 @@ function historySheet(settings) {
 /* ---------------- Stop all banner ---------------- */
 function banner(cv, t, o) {
     const x = 24, y = 50, w = W - 48, h = 56;
-    cv.fillRect(x, y, w, h, withAlpha(RED, 0.94));
+    if (D.modern()) cv.fillRect(x, y, w, h, withAlpha(RED, 0.94)); else cv.roundRect(x, y, w, h, 12, withAlpha(RED, 0.94));
     cv.text('STOPPED BY STOP ALL' + (o && o.by ? '  (from ' + o.by + ')' : ''), x + 24, y + 36, 24, '#ffffff', { font: 'bold', spacing: 2 });
     cv.text('Nothing is sent to the car.  Tap here to resume', x + w - 24, y + 36, 22, '#ffffff', { align: 'right' });
     if (o && o.resume && cv.target) cv.target(x, y, w, h, () => o.resume(), 'kit-panic-resume', 12);

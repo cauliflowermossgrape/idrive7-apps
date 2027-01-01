@@ -1,5 +1,5 @@
 'use strict';
-// Ambient config reads the car's speed only while something needs it (apps/ambient_config/speed_watch.js): one watch at a
+// Ambient config's watch on the car's speed (apps/ambient_config/speed_watch.js): only while wanted, one watch at a
 // time, let go when nothing does, no old speed kept; and a car whose lights go silent is still learned (lights.js).
 //   node kit/tools/test_ambient_speed.js
 const path = require('path'), Module = require('module');

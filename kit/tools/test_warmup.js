@@ -77,18 +77,18 @@ const checks = [
         drive(GENTLE, 1);
         const t = await render();
         const i = t.indexOf('Cool-down left');
-        assert(i >= 0 && t.indexOf('Turbo cool-down') >= 0 && t.indexOf('Keep it gentle') >= 0, 'cooling down: ' + t.join(' | '));
+        assert(i >= 0 && t.indexOf('Turbo cool-down') >= 0, 'cooling down: ' + t.join(' | '));
         assert.strictEqual(t[i + 1], '79', 'cool-down left after 11 s gentle of 90 s');
     }],
     ['"cooled" clears 20 s on after the clock jumps back', async () => {
         await start();
         drive(HARD, 20);
         drive(GENTLE, 91);                        // cooled
-        assert((await render()).indexOf('OK to switch off') >= 0);
+        assert((await render()).indexOf('Cooled - OK to switch off') >= 0);
         wall -= 3 * 3600000;
         drive(GENTLE, 25);
         const t = await render();
-        assert(t.indexOf('OK to switch off') < 0 && t.indexOf('Ready') >= 0, 'all clear: ' + t.join(' | '));
+        assert(t.indexOf('Cooled - OK to switch off') < 0 && t.indexOf('Ready') >= 0, 'all clear: ' + t.join(' | '));
     }],
     ['"cooled" stays its 20 s after the clock jumps ahead', async () => {
         await start();
@@ -96,45 +96,47 @@ const checks = [
         drive(GENTLE, 91);                        // cooled
         wall += 3 * 3600000;
         drive(GENTLE, 5);
-        assert((await render()).indexOf('OK to switch off') >= 0, 'still cooled 5 s on');
+        assert((await render()).indexOf('Cooled - OK to switch off') >= 0, 'still cooled 5 s on');
         drive(GENTLE, 20);
         const t = await render();
-        assert(t.indexOf('OK to switch off') < 0 && t.indexOf('Ready') >= 0, 'all clear: ' + t.join(' | '));
+        assert(t.indexOf('Cooled - OK to switch off') < 0 && t.indexOf('Ready') >= 0, 'all clear: ' + t.join(' | '));
     }],
     ['gearbox oil: a third gauge, its own "ready in", and READY waits for it', async () => {
         gearC = 35;
         await start();
         drive(GENTLE, 5);                         // oil 95: warm
-        const has = (t, x) => t.indexOf(x) >= 0;
+        // the status line: the text just before the first "ready in" row
+        const status = (t) => t[t.findIndex((x) => / READY IN$/i.test(x)) - 1];
         let t = await render();
-        assert(has(t, 'Warming up') && has(t, 'Gearbox oil') && t.some((x) => /^Ready in about \d+ min$/.test(x)), 'oil warm, gearbox cold: ' + t.join(' | '));
+        assert(t.indexOf('Gearbox ready in') >= 0 && t.indexOf('Gearbox') >= 0, 'gearbox row and trend: ' + t.join(' | '));
+        assert.strictEqual(status(t), 'Gearbox warming up', 'oil warm, gearbox cold');
         gearC = 65;
         drive(GENTLE, 5);
         t = await render();
-        assert(has(t, 'Ready') && has(t, 'All warm'), 'both warm: ' + t.join(' | '));
+        assert.strictEqual(status(t), 'Ready', 'both warm');
         gearC = 130;
         t = await render();
-        assert(has(t, 'Too hot') && has(t, 'Gearbox oil: ease off'), 'gearbox hot: ' + t.join(' | '));
+        assert.strictEqual(status(t), 'Gearbox hot - ease off', 'gearbox hot');
         gearC = null;
         t = await render();
-        assert(!has(t, 'Gearbox oil') && has(t, 'Coolant') && has(t, 'Ready'), 'no gearbox: no row for it: ' + t.join(' | '));
+        assert(t.indexOf('Gearbox ready in') < 0 && t.indexOf('Coolant ready in') >= 0 && status(t) === 'Ready', 'no gearbox: as before: ' + t.join(' | '));
     }],
     ['Drives tab: each drive, its lowest and highest temperatures (issue #235)', async () => {
         gearC = null;
         const at = Date.UTC(2026, 10, 26, 7, 5);
         await start({ drives: [{ at, ms: 25 * 60000, ch: { oil: { min: 18, max: 104 }, coolant: { min: 20, max: 92 }, gearbox: { min: 15, max: 131 } } }] });
-        await tab(1);
+        await tab(3);
         let t = await render();
         assert(t.indexOf('Gearbox oil') >= 0 && t.indexOf('18 - 104°C') >= 0 && t.indexOf('20 - 92°C') >= 0 && t.indexOf('15 - 131°C') >= 0, 'Drive view: lowest - highest: ' + t.join(' | '));
-        assert(t.indexOf('Only the temperatures were recorded') >= 0, 'a drive recorded before the summaries says so: ' + t.join(' | '));
+        assert(t.indexOf('Recorded before Warm-Up 1.12: temperatures only') >= 0, 'a drive recorded before the summaries says so: ' + t.join(' | '));
         await clicks.BTN_VIEW();
         t = await render();
         assert(t.indexOf('List') >= 0 || t.indexOf('25 min') >= 0, 'List view: ' + t.join(' | '));
         assert(t.indexOf('25 min') >= 0 && t.indexOf('18 - 104°C') >= 0 && t.indexOf('15 - 131°C') >= 0, 'List view: the drive and its length: ' + t.join(' | '));
         await tab(0);
-        assert((await render()).indexOf('Safe rev limit') >= 0, 'back on the Warm-up tab');
+        assert((await render()).indexOf('Gearbox oil') < 0, 'back on the Warm-up tab');
         await start();
-        await tab(1);
+        await tab(3);
         assert((await render()).indexOf('Recorded from the next engine start') >= 0, 'none yet: says from when');
     }],
     ['Drives tab (#251): a drive summed up, compared, and before / after a marked change', async () => {
@@ -144,23 +146,24 @@ const checks = [
             s: { km: 30 + (i % 3), moving: 1600, vAvg: 60 + (i % 2), vMax: 120, gFwd: 0.3, gBrake: 0.5, gSide: 0.4, brakes: 1, kwMax: kw, warm: 420 } });
         const list = [];
         for (let i = 0; i < 12; i++) list.unshift(drv(i, i < 6 ? 150 + (i % 2) : 165 + (i % 2), i < 6 ? 104 + (i % 2) : 98 + (i % 2)));
-        await start({ compareViews: true, drives: list, drivesMarks: [{ at: base + 5.5 * 24 * H, label: 'Service', odo: 50000 }] });
-        await tab(1);
+        await start({ drives: list, drivesMarks: [{ at: base + 5.5 * 24 * H, label: 'Service', odo: 50000 }] });
+        await tab(3);
         let t = await render();
-        assert(t.indexOf('Top speed') >= 0 && t.indexOf('Most power') >= 0 && t.indexOf('Hard brakes') >= 0, 'Drive view: the facts: ' + t.join(' | '));
+        assert(t.indexOf('Distance') >= 0 && t.indexOf('Most power') >= 0 && t.indexOf('Hard brakes') >= 0, 'Drive view: the six tiles: ' + t.join(' | '));
+        assert(t.some((x) => /^green line: average while moving, 6[01] km\/h$/.test(x)), 'the average on the speed chart');
         await clicks.BTN_VIEW(); await clicks.BTN_VIEW();
         t = await render();
-        assert(t.indexOf('Average speed') >= 0 && t.indexOf('Most power') >= 0, 'Compare view: ' + t.join(' | '));
+        assert(t.some((x) => /^This drive \(.*\) against the one before/.test(x)) && t.indexOf('Most power') >= 0, 'Compare view: ' + t.join(' | '));
         // the average: the 10 drives before the chosen one, not the newest 10 with the chosen one in them
         S.compareWith = 'avg10';
         await clicks.BTN_NEXT(); await clicks.BTN_NEXT();          // the third newest: 9 drives before it
         t = await render();
-        assert(t.some((x) => /^Average of 9 drives before$/.test(x)), 'Compare: the average of the drives before it: ' + t.join(' | '));
+        assert(t.some((x) => /^This drive \(.*\) against the average of the 9 drives before it$/.test(x)), 'Compare: the average of the drives before it: ' + t.join(' | '));
         // drives 0 to 8 before it: 150, 151, ... (0 to 5) and 165, 166, 165 (6 to 8): 1399 / 9 = 155 kW
         assert(t.indexOf('155 kW') >= 0, 'Compare: the most power averaged over those 9: ' + t.join(' | '));
         for (let i = 0; i < 12; i++) await clicks.BTN_NEXT();     // the oldest: none before it
         t = await render();
-        assert(t.some((x) => /^Needs an earlier drive to compare with$/.test(x)), 'Compare: the oldest drive has none to compare with: ' + t.join(' | '));
+        assert(t.some((x) => /^Needs two drives: there is none before this one/.test(x)), 'Compare: the oldest drive has none to compare with: ' + t.join(' | '));
         for (let i = 0; i < 12; i++) await clicks.BTN_PREV_DRIVE();
         // (issue #273: BTN_PREV is a page-turning id the kit leaves off its own bar in the full-screen layout)
         const pager = /const PAGER = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'display.js'), 'utf8'));
@@ -172,10 +175,10 @@ const checks = [
         // power, average speed and time follow traffic and the right foot: changed, never better or worse, not in words
         assert(!t.some((x) => /^Most power /.test(x)) && t.some((x) => /^\+1\d %  changed$/.test(x)), 'Before / After: power only "changed": ' + t.join(' | '));
         assert(t.some((x) => /^Oil runs [56] °C cooler/.test(x)), 'Before / After: the oil cooler: ' + t.join(' | '));
-        assert(t.indexOf('normal') >= 0, 'what did not change is grey: ' + t.join(' | '));
+        assert(t.indexOf('within normal variation') >= 0, 'what did not change is grey: ' + t.join(' | '));
         await clicks.BTN_MARK();
         t = await render();
-        assert(t.some((x) => /^Service$/.test(x)) && S.drivesMarks.length === 1, 'Mark a change asks again first');
+        assert(t.some((x) => /Press Mark a change again/.test(x)), 'Mark a change asks again first');
         await clicks.BTN_MARK();
         assert(S.drivesMarks.length === 2 && S.drivesMarks[1].label === 'Service', 'pressed twice: marked');
     }],
@@ -197,7 +200,7 @@ const checks = [
         const hl = D.headline(rs, 'Service');
         assert(hl.length === 1 && /^Oil runs 8 °C cooler after Service$/.test(hl[0].text), 'in words only what got better or worse: ' + JSON.stringify(hl));
     }],
-    ['the tyre watch (polled) runs only while the page shows', async () => {
+    ['Ready? tab: the tyre watch (polled) runs only while the page shows', async () => {
         const calls = [];
         extra = { signals: { watch: (iface, inst, h, log, opts) => { const w = { iface, opts, down: 0, shutdown: () => { w.down++; return Promise.resolve(); } }; calls.push(w); return Promise.resolve(w); } } };
         await start();
@@ -214,26 +217,20 @@ const checks = [
         visible('MAIN', true);
         assert(tyres().length === 2, 'no second watch while one runs');
     }],
-    ['the state in one word, a bar for each thing checked, the cool-down in the dial\'s place', async () => {
+    ['Ready? tab (#252): the verdict, the cards, the cool-down next to them', async () => {
         gearC = null;
         await start();
         drive({ rpm: 1500, torque: 50, oil: 45, coolant: 70, speed: 40 }, 5);
+        await tab(1);
         let t = await render();
-        assert(t.indexOf('Cold') >= 0 && t.some((x) => /^Ready in about \d+ min$/.test(x)), 'cold, and how long: ' + t.join(' | '));
-        assert(t.filter((x) => x === 'No data').length === 3, 'what the stub car does not send: ' + t.join(' | '));
+        assert(t.indexOf('Not yet') >= 0 && t.some((x) => /^The engine oil and coolant are still cold/.test(x)), 'cold: NOT YET and why: ' + t.join(' | '));
+        // six cards (their titles are drawn as panel headers): the two temperatures, and four the stub car does not send
+        assert(t.filter((x) => x === 'Cold').length === 2 && t.filter((x) => x === 'No data').length === 4, 'the cards: ' + t.join(' | '));
+        assert(t.some((x) => /^READY IN ABOUT \d+ MIN$/i.test(x)), 'ready in about: ' + t.join(' | '));
         drive(HARD, 20); drive(GENTLE, 5);
         t = await render();
-        assert(t.indexOf('Turbo cool-down') >= 0 && t.indexOf('Cool-down left') >= 0 && t.indexOf('Engine oil') >= 0, 'the cool-down after the pull: ' + t.join(' | '));
-    }],
-    ['Settings: the Cold starts page and the comparing views are off until switched on', async () => {
-        await start();
-        await tab(2);
-        assert((await render()).indexOf('Latest starts') < 0, 'off: no Cold starts page');
-        await tab(1); await clicks.BTN_VIEW(); await clicks.BTN_VIEW();
-        assert((await clicks.BTN_MARK()) === null, 'off: nothing is marked');
-        S.coldPage = true;
-        await tab(2);
-        assert((await render()).indexOf('Latest starts') >= 0, 'on: the page');
+        assert(t.indexOf('Ready') >= 0 && t.indexOf('After a hard drive') >= 0, 'warm, and the cool-down after the pull: ' + t.join(' | '));
+        assert(t.indexOf('s of gentle driving before switching off') >= 0, 'the countdown in words');
     }],
     ['home-screen widget: the big picture and the small one\'s text lines', async () => {
         gearC = null;

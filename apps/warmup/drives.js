@@ -1,7 +1,7 @@
 'use strict';
 /**
- * drives.js - Warm-Up's Drives tab (issue #235, and Trip Recap folded in, #251): each drive summed up, compared, and
- * what changed at a marked moment. Four views, chosen on the page (or with the Drives view button):
+ * drives.js - Warm-Up's Drives tab (issue #235, and Trip Recap folded in, #251), drawn for the modern theme (the
+ * classic one: drives_classic.js), and what a trip and a comparison are: each drive summed up, compared, and what changed at a marked moment. Four views, chosen on the page (or with the Drives view button):
  *
  *   Drive          the drive going on now or the one chosen: six numbers, its speed over time, the most g each way,
  *                  and the lowest and highest oil, coolant and gearbox oil
@@ -194,6 +194,8 @@ function compare(cv, t, s) {
     });
 }
 
+/** which drives a mark's two sides are made of */
+const KIND_WORDS = { all: 'all drives', length: 'drives of a similar length', speed: 'drives of a similar average speed' };
 /* Before / After: what changed at a mark. */
 function beforeAfter(cv, t, s) {
     const marks = s.marks || [], k = s.markSel, mk = isNum(k) ? marks[k] : null, ex = G.pageBottom(cv) - G.BOTTOM;
@@ -211,7 +213,7 @@ function beforeAfter(cv, t, s) {
     else if (!hl.length) K.text(cv, 'Nothing better or worse: normal variation', 520, 152, 26, t.text, { bold: true });
     else hl.forEach((h, i) => { const x = 520 + (i % 2) * 530, y = 134 + Math.floor(i / 2) * 32; cv.circle(x + 8, y - 8, 7, col(h.state)); cv.text(h.text, x + 26, y, 22, t.text, { font: 'bold' }); });
     const few = Math.min(sd.before.length, sd.after.length) < 3;
-    K.text(cv, K.fill('{n} drives before, {m} after', { n: sd.before.length, m: sd.after.length }) + (few ? ': ' + K.pieces('few, clearer with more') : ''), 1552, 200, 20, few ? t.warn : t.dim, { align: 'right', lit: true });
+    K.text(cv, K.fill('{n} drives before, {m} after', { n: sd.before.length, m: sd.after.length }) + ' (' + K.pieces(KIND_WORDS[sd.kind]) + ')' + (few ? ': ' + K.pieces('few, clearer with more') : ''), 1552, 200, 20, few ? t.warn : t.dim, { align: 'right', lit: true });
     const cx = 960, half = 260, y0 = 240, rowH = Math.min(40, (506 + ex - y0) / Math.max(1, rs.length));
     const real = rs.filter((r) => isNum(r.pct)).map((r) => Math.abs(r.pct));
     const scale = Math.max(20, Math.ceil(Math.max.apply(null, real.concat([0])) / 10) * 10);
@@ -242,4 +244,4 @@ function draw(cv, t, s) {
     else drive(cv, t, s);
 }
 
-module.exports = { VIEWS, trip, draw, average, reference, AVG_N };
+module.exports = { VIEWS, CMP, KIND_WORDS, trip, draw, average, reference, AVG_N };

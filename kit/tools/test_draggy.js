@@ -328,10 +328,8 @@ Module._load = load;
     let render = null;
     // (no slope limit for the first runs: their acceleration is made up, not the speed's)
     const vals = { speedUnit: 'kmh', distance: 'qm', rollout: false, speedRate: 10, demo: 'off', theme: 'm_tricolour', slopeLimit: 'off',
-        custom: false, customFrom: 0, customTo: 150, highSpeed: false, runDetails: true, bestPage: true, air: 'show' };
+        custom: false, customFrom: 0, customTo: 150, highSpeed: false };
     let onTab = null, onSetting = null, driving = false;
-    /** a split's name on the page and its time right after it */
-    const pair = (all, name, time) => all.some((x, i) => x === name && all[i + 1] === time);
     let pageShown = true;      // the MAIN page on screen (ui.isVisible)
     const clicks = {};
     const tasu = { calls: [], answers: [], kPa: 100, onFrame: null };
@@ -382,7 +380,7 @@ Module._load = load;
         assert(i >= 0 && b[i + 1] === '9.10', 'got ' + b.slice(i, i + 3).join(' | '));
         await onTab(3);
         const h = await screen();
-        assert(pair(h, '0-100 km/h', '5.50') && pair(h, '100-200 km/h', '9.10') && pair(h, '1/4 mile', '13.00'), 'got ' + h.filter((x) => /km\/h/.test(x)).join(' | '));
+        assert(h.some((x) => x === '0-100 km/h 5.50   100-200 km/h 9.10   1/4 mile 13.00 @170'), 'got ' + h.filter((x) => /km\/h/.test(x)).join(' | '));
         await onTab(0);
     });
     // stand 2 s, launch at rate km/h/s with peak g, stop at 120 (or keep going: stopAt), lift, roll to a stop
@@ -505,8 +503,8 @@ Module._load = load;
         await onTab(3);
         const h = await screen();
         assert(h.includes('Rolling start') && h.includes('Standing launch'), 'kinds');
-        const a = h.indexOf('0-50 km/h'), b = h.indexOf('0-100 km/h', a);
-        assert(a >= 0 && b > a, 'order: ' + a + ', ' + b);
+        const line = h.find((x) => /^0-50 km\/h /.test(x));
+        assert(line && line.indexOf('0-50') < line.indexOf('0-100'), 'order: ' + line);
     });
     await check('app: the outside air pressure is asked from the DME (22 F433), never while driving', async () => {
         await flush();
@@ -554,7 +552,7 @@ Module._load = load;
         await onTab(3);
         const h = await screen();
         assert(h.includes('Splits (SAE)'), 'History marks the corrected times');
-        assert(pair(h, '0-100 km/h', want), 'History 0-100 corrected: ' + h.filter((x) => /0-100/.test(x)).join(' | '));
+        assert(h.some((x) => x.indexOf('0-100 km/h ' + want) >= 0), 'History 0-100 corrected: ' + h.filter((x) => /0-100/.test(x)).join(' | '));
         await onTab(2);
         vals.air = 'show';
         const m = await screen(), n = m.indexOf('0-100 km/h');
@@ -641,7 +639,7 @@ Module._load = load;
     await check('app: a launch is one History entry (its rolling pull timed nothing the launch did not)', async () => {
         await onTab(3);
         const h = await screen();
-        assert.strictEqual(h.filter((x, i) => x === '100-200 km/h' && h[i + 1] === '4.00').length, 1, h.filter((x) => /100-200/.test(x)).join(' | '));
+        assert.strictEqual(h.filter((x) => x.indexOf('100-200 km/h 4.00') >= 0).length, 1, h.filter((x) => /100-200/.test(x)).join(' | '));
         await onTab(0);
     });
     await check('app: Reset run clears the run with its verdict and details', async () => {

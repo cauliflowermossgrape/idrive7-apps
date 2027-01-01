@@ -22,8 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const qr = require('./qr');
-const { pill, TOP } = require('./sheet');
-const K = require('./look');
+const { pill, ground, TOP } = require('./sheet');
 
 const SIZES = {
     // (on the car's 1920 x 720 screen: about 6, 5 and 3 screen pixels a module; version 23 is left out, a common
@@ -178,7 +177,7 @@ function qrLogSheet(opts) {
         title: o.title || 'QR log',
         moving: () => false,
         draw(r, t) {
-            K.stage(r, t);
+            ground(r, t);
             const targets = [], bottom = 512 + (r.extra || 0) - 6;
             // the code: as big as the page allows, black on white with its quiet zone (4 modules). Each module a whole
             // number of screen pixels (sc: screen pixels a page pixel), so no seams between the rows to trip a reader.
